@@ -377,6 +377,7 @@ namespace cuff
             decl.name = nameTok.value;
             decl.nameId = internName(decl.name);
             decl.loc = loc;
+            decl.nameLoc = nameTok.location;
             decl.source = p.source;
 
             ContextGuard guard(p);
@@ -460,6 +461,7 @@ namespace cuff
 
             const Token nameTok = p.consumeName("expected a class name after 'class'");
             decl.name = nameTok.value;
+            decl.nameLoc = nameTok.location;
             decl.nameId = internName(decl.name);
 
             if (p.check(TokenType::EXTENDS))
@@ -534,6 +536,7 @@ namespace cuff
             field.type = DeclarationParser::parseDeclaredType(p);
             const Token nameTok = p.consumeName("expected a field name after the type");
             field.name = nameTok.value;
+            field.nameLoc = nameTok.location;
             field.nameId = internName(field.name);
             p.consume(TokenType::ASSIGN, "expected '=' and a default value in a field declaration");
             ContextGuard guard(p);
@@ -1114,11 +1117,11 @@ namespace cuff
         void declareFunction(const FunctionDecl &decl)
         {
             if (earlierFunctions_.count(decl.nameId))
-                throw SyntaxError(ErrorCode::DuplicateDeclaration, "function '" + decl.name + "' is already declared", decl.loc,
+                throw SyntaxError(ErrorCode::DuplicateDeclaration, "function '" + decl.name + "' is already declared", decl.nameLoc,
                                   "give the new function another name");
             if (!functions_.insert(decl.nameId).second)
                 throw SyntaxError(ErrorCode::DuplicateDeclaration, "function '" + decl.name + "' is already declared in this file",
-                                  decl.loc, "give each function its own name, or remove one of the two");
+                                  decl.nameLoc, "give each function its own name, or remove one of the two");
         }
 
         ParserCore core_;

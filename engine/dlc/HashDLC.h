@@ -535,8 +535,7 @@ namespace cuff
                 return v.asStr();
             if (!v.isList())
                 throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a str or a list of bytes, got " +
-                                    valueTypeName(v.type()),
-                                loc);
+                                    valueTypeName(v.type()), loc, i + 1);
             const std::vector<Value> &items = v.asList()->items;
             std::string out;
             out.reserve(items.size());
@@ -546,8 +545,7 @@ namespace cuff
                 if (!item.isNumber() || item.asNumber() < 0 || item.asNumber() > 255 || item.asNumber() != std::floor(item.asNumber()))
                     throw ValueError(std::string(fn) + "() expects argument " + std::to_string(i + 1) +
                                          " to hold bytes, whole numbers from 0 to 255; item " + std::to_string(k + 1) + " is " +
-                                         item.toDisplayString(),
-                                     loc);
+                                         item.toDisplayString(), loc, i + 1);
                 out += static_cast<char>(static_cast<unsigned char>(item.asNumber()));
             }
             return out;
@@ -718,7 +716,7 @@ namespace cuff
         {
             expectArgCount("hash_from_bytes", args, 1, loc);
             if (!args[0].isList())
-                throw TypeError("hash_from_bytes() expects argument 1 to be a list, got " + valueTypeName(args[0].type()), loc);
+                throw TypeError("hash_from_bytes() expects argument 1 to be a list, got " + valueTypeName(args[0].type()), loc, 1);
             return Value::makeStr(bytesArg("hash_from_bytes", args, 0, loc));
         });
     }

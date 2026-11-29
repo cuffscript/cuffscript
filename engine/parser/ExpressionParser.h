@@ -276,7 +276,9 @@ namespace cuff
                 {
                     p.advance();
                     const Token cls = p.consumeName("expected a class name after 'isa'");
-                    left = std::make_unique<Expr>(ExprKind::Isa, IsaExpr(std::move(left), cls.value, loc));
+                    IsaExpr isa(std::move(left), cls.value, loc);
+                    isa.classLoc = cls.location;
+                    left = std::make_unique<Expr>(ExprKind::Isa, std::move(isa));
                     continue;
                 }
 
@@ -691,11 +693,49 @@ namespace cuff
         return std::make_unique<Expr>(ExprKind::Identifier, std::move(id));
     }
 
+    // Where character `at` of a pattern literal's text is in the program: the text is what stands between the quotes
+    // of p"...", with each \" read as one quote (the tokenizer's rule). Without the program's text, the literal's own
+    // location.
+    inline SourceLocation patternTextLocation(const ParserCore &p, const SourceLocation &literal, size_t at)
+    {
+        if (!p.source)
+            return literal;
+        const std::string &text = p.source->text;
+        size_t i = static_cast<size_t>(literal.offset) + 2; // past p"
+        if (i > text.size() || text.compare(static_cast<size_t>(literal.offset), 2, "p\"") != 0)
+            return literal;
+        size_t k = 0; // characters of the pattern's text passed
+        while (k < at && i < text.size())
+        {
+            if (text[i] == '\\' && i + 1 < text.size() && text[i + 1] == '"')
+                i += 2; // \" is one character of the text
+            else if (text[i] == '\\' && i + 1 < text.size() && k + 2 <= at)
+            {
+                i += 2; // any other backslash and the character after it are both in the text
+                ++k;
+            }
+            else
+                ++i;
+            ++k;
+        }
+        return locationAfter(text, literal, i);
+    }
+
     CUFF_NOINLINE inline std::unique_ptr<Expr> makePatternLiteral(ParserCore &p)
     {
         const Token &tok = p.current();
-        auto data = makePatternData(tok.value, (tok.patternFlags & kPatternFlagIgnoreCase) != 0,
-                                    (tok.patternFlags & kPatternFlagMultiline) != 0, tok.location);
+        std::shared_ptr<const PatternData> data;
+        try
+        {
+            data = makePatternData(tok.value, (tok.patternFlags & kPatternFlagIgnoreCase) != 0,
+                                   (tok.patternFlags & kPatternFlagMultiline) != 0, tok.location);
+        }
+        catch (RegexSyntaxError &e)
+        {
+            if (e.patternAt != std::string::npos)
+                e.relocate(patternTextLocation(p, tok.location, e.patternAt));
+            throw;
+        }
         const SourceLocation loc = tok.location;
         p.advance();
         return std::make_unique<Expr>(ExprKind::Pattern, PatternLiteral(std::move(data), loc));

@@ -51,8 +51,7 @@ namespace cuff
         {
             if (!values_[need(i)].isBool())
                 throw TypeError(function_ + "() expects argument " + std::to_string(i + 1) + " to be a boolean, got " +
-                                    valueTypeName(values_[i].type()),
-                                loc_);
+                                    valueTypeName(values_[i].type()), loc_, i + 1);
             return values_[i].asBool();
         }
 

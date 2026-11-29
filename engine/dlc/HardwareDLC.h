@@ -148,8 +148,7 @@ namespace cuff
         inline bool boolArg(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
         {
             if (!args[i].isBool())
-                throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a boolean, got " + valueTypeName(args[i].type()),
-                                loc);
+                throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a boolean, got " + valueTypeName(args[i].type()), loc, i + 1);
             return args[i].asBool();
         }
 

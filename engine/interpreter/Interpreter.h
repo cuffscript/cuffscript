@@ -778,7 +778,7 @@ namespace cuff
                 const ClassDecl &d = *decls[i];
                 checkClassName(d);
                 if (!inBatch.emplace(d.nameId, i).second)
-                    throwClassError(ErrorCode::ClassNameConflict, "class '" + d.name + "' is declared more than once", d.loc,
+                    throwClassError(ErrorCode::ClassNameConflict, "class '" + d.name + "' is declared more than once", d.nameLoc,
                                     "give each class its own name");
                 checkClassNameFree(d);
             }
@@ -791,7 +791,7 @@ namespace cuff
         void checkClassName(const ClassDecl &d) const
         {
             if (d.name.empty() || d.name[0] < 'A' || d.name[0] > 'Z')
-                throwClassError(ErrorCode::InvalidClassName, "class name '" + d.name + "' must start with an uppercase letter", d.loc,
+                throwClassError(ErrorCode::InvalidClassName, "class name '" + d.name + "' must start with an uppercase letter", d.nameLoc,
                                 "for example: " + capitalizeAscii(d.name));
         }
 
@@ -807,15 +807,15 @@ namespace cuff
             if (const ClassInfo *existing = findClass(d.nameId))
             {
                 if (existing->isBuiltin)
-                    throwClassError(ErrorCode::ClassNameConflict, "'" + d.name + "' is a built-in class and cannot be declared again", d.loc,
+                    throwClassError(ErrorCode::ClassNameConflict, "'" + d.name + "' is a built-in class and cannot be declared again", d.nameLoc,
                                     existing == taskClass_.get() ? std::string("choose another name")
                                                            : "choose another name, or extend it: class My" + d.name + " extends " + d.name + " do: ... end");
-                throwClassError(ErrorCode::ClassNameConflict, "class '" + d.name + "' is already declared", d.loc,
+                throwClassError(ErrorCode::ClassNameConflict, "class '" + d.name + "' is already declared", d.nameLoc,
                                 "give each class its own name");
             }
             if (findUser(d.nameId) || natives_.count(d.name))
                 throwClassError(ErrorCode::ClassNameConflict,
-                                "class '" + d.name + "' has the same name as a function", d.loc,
+                                "class '" + d.name + "' has the same name as a function", d.nameLoc,
                                 "classes and functions share one namespace; rename one of them");
         }
 
@@ -827,7 +827,7 @@ namespace cuff
             const ClassDecl &d = *decls[index];
             if (state[index] == 1)
                 throwClassError(ErrorCode::InvalidInheritance,
-                                "class '" + d.name + "' inherits from itself through its ancestors", d.loc,
+                                "class '" + d.name + "' inherits from itself through its ancestors", d.nameLoc,
                                 "follow the 'extends' chain: it must end at a class that has no parent");
             state[index] = 1;
 
@@ -884,15 +884,15 @@ namespace cuff
             for (const FieldDecl &f : d.fields)
             {
                 if (own.count(f.nameId))
-                    throwClassError(ErrorCode::DuplicateMember, "'" + f.name + "' is declared twice in class '" + d.name + "'", f.loc);
+                    throwClassError(ErrorCode::DuplicateMember, "'" + f.name + "' is declared twice in class '" + d.name + "'", f.nameLoc);
                 if (const auto *inherited = info->findField(f.nameId))
                     throwClassError(ErrorCode::DuplicateMember,
                                     "field '" + f.name + "' is already declared by parent class '" + inherited->declaredIn->name + "'",
-                                    f.loc, "a child class inherits its parent's fields; use that one");
+                                    f.nameLoc, "a child class inherits its parent's fields; use that one");
                 if (f.isConstant && !isValidConstantName(f.name))
                     throw ConstantError(ErrorCode::InvalidConstantName,
                                         "constant name '" + f.name + "' must be written in ALL CAPS (uppercase letters, digits, underscores only)",
-                                        f.loc, "for example: " + upperAscii(f.name));
+                                        f.nameLoc, "for example: " + upperAscii(f.name));
                 own.insert(f.nameId);
                 ClassInfo::Field field;
                 field.name = f.name;
@@ -909,10 +909,10 @@ namespace cuff
             {
                 const FunctionDecl &decl = *std::get_if<FunctionDecl>(&m->data);
                 if (own.count(decl.nameId))
-                    throwClassError(ErrorCode::DuplicateMember, "'" + decl.name + "' is declared twice in class '" + d.name + "'", decl.loc);
+                    throwClassError(ErrorCode::DuplicateMember, "'" + decl.name + "' is declared twice in class '" + d.name + "'", decl.nameLoc);
                 if (info->findField(decl.nameId))
                     throwClassError(ErrorCode::DuplicateMember,
-                                    "method '" + decl.name + "' has the same name as a field of class '" + d.name + "'", decl.loc,
+                                    "method '" + decl.name + "' has the same name as a field of class '" + d.name + "'", decl.nameLoc,
                                     "a field and a method cannot share a name");
                 own.insert(decl.nameId);
                 info->methods[decl.nameId] = ClassInfo::Method{&decl, info.get()};
@@ -1438,59 +1438,84 @@ namespace cuff
             throw DivisionByZeroError("modulo by zero", loc);
         }
 
-        static long long expectWholeNumber(double d, const char *what, const SourceLocation &loc)
+        // Where the value an error is about was written: the start of its expression, or `loc` without one.
+        CUFF_NOINLINE CUFF_COLD static const SourceLocation &whereIs(const Expr *e, const SourceLocation &loc)
+        {
+            return e ? startOf(*e) : loc;
+        }
+
+        // Throws `e`, an error about a value written in the program: reported where `at` begins, or without `at` (an
+        // index or a slice the machine works out) tagged with which of the bracketed values it is about
+        // (CuffError::argument), for handleError to move it there. So the machine's own calls pass nothing for it.
+        template <typename E>
+        [[noreturn]] CUFF_COLD static void raiseAbout(E e, const Expr *at, int part)
+        {
+            if (at)
+                e.relocate(startOf(*at));
+            else
+                e.argument = part;
+            throw e;
+        }
+
+        static long long expectWholeNumber(double d, const char *what, const SourceLocation &loc, const Expr *at = nullptr, int part = 0)
         {
             constexpr double kExactLimit = 9007199254740992.0;
             if (!std::isfinite(d) || d != std::floor(d))
             {
-                throw CuffRuntimeError(ErrorCode::FractionalIndex,
+                raiseAbout(CuffRuntimeError(ErrorCode::FractionalIndex,
                                        std::string(what) + " must be a whole number, got " + formatCuffNumber(d),
                                        loc,
 #ifndef CUFF_EXCLUDE_DLC_MATH
-                                       "round it explicitly first (DLC:math's round/floor/ceil)");
+                                       "round it explicitly first (DLC:math's round/floor/ceil)"),
 #else
-                                       "make it a whole number first");
+                                       "make it a whole number first"),
 #endif
+                           at, part);
             }
             if (std::fabs(d) > kExactLimit)
             {
-                throw CuffRuntimeError(ErrorCode::InvalidArgumentValue,
-                                       std::string(what) + " is outside the supported range (+/-9007199254740992), got " + formatCuffNumber(d),
-                                       loc);
+                raiseAbout(CuffRuntimeError(ErrorCode::InvalidArgumentValue,
+                                            std::string(what) + " is outside the supported range (+/-9007199254740992), got " + formatCuffNumber(d),
+                                            loc),
+                           at, part);
             }
             return static_cast<long long>(d);
         }
 
-        static size_t resolveIndex1Based(long long idx, size_t length, const SourceLocation &loc)
+        static size_t resolveIndex1Based(long long idx, size_t length, const SourceLocation &loc, const Expr *at = nullptr, int part = 0)
         {
             if (idx == 0)
-                throw IndexError(ErrorCode::ZeroIndexAccess,
-                                 "index 0 does not exist — CuffScript indexing starts at 1", loc,
-                                 "use 1 for the first element, or -1 for the last");
+                raiseAbout(IndexError(ErrorCode::ZeroIndexAccess,
+                                      "index 0 does not exist — CuffScript indexing starts at 1", loc,
+                                      "use 1 for the first element, or -1 for the last"),
+                           at, part);
             long long real = (idx > 0) ? (idx - 1) : (static_cast<long long>(length) + idx);
             if (real < 0 || static_cast<size_t>(real) >= length)
             {
-                throw IndexError(ErrorCode::IndexOutOfRange,
-                                 "index " + std::to_string(idx) + " is out of range (length " + std::to_string(length) + ")", loc);
+                raiseAbout(IndexError(ErrorCode::IndexOutOfRange,
+                                      "index " + std::to_string(idx) + " is out of range (length " + std::to_string(length) + ")", loc),
+                           at, part);
             }
             return static_cast<size_t>(real);
         }
 
-        Value indexInto(const Value &target, const Value &indexVal, const SourceLocation &loc)
+        // `at` is the index's expression, where an error about the index is reported; `loc`, the `[`, is for one about
+        // what is indexed.
+        Value indexInto(const Value &target, const Value &indexVal, const SourceLocation &loc, const Expr *at = nullptr)
         {
             if (target.isList())
             {
                 if (!indexVal.isNumber())
-                    throw TypeError("list index must be a number (1-based)", loc);
-                size_t real = resolveIndex1Based(expectWholeNumber(indexVal.asNumber(), "list index", loc), target.asList()->items.size(), loc);
+                    raiseAbout(TypeError("list index must be a number (1-based)", loc), at, 1);
+                size_t real = resolveIndex1Based(expectWholeNumber(indexVal.asNumber(), "list index", loc, at, 1), target.asList()->items.size(), loc, at, 1);
                 return target.asList()->items[real];
             }
             if (target.isStr())
             {
                 if (!indexVal.isNumber())
-                    throw TypeError("str index must be a number (1-based)", loc);
+                    raiseAbout(TypeError("str index must be a number (1-based)", loc), at, 1);
                 const StrData &sd = target.asStrData();
-                size_t cp = resolveIndex1Based(expectWholeNumber(indexVal.asNumber(), "str index", loc), sd.codepoints(), loc);
+                size_t cp = resolveIndex1Based(expectWholeNumber(indexVal.asNumber(), "str index", loc, at, 1), sd.codepoints(), loc, at, 1);
                 if (sd.ascii())
                     return Value::makeChar(static_cast<unsigned char>(sd.text()[cp]));
                 size_t from = sd.offsetOf(cp);
@@ -1500,10 +1525,10 @@ namespace cuff
             if (target.isMap())
             {
                 if (!indexVal.isStr())
-                    throw TypeError("map keys are strings — cannot index with a " + valueTypeName(indexVal.type()), loc);
+                    raiseAbout(TypeError("map keys are strings — cannot index with a " + valueTypeName(indexVal.type()), loc), at, 1);
                 const Value *v = target.asMap()->get(indexVal.asStrData());
                 if (!v)
-                    throw KeyError("key \"" + indexVal.asStr() + "\" does not exist in this map", loc);
+                    raiseAbout(KeyError("key \"" + indexVal.asStr() + "\" does not exist in this map", loc), at, 1);
                 return *v;
             }
             if (target.isMatch())
@@ -1511,33 +1536,35 @@ namespace cuff
                 const auto &m = target.asMatch();
                 if (indexVal.isNumber())
                 {
-                    size_t real = resolveIndex1Based(expectWholeNumber(indexVal.asNumber(), "capture index", loc), m->positional.size(), loc);
+                    size_t real = resolveIndex1Based(expectWholeNumber(indexVal.asNumber(), "capture index", loc, at, 1), m->positional.size(), loc, at, 1);
                     return Value::makeStr(m->positional[real]);
                 }
                 if (indexVal.isStr())
                 {
                     auto it = m->named.find(indexVal.asStr());
                     if (it == m->named.end())
-                        throw KeyError("named capture \"" + indexVal.asStr() + "\" does not exist in this match result", loc);
+                        raiseAbout(KeyError("named capture \"" + indexVal.asStr() + "\" does not exist in this match result", loc), at, 1);
                     return Value::makeStr(it->second);
                 }
-                throw TypeError("a match result's index must be a number (positional) or str (named capture)", loc);
+                raiseAbout(TypeError("a match result's index must be a number (positional) or str (named capture)", loc), at, 1);
             }
             throw TypeError("cannot index into a " + valueTypeName(target.type()) + " value", loc);
         }
 
-        Value sliceInto(const Value &target, const Value &startVal, const Value &endVal, const SourceLocation &loc)
+        // `from` and `to` are the bounds' expressions, where an error about one of them is reported.
+        Value sliceInto(const Value &target, const Value &startVal, const Value &endVal, const SourceLocation &loc,
+                        const Expr *from = nullptr, const Expr *to = nullptr)
         {
             if (!startVal.isNumber() || !endVal.isNumber())
-                throw TypeError("slice bounds must be numbers", loc);
-            long long s = expectWholeNumber(startVal.asNumber(), "slice start", loc);
-            long long e = expectWholeNumber(endVal.asNumber(), "slice end", loc);
+                raiseAbout(TypeError("slice bounds must be numbers", loc), startVal.isNumber() ? to : from, startVal.isNumber() ? 2 : 1);
+            long long s = expectWholeNumber(startVal.asNumber(), "slice start", loc, from, 1);
+            long long e = expectWholeNumber(endVal.asNumber(), "slice end", loc, to, 2);
 
             if (target.isList())
             {
                 size_t n = target.asList()->items.size();
-                size_t rs = resolveIndex1Based(s, n, loc);
-                size_t re = resolveIndex1Based(e, n, loc);
+                size_t rs = resolveIndex1Based(s, n, loc, from, 1);
+                size_t re = resolveIndex1Based(e, n, loc, to, 2);
                 auto result = std::make_shared<ValueList>();
                 if (rs <= re)
                 {
@@ -1550,8 +1577,8 @@ namespace cuff
             {
                 const StrData &sd = target.asStrData();
                 size_t n = sd.codepoints();
-                size_t rs = resolveIndex1Based(s, n, loc);
-                size_t re = resolveIndex1Based(e, n, loc);
+                size_t rs = resolveIndex1Based(s, n, loc, from, 1);
+                size_t re = resolveIndex1Based(e, n, loc, to, 2);
                 if (rs > re)
                     return Value::makeStr(std::string());
                 size_t from = sd.offsetOf(rs);
@@ -1702,7 +1729,7 @@ namespace cuff
         {
             const ClassInfo *cls = findClass(e.classNameId);
             if (!cls)
-                throwUnknownClass(e.className, e.loc);
+                throwUnknownClass(e.className, e.classLoc);
             return v.isObject() && v.asObject()->cls->isSubclassOf(cls);
         }
 
@@ -1730,10 +1757,11 @@ namespace cuff
                                                                   const Value &v, const SourceLocation &loc)
         {
             const std::string typeName = decl.paramTypes[i].name();
-            throw CuffRuntimeError(ErrorCode::ParameterTypeMismatch,
-                                   name + "(): parameter '" + decl.params[i] + "' expects " + typeName +
-                                       ", got " + typeNameOf(v),
-                                   loc, "declared as '" + typeName + " " + decl.params[i] + "' in the parameter list");
+            CuffRuntimeError e(ErrorCode::ParameterTypeMismatch,
+                               name + "(): parameter '" + decl.params[i] + "' expects " + typeName + ", got " + typeNameOf(v), loc,
+                               "declared as '" + typeName + " " + decl.params[i] + "' in the parameter list");
+            e.argument = static_cast<int>(i + 1);
+            throw e;
         }
 
         [[noreturn]] CUFF_COLD static void throwCallDepth(const FunctionDecl &decl, const SourceLocation &loc)
@@ -1986,6 +2014,7 @@ namespace cuff
             uint32_t nameId;
             const std::string *name;
             SourceLocation loc;
+            const Expr *indexExpr = nullptr; // isIndex: where the index was written
         };
 
         // Where a place starts: a variable, or an object whose field comes first.
@@ -2019,7 +2048,7 @@ namespace cuff
                 const PlaceStep &s = place.steps[pos - (synthetic ? 1 : 0)];
                 ++pos;
                 if (s.isIndex)
-                    return PlaceOp{true, &indexes[indexPos++].v, 0, nullptr, s.loc};
+                    return PlaceOp{true, &indexes[indexPos++].v, 0, nullptr, s.loc, s.index.get()};
                 return PlaceOp{false, nullptr, s.nameId, &s.name, s.loc};
             }
         };
@@ -2133,7 +2162,7 @@ namespace cuff
         {
             if (op.isIndex)
             {
-                w.current = indexInto(w.current, *op.index, op.loc);
+                w.current = indexInto(w.current, *op.index, op.loc, op.indexExpr);
                 return;
             }
             ObjectData &o = expectObject(w.current, *op.name, op.loc);
@@ -2155,23 +2184,23 @@ namespace cuff
         }
 
         // container[index] = newVal
-        void writeIndex(const Value &container, const Value &index, Value newVal, const SourceLocation &loc)
+        void writeIndex(const Value &container, const Value &index, Value newVal, const SourceLocation &loc, const Expr *at = nullptr)
         {
             if (container.isList())
             {
                 if (container.asList()->isConstant)
                     throwConstantListMutation(loc);
                 if (!index.isNumber())
-                    throw TypeError("list index must be a number (1-based)", loc);
-                const size_t real = resolveIndex1Based(expectWholeNumber(index.asNumber(), "list index", loc),
-                                                       container.asList()->items.size(), loc);
+                    raiseAbout(TypeError("list index must be a number (1-based)", loc), at, 1);
+                const size_t real = resolveIndex1Based(expectWholeNumber(index.asNumber(), "list index", loc, at, 1),
+                                                       container.asList()->items.size(), loc, at, 1);
                 container.asList()->items[real] = std::move(newVal);
                 return;
             }
             if (container.isMap())
             {
                 if (!index.isStr())
-                    throw TypeError("map keys are strings — cannot assign with a " + valueTypeName(index.type()), loc);
+                    raiseAbout(TypeError("map keys are strings — cannot assign with a " + valueTypeName(index.type()), loc), at, 1);
                 ValueMap &map = *container.asMap();
                 if (map.size() >= limits::kMaxCollectionItems && !map.has(index.asStr()))
                     throwSizeLimit("collection", loc);
@@ -2195,7 +2224,7 @@ namespace cuff
             }
             if (w.barrier)
                 throwConstantBarrier(*w.barrierName, "change", op.loc);
-            writeIndex(w.current, *op.index, std::move(newVal), op.loc);
+            writeIndex(w.current, *op.index, std::move(newVal), op.loc, op.indexExpr);
         }
 
         // place = value, for every place the compiler did not turn into a single instruction.
@@ -2243,9 +2272,9 @@ namespace cuff
                 if (co.atPosition)
                 {
                     if (!operand.isNumber())
-                        throw TypeError("'remove at' needs a position (a number), got " + typeNameOf(operand), co.loc,
+                        throw TypeError("'remove at' needs a position (a number), got " + typeNameOf(operand), whereIs(co.value.get(), co.loc),
                                         "to remove an element by its value write `remove value from list`");
-                    size_t real = resolveIndex1Based(expectWholeNumber(operand.asNumber(), "list index", co.loc), items.size(), co.loc);
+                    size_t real = resolveIndex1Based(expectWholeNumber(operand.asNumber(), "list index", co.loc, co.value.get()), items.size(), co.loc, co.value.get());
                     items.erase(items.begin() + static_cast<long>(real));
                 }
                 else
@@ -2253,7 +2282,7 @@ namespace cuff
                     auto it = std::find_if(items.begin(), items.end(), [&](const Value &v)
                                            { return valuesEqual(v, operand, co.loc); });
                     if (it == items.end())
-                        throw ElementNotFoundError("value not found in list — nothing to remove", co.loc);
+                        throw ElementNotFoundError("value not found in list — nothing to remove", whereIs(co.value.get(), co.loc));
                     items.erase(it);
                 }
             }
@@ -2308,9 +2337,10 @@ namespace cuff
             const Value &startV = base[0].v;
             const Value &endV = base[1].v;
             if (!startV.isNumber() || !endV.isNumber())
-                throw TypeError("'loop repeat' bounds must be numbers", loop.loc);
-            const long long start = expectWholeNumber(startV.asNumber(), "'loop repeat' start bound", loop.loc);
-            const long long end = expectWholeNumber(endV.asNumber(), "'loop repeat' end bound", loop.loc);
+                throw TypeError("'loop repeat' bounds must be numbers",
+                                whereIs(startV.isNumber() ? loop.repeatEnd.get() : loop.repeatStart.get(), loop.loc));
+            const long long start = expectWholeNumber(startV.asNumber(), "'loop repeat' start bound", loop.loc, loop.repeatStart.get());
+            const long long end = expectWholeNumber(endV.asNumber(), "'loop repeat' end bound", loop.loc, loop.repeatEnd.get());
             checkDeclaredType(loop.varType, startV, loop.repeatVar, loop.typeLoc, "loop variable");
             base[2].v.setNumber(start <= end ? 1.0 : -1.0);
         }
@@ -2379,7 +2409,7 @@ namespace cuff
             else if (v.isObject() && v.asObject()->cls->isSubclassOf(errorClass_.get()))
                 error = std::move(v);
             else
-                throw TypeError("'fail' needs an Error or a str, got " + typeNameOf(v), f.loc,
+                throw TypeError("'fail' needs an Error or a str, got " + typeNameOf(v), whereIs(f.value.get(), f.loc),
                                 "write fail \"message\", or fail Error(\"message\")");
 
             ObjectData &o = *error.asObject();
@@ -2563,6 +2593,8 @@ namespace cuff
         bool handleError(CuffError &e, size_t stopCount)
         {
             pendingWait_.reset(); // a native function that asked to wait and then failed is not waited for
+            if (CUFF_UNLIKELY(e.argument != 0) && frameCount_ > stopCount)
+                pointAtArgument(e, *top_);
             while (frameCount_ > stopCount)
             {
                 Frame &f = *top_;
@@ -2855,6 +2887,83 @@ namespace cuff
             return fn(pooled.v, loc);
         }
 
+        // An error about one argument of the call being made (CuffError::argument) is reported at that argument, and one
+        // about a value in the brackets of an index or a slice at that value. Only an error that is still where the
+        // instruction reports (not one from deeper inside) is moved.
+        CUFF_COLD static void pointAtArgument(CuffError &e, const Frame &f)
+        {
+            const int which = e.argument;
+            e.argument = 0;
+            const Proto &p = *f.proto;
+            const size_t pc = static_cast<size_t>(f.ip - p.code.data()) - 1;
+            if (pc >= p.code.size() || pc >= p.nodes.size() || !p.nodes[pc])
+                return;
+            const Instr &ins = p.code[pc];
+            const Op op = static_cast<Op>(ins.op);
+            const void *node = p.nodes[pc];
+            if (op == Op::Index || op == Op::Slice || op == Op::SetIndex)
+            {
+                const SourceLocation *at = nullptr;
+                const Expr *part = nullptr;
+                if (op == Op::Index)
+                {
+                    const IndexAccess &n = *static_cast<const IndexAccess *>(node);
+                    at = &n.loc;
+                    part = n.index.get();
+                }
+                else if (op == Op::Slice)
+                {
+                    const SliceAccess &n = *static_cast<const SliceAccess *>(node);
+                    at = &n.loc;
+                    part = which == 1 ? n.start.get() : n.end.get();
+                }
+                else
+                {
+                    const PlaceStep &n = *static_cast<const PlaceStep *>(node);
+                    at = &n.loc;
+                    part = n.index.get();
+                }
+                if (part && e.location.offset == at->offset && e.location.line == at->line)
+                    e.relocate(startOf(*part));
+                return;
+            }
+            if (op != Op::Call && op != Op::CallW && op != Op::CallM && op != Op::CallS)
+                return;
+            const AwaitExpr *aw = (ins.x & bc::kCallAwaited) ? static_cast<const AwaitExpr *>(node) : nullptr;
+            const Expr *receiver = nullptr;
+            const std::vector<std::unique_ptr<Expr>> *args = nullptr;
+            if (op == Op::Call || op == Op::CallW)
+            {
+                const FunctionCall &fc = aw ? *std::get_if<FunctionCall>(&aw->call->data) : *static_cast<const FunctionCall *>(node);
+                args = &fc.args;
+            }
+            else if (op == Op::CallM)
+            {
+                const MethodCall &mc = aw ? *std::get_if<MethodCall>(&aw->call->data) : *static_cast<const MethodCall *>(node);
+                receiver = mc.target.get();
+                args = &mc.args;
+            }
+            else
+            {
+                const SuperCall &sc = aw ? *std::get_if<SuperCall>(&aw->call->data) : *static_cast<const SuperCall *>(node);
+                args = &sc.args;
+            }
+            const SourceLocation &site = *siteOf(p, ins).loc;
+            if (e.location.offset != site.offset || e.location.line != site.line)
+                return;
+            // A native function reached as a method counts the value before the dot as its argument 1; the program's own
+            // methods (the only ones that report ParameterTypeMismatch) count from the first argument in the brackets.
+            size_t n = static_cast<size_t>(which);
+            if (receiver && e.code != ErrorCode::ParameterTypeMismatch && n-- == 1)
+            {
+                e.relocate(startOf(*receiver));
+                return;
+            }
+            const Expr *arg = n >= 1 && n <= args->size() ? (*args)[n - 1].get() : nullptr;
+            if (arg)
+                e.relocate(startOf(*arg));
+        }
+
         // A call by a name that is no user function: a class, a native function, or nothing that can be called. True
         // when a frame was entered (a class with an `init`).
         CUFF_NOINLINE bool callOther(Frame &fr, const Instr &ins, uint32_t nameId, Reg *args, Value *ret)
@@ -3092,7 +3201,7 @@ namespace cuff
         // the code that happens to be creating the object.
         Value runThunk(Frame &fr, Proto &thunk, const Expr &value)
         {
-            guardNative(std::visit([](const auto &n) { return n.loc; }, value.data), thunk.source);
+            guardNative(value.location(), thunk.source);
             Value out;
             Frame *f = enterPlain(&thunk, &out);
             f->isPure = fr.isPure;
@@ -4085,7 +4194,7 @@ namespace cuff
 
         [[noreturn]] CUFF_COLD static void throwWithNeedsObject(const Value &v, const WithStmt &w)
         {
-            throw CuffRuntimeError(ErrorCode::NotAnObject, "'with' needs an object, got a " + typeNameOf(v) + " value", w.loc,
+            throw CuffRuntimeError(ErrorCode::NotAnObject, "'with' needs an object, got a " + typeNameOf(v) + " value", whereIs(w.object.get(), w.loc),
                                    "only objects made from a class can be used with 'with'");
         }
 

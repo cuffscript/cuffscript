@@ -34,8 +34,7 @@ namespace cuff
         {
             if (!args[i].isPattern())
                 throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a pattern, got " +
-                                    valueTypeName(args[i].type()),
-                                loc, "write the pattern as p\"...\", or build one from a str with pattern(text)");
+                                    valueTypeName(args[i].type()), loc, i + 1, "write the pattern as p\"...\", or build one from a str with pattern(text)");
             return *args[i].asPattern();
         }
 

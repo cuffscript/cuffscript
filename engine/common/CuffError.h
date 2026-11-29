@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -66,6 +67,11 @@ namespace cuff
         SourceLocation traceAt;
         bool traceHasAt = false;
         bool traceStarted = false;
+        // Which argument of a call the error is about, counting from 1 (0: none). The interpreter then reports the
+        // error at that argument instead of at the name of what was called. A native function reached as a method
+        // (`text.repeat(3)`) counts the value it is called on as its argument 1. The interpreter uses it the same way
+        // for the values in the brackets of an index or a slice.
+        int argument = 0;
 
         void addTrace(TraceEntry entry)
         {
@@ -102,6 +108,18 @@ namespace cuff
             return out;
         }
 
+        // Moves the error to `loc`, what() included. (Not for an error made by the constructor that takes a kind.)
+        void relocate(const SourceLocation &loc)
+        {
+            location = loc;
+            moved_ = std::make_shared<const std::string>(render(code, message, loc, hint));
+        }
+
+        const char *what() const noexcept override
+        {
+            return moved_ ? moved_->c_str() : std::runtime_error::what();
+        }
+
         // Records which text `location` points into, unless something closer to the error already did.
         void attachSource(const SourceRef &s)
         {
@@ -133,6 +151,8 @@ namespace cuff
         }
 
     private:
+        std::shared_ptr<const std::string> moved_; // what() once relocate() has moved the error
+
         TraceEntry *lastTrace()
         {
             if (!traceTail.empty())
@@ -167,6 +187,9 @@ namespace cuff
     class RegexSyntaxError : public CuffError
     {
     public:
+        // Where in the pattern's text the problem is (npos: not known). A pattern literal's error is reported there.
+        size_t patternAt = std::string::npos;
+
         RegexSyntaxError(const std::string &msg, const SourceLocation &loc,
                           const std::string &hintText = "")
             : CuffError(ErrorCode::RegexUnknownToken, msg, loc, hintText) {}
@@ -200,6 +223,13 @@ namespace cuff
     public:
         TypeError(const std::string &msg, const SourceLocation &loc, const std::string &hint = "")
             : CuffRuntimeError(ErrorCode::TypeMismatch, msg, loc, hint) {}
+
+        // About the argument `argumentNumber` of the call (counting from 1): see CuffError::argument.
+        TypeError(const std::string &msg, const SourceLocation &loc, size_t argumentNumber, const std::string &hint = "")
+            : CuffRuntimeError(ErrorCode::TypeMismatch, msg, loc, hint)
+        {
+            argument = static_cast<int>(argumentNumber);
+        }
     };
 
     class UndefinedVariableError : public CuffRuntimeError
@@ -256,6 +286,13 @@ namespace cuff
     public:
         ValueError(const std::string &msg, const SourceLocation &loc, const std::string &hint = "")
             : CuffRuntimeError(ErrorCode::InvalidArgumentValue, msg, loc, hint) {}
+
+        // About the argument `argumentNumber` of the call (counting from 1): see CuffError::argument.
+        ValueError(const std::string &msg, const SourceLocation &loc, size_t argumentNumber, const std::string &hint = "")
+            : CuffRuntimeError(ErrorCode::InvalidArgumentValue, msg, loc, hint)
+        {
+            argument = static_cast<int>(argumentNumber);
+        }
     };
 
     class ElementNotFoundError : public CuffRuntimeError

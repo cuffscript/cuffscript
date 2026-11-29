@@ -855,7 +855,7 @@ namespace cuff::bc
 
         static SourceLocation locOf(const Expr &e)
         {
-            return std::visit([](const auto &n) { return n.loc; }, e.data);
+            return e.location();
         }
 
         // The register a result goes to: the one asked for, the operand's own if it is a temporary, or a new one.

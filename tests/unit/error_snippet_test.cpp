@@ -170,9 +170,9 @@ int main()
     // The case that was reported: a call inside an f-string that fails when its argument is checked.
     {
         auto r = runSource("func fib(str n) do:\n    return n\nend\nprint(f\"fib(10) = {fib(10)}\")\n");
-        check(!r.success && contains(r.error, "[E4-030] Runtime Error at line 4, column 20") &&
-                  hasSnippet(r.error, "print(f\"fib(10) = {fib(10)}\")", std::string(19, ' ') + "^^^"),
-              "a failing call inside an f-string is reported at the call:\n" + r.error);
+        check(!r.success && contains(r.error, "[E4-030] Runtime Error at line 4, column 24") &&
+                  hasSnippet(r.error, "print(f\"fib(10) = {fib(10)}\")", std::string(23, ' ') + "^^"),
+              "a wrong argument of a call inside an f-string is reported at the argument:\n" + r.error);
     }
 
     // Escapes before and inside the braces shift the source but not the result: the position is still the one in
@@ -403,10 +403,10 @@ int main()
         check(!r.success && contains(r.error, "[E4-006]") && hasSnippet(r.error, "    number z = 1 / 0", "                 ^") && !contains(r.error, "| later()"),
               "an error in a queued call is drawn from the function's text:\n" + r.error);
 
-        // An argument of the wrong type is the caller's mistake, and stays at the call.
+        // An argument of the wrong type is the caller's mistake: it is reported at that argument, in the caller.
         r = session.run("note: a\nprint(scaled(\"two\", 3))\n");
-        check(!r.success && contains(r.error, "[E4-030]") && hasSnippet(r.error, "print(scaled(\"two\", 3))", "      ^^^^^^"),
-              "a wrong argument is drawn from the call:\n" + r.error);
+        check(!r.success && contains(r.error, "[E4-030]") && hasSnippet(r.error, "print(scaled(\"two\", 3))", "             ^^^^^"),
+              "a wrong argument is drawn at the argument:\n" + r.error);
     }
     {
         TempDir dir;

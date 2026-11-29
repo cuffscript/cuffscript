@@ -80,7 +80,8 @@ using HostFunction = std::function<Value(Args&)>;
 ```
 
 A host function receives the call's arguments and returns its value (`Value()` is `empty`). `Args` checks them the way a library function does,
-so a wrong call is reported at the call, naming the function and the argument:
+so a wrong call is reported in the script, naming the function and the argument, and drawn under that argument (under the call
+for a wrong number of arguments):
 
 | Member of `Args` | Behaviour |
 | :--- | :--- |
@@ -190,7 +191,8 @@ for the program you pass to `run`).
 ## Errors
 
 Everything the engine throws derives from `CuffError` (which derives from `std::runtime_error`). The public fields are `code` (an `ErrorCode`),
-`category` (the name shown in the headline), `location`, `message`, `hint`, `recoverable` (whether `or_else` can catch it), `source`, `related`, and the backtrace:
+`category` (the name shown in the headline), `location`, `message`, `hint`, `recoverable` (whether `or_else` can catch it), `source`, `related`,
+`argument` (which argument of the call the error is about, from 1, or 0; the report is drawn under it), and the backtrace:
 `traceEntries()` gives the frames it came out of, innermost first (`TraceEntry`: `function`, `location`, `source`, `repeated`), with
 `traceOmitted` frames left out after the first `kTraceHead`. `formatTrace(e)` in `engine/common/ErrorFormat.h` writes them as the report does.
 `what()` is the headline and the hint, without the source line.

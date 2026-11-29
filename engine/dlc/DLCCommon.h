@@ -57,8 +57,7 @@ namespace cuff
                                                    const SourceLocation &loc)
     {
         throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be " + want + ", got " +
-                            valueTypeName(args[i].type()),
-                        loc);
+                            valueTypeName(args[i].type()), loc, i + 1);
     }
 
     CUFF_NOINLINE inline void expectArgCount(const char *fn, std::vector<Value> &args, size_t n, const SourceLocation &loc)
@@ -106,9 +105,9 @@ namespace cuff
     {
         double d = expectNumber(fn, args, i, loc);
         if (!std::isfinite(d) || d != std::floor(d))
-            throw ValueError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a whole number, got " + formatCuffNumber(d), loc);
+            throw ValueError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a whole number, got " + formatCuffNumber(d), loc, i + 1);
         if (std::fabs(d) > 9007199254740992.0)
-            throw ValueError(std::string(fn) + "() argument " + std::to_string(i + 1) + " is outside the supported range, got " + formatCuffNumber(d), loc);
+            throw ValueError(std::string(fn) + "() argument " + std::to_string(i + 1) + " is outside the supported range, got " + formatCuffNumber(d), loc, i + 1);
         return static_cast<long long>(d);
     }
 

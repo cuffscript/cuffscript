@@ -1,7 +1,7 @@
 # Source locations and error reports
 
 An error report names a place in the source and draws it. Getting that right across files, shell entries, tabs and
-Korean text is the job of three small pieces: `SourceLocation`, `SourceRef` and `buildCaretSnippet`.
+Korean text is the job of three small pieces: `SourceLocation`, `SourceRef` and `buildSnippet`.
 
 ## SourceLocation
 
@@ -62,13 +62,17 @@ position and line in `CuffError::related`.
 
 ## Drawing the line
 
-`buildCaretSnippet` (`common/ErrorFormat.h`) takes the text and a location and returns two lines: the source line and a caret
-line. The caret line is built, not counted:
+`buildSnippet` (`common/ErrorFormat.h`) takes the text and a location and gives the source line, the padding that carries the
+marks to the right column, and the `^` marks. The padding is built, not counted:
 
 - each tab in the part of the line before the error is copied as a tab, so the caret lines up whatever the terminal's tab stops are;
 - every other character contributes its display width: two for wide characters (Hangul, CJK, many emoji), none for
   combining marks, one otherwise. The width tables are in `common/Width.h`, shared with the shell's line editor;
-- a CR left over from a CRLF line ending, and a byte order mark, are not drawn.
+- a CR left over from a CRLF line ending, and a byte order mark, are not drawn;
+- an error that points at a combining mark is drawn under the letter the mark sits on.
+
+Where an error points is decided before it is drawn: at the argument an error is about (`CuffError::argument`), at the value
+in the brackets of an index or a slice, at a declaration's name, and at the place inside a pattern literal (design note 84).
 
 `renderErrorWithSnippet` then adds the headline (with `in 'file'` for an error from another file), the snippet, the
 `related` block and the hint. `renderCurrentException` is the version for a `catch (...)` block and also turns

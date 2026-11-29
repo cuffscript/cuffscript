@@ -863,7 +863,7 @@ path only does any checking when `hasTypedParams` is true, so untyped functions 
 predictable branch. `Interpreter::checkParamTypes` runs in `evalCall`/`invokeAwaited` *before*
 dispatch — for an `async` function that is before queueing, so the error points at the call
 rather than surfacing later when the queue drains. A mismatch is `ParameterTypeMismatch`
-(`E4-030`) located at the call site. `empty` passes every type, matching `set`'s rule, since a
+(`E4-030`), reported in the caller at the argument that does not fit (item 84; before, at the call's name). `empty` passes every type, matching `set`'s rule, since a
 failed `find`/`file_read` returning `empty` should be something a function can receive and
 handle. A type keyword counts as a type only when a name follows it, so `(number)` and
 `(number, x)` stay legal untyped parameters named `number`. Arity is still checked separately,
@@ -2192,3 +2192,35 @@ from before the libraries counted calls 5.1% fewer; that arrangement of the loop
   `RangeError` thrown out of `cuffRun`. The WebAssembly build now counts: a pattern attempt may nest 240 deep (3,000
   natively) and the machine may run inside itself 100 times, then `E3-103` and `E4-017` as natively. Under Node 22 the
   thresholds at which the `RangeError` came were above 350 and between 160 and 250.
+
+## 84. Errors reported at the part that is wrong
+
+- **An argument, not the call.** An error about one argument (`add_num(): parameter 'n2' expects number`, `hw_led() expects
+  argument 2 to be a boolean`) was drawn under the name of what was called. `CuffError::argument` now says which argument it is
+  about, counting from 1; `TypeError` and `ValueError` take it as a constructor argument, which the checks of the libraries and
+  `Args` pass. `Interpreter::handleError` looks at the instruction the error came out of and, when it is the call and the error
+  is still at the call's own location (not one from deeper inside), moves it to where that argument begins. A library function
+  reached as a method counts the value before the dot as its argument 1; the program's own methods, the only ones that report
+  `ParameterTypeMismatch`, count from the brackets.
+- **Where an expression begins.** An expression's location is its operator or name (`a + b` is at the `+`), which is right for
+  an error about the operation and wrong for one about the value. `startOf` (`parser/ASTNodes.h`) walks down the left of a
+  binary operation, an index, a member and `isa` to where the text of the expression starts.
+- **An index or a slice, at the value in the brackets.** An index out of range, a fraction, a missing key and a bound of the
+  wrong type are drawn under the index or the bound, and `cannot index into a number value` stays at the `[`. The machine's own
+  index, slice and store instructions pass nothing more for it, since adding an argument to those calls changed how the main
+  loop was compiled: the error is tagged with which bracketed value it is about and moved by `handleError`, as an argument is.
+  A place (`a[i].b = x`) and `remove at` pass the expression, which costs nothing on the way that does not fail.
+- **The value or the name a statement is about.** `with 5`, `fail 42`, a `loop repeat` bound and `remove "x" from items` are
+  drawn under the value; a class's, a function's and a field's name errors (lower case, declared twice, a constant not in capitals)
+  under the name rather than `class`, `func` or `constant` (`nameLoc` on the declarations); `isa Ghost` under `Ghost`.
+- **Inside a pattern literal.** The pattern parser records where in the pattern each problem is (`RegexSyntaxError::patternAt`):
+  the `(` that is never closed, the backslash of `\d`, the space before a `:`, the start of a count that is too large. A pattern
+  written as `p"..."` is moved there when the program is parsed, counting `\"` in the program as the one quote it stands for. A
+  pattern made at run time by `pattern(text)` stays at the call: its text is not in the program.
+- **A combining character.** The marks for a character that takes no column of its own (a combining accent) start under the
+  letter it is drawn on, and the marks of a token count it as no column.
+- **`what()` moves too.** `CuffError::relocate` renders the headline again, so a host reading `what()` sees the same line and
+  column as the report.
+- **Smaller, not larger.** Every node type of the expression tree had its own copy of the table that finds a node's location
+  (a lambda inside a template constructor is a new type for each instantiation, and each brought 20 pointers and their
+  relocations). `Expr::location()` is the one copy, and `cuffc` is 28 KB smaller than before this change.

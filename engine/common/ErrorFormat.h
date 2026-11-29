@@ -124,22 +124,39 @@ namespace cuff
 
         const size_t prefixBytes = std::min(offset - lineStart, out.text.size());
         out.pad.clear();
+        size_t lastColumns = 0; // the columns of the last character before the offending one (0 after a tab)
         for (size_t i = 0; i < prefixBytes;)
         {
             const char32_t cp = utf8::decode(out.text, i);
             if (cp == U'\t')
             {
                 out.pad += '\t';
+                lastColumns = 0;
                 continue;
             }
-            out.pad.append(static_cast<size_t>(std::max(width::cpWidth(cp), 0)), ' ');
+            const int w = width::cpWidth(cp);
+            if (w > 0)
+                lastColumns = static_cast<size_t>(w);
+            out.pad.append(static_cast<size_t>(std::max(w, 0)), ' ');
         }
 
+        // A character that takes no column of its own, such as a combining accent, is drawn on top of the one before
+        // it, so the marks start under that one.
         size_t columns = 0;
+        if (prefixBytes < out.text.size() && lastColumns > 0 && out.pad.size() >= lastColumns)
+        {
+            size_t i = prefixBytes;
+            const char32_t first = utf8::decode(out.text, i);
+            if (first >= 0x300 && width::cpWidth(first) == 0)
+            {
+                out.pad.resize(out.pad.size() - lastColumns);
+                columns = lastColumns;
+            }
+        }
         for (size_t i = prefixBytes, end = tokenEnd(out.text, prefixBytes); i < end;)
         {
             const char32_t cp = utf8::decode(out.text, i);
-            columns += static_cast<size_t>(std::max(width::cpWidth(cp), 1));
+            columns += static_cast<size_t>(std::max(width::cpWidth(cp), 0));
         }
         out.marks.assign(std::max<size_t>(columns, 1), '^');
         return true;

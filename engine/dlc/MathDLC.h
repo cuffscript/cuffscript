@@ -20,8 +20,7 @@ namespace cuff
             const double d = expectNumber(fn, args, i, loc);
             if (!(d >= 0 && d <= static_cast<double>(kMax) && d == std::floor(d)))
                 throw ValueError(std::string(fn) + "() expects argument " + std::to_string(i + 1) +
-                                     " to be a whole number from 0 to 9007199254740991, got " + formatCuffNumber(d),
-                                 loc);
+                                     " to be a whole number from 0 to 9007199254740991, got " + formatCuffNumber(d), loc, i + 1);
             return static_cast<uint64_t>(d);
         }
 

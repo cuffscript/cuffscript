@@ -143,19 +143,23 @@ namespace cuff::regex
         struct NestingScope
         {
             RegexParser &p;
-            explicit NestingScope(RegexParser &parser) : p(parser)
+            NestingScope(RegexParser &parser, size_t open) : p(parser)
             {
                 if (++p.nesting_ > limits::kMaxRegexNesting)
                     p.fail(cuff::ErrorCode::RegexPatternTooComplex,
-                           "groups are nested too deeply (maximum is " + std::to_string(limits::kMaxRegexNesting) + ")");
+                           "groups are nested too deeply (maximum is " + std::to_string(limits::kMaxRegexNesting) + ")", "", open);
             }
             ~NestingScope() { --p.nesting_; }
         };
 
-        [[noreturn]] void fail(cuff::ErrorCode code, const std::string &msg, const std::string &hint = "")
+        // `at` is where in the pattern the problem is; by default, where the parser has got to.
+        [[noreturn]] void fail(cuff::ErrorCode code, const std::string &msg, const std::string &hint = "",
+                               size_t at = std::string::npos)
         {
             const std::string shown = text_.size() > 120 ? text_.substr(0, 120) + "..." : text_;
-            throw cuff::RegexSyntaxError(code, "in pattern \"" + shown + "\": " + msg, loc_, hint);
+            cuff::RegexSyntaxError e(code, "in pattern \"" + shown + "\": " + msg, loc_, hint);
+            e.patternAt = std::min(at == std::string::npos ? pos_ : at, text_.size());
+            throw e;
         }
 
         bool atEnd() const { return pos_ >= text_.size(); }
@@ -170,13 +174,15 @@ namespace cuff::regex
 
         int parseNumber()
         {
+            const size_t start = pos_;
             long long value = 0;
             while (!atEnd() && isDigitChar(peek()))
             {
                 value = value * 10 + (advance() - '0');
                 if (value > limits::kMaxRegexQuantifier)
                     fail(cuff::ErrorCode::RegexInvalidQuantifierRange,
-                         "quantifier count is too large (maximum is " + std::to_string(limits::kMaxRegexQuantifier) + ")");
+                         "quantifier count is too large (maximum is " + std::to_string(limits::kMaxRegexQuantifier) + ")", "",
+                         start);
             }
             return static_cast<int>(value);
         }
@@ -201,14 +207,15 @@ namespace cuff::regex
         {
             char c = peek();
 
+            const size_t open = pos_;
             if (c == '(')
             {
                 advance();
-                NestingScope nest(*this);
+                NestingScope nest(*this, open);
                 int idx = nextGroupIndex_++;
                 RNodePtr inner = parseSequence(")");
                 if (atEnd())
-                    fail(cuff::ErrorCode::RegexUnclosedGroup, "unclosed '(' — missing ')'");
+                    fail(cuff::ErrorCode::RegexUnclosedGroup, "unclosed '(' — missing ')'", "", open);
                 advance();
                 RNodePtr g = makeNode(RNodeKind::Group);
                 g->groupIndex = idx;
@@ -223,18 +230,18 @@ namespace cuff::regex
                 while (!atEnd() && peek() != ':' && peek() != '>')
                     name += advance();
                 if (name.empty())
-                    fail(cuff::ErrorCode::RegexEmptyToken, "named capture is missing a name, e.g. <name:...>");
+                    fail(cuff::ErrorCode::RegexEmptyToken, "named capture is missing a name, e.g. <name:...>", "", open);
                 if (atEnd() || peek() != ':')
-                    fail(cuff::ErrorCode::RegexUnclosedGroup, "named capture <" + name + "...> is missing ':'");
+                    fail(cuff::ErrorCode::RegexUnclosedGroup, "named capture <" + name + "...> is missing ':'", "", open);
                 if (!name.empty() && (name.back() == ' ' || name.back() == '\t'))
                     fail(cuff::ErrorCode::RegexInvalidColonSpacing,
                          "no space is allowed before ':' in a named capture",
-                         "write <" + trimTrailingSpace(name) + ":...> instead");
+                         "write <" + trimTrailingSpace(name) + ":...> instead", pos_ - 1);
                 advance();
-                NestingScope nest(*this);
+                NestingScope nest(*this, open);
                 RNodePtr inner = parseSequence(">");
                 if (atEnd())
-                    fail(cuff::ErrorCode::RegexUnclosedGroup, "unclosed named capture '<" + name + ":...>' — missing '>'");
+                    fail(cuff::ErrorCode::RegexUnclosedGroup, "unclosed named capture '<" + name + ":...>' — missing '>'", "", open);
                 advance();
                 RNodePtr g = makeNode(RNodeKind::NamedGroup);
                 g->groupName = name;
@@ -251,13 +258,14 @@ namespace cuff::regex
             {
                 advance();
                 if (atEnd())
-                    fail(cuff::ErrorCode::RegexInvalidEscape, "dangling '\\' at end of pattern");
+                    fail(cuff::ErrorCode::RegexInvalidEscape, "dangling '\\' at end of pattern", "", open);
                 char esc = advance();
                 static const std::string escapable = "[](){}<>+*?~|.\\:!";
                 if (escapable.find(esc) == std::string::npos)
                     fail(cuff::ErrorCode::RegexInvalidEscape,
                          std::string("'\\") + esc + "' is not a recognized escape sequence",
-                         "CuffScript patterns only support escaping literal symbols such as \\. \\+ \\( \\[ — there is no \\d/\\w/\\s style escape");
+                         "CuffScript patterns only support escaping literal symbols such as \\. \\+ \\( \\[ — there is no \\d/\\w/\\s style escape",
+                         open);
                 return literalNode(static_cast<unsigned char>(esc));
             }
 
@@ -308,18 +316,19 @@ namespace cuff::regex
 
         RNodePtr parseBracket()
         {
+            const size_t open = pos_;
             advance();
             size_t bodyStart = pos_;
 
             size_t closeAt = text_.find(']', pos_);
             if (closeAt == std::string::npos)
-                fail(cuff::ErrorCode::RegexUnclosedBracket, "unclosed '[' — missing ']'");
+                fail(cuff::ErrorCode::RegexUnclosedBracket, "unclosed '[' — missing ']'", "", open);
 
             std::string body = text_.substr(bodyStart, closeAt - bodyStart);
             pos_ = closeAt + 1;
 
             if (body.empty())
-                fail(cuff::ErrorCode::RegexEmptyToken, "empty '[]' token");
+                fail(cuff::ErrorCode::RegexEmptyToken, "empty '[]' token", "", open);
 
             if (body == "num")
                 return classNode(classNum);
@@ -361,7 +370,7 @@ namespace cuff::regex
             size_t colonProbe = body.find(':');
             if (colonProbe != std::string::npos && trimTrailingSpace(body.substr(0, colonProbe)) == "one")
             {
-                return parseOneOf(body);
+                return parseOneOf(body, open);
             }
 
             bool negate = false;
@@ -373,7 +382,7 @@ namespace cuff::regex
             }
 
             if (setBody.empty())
-                fail(cuff::ErrorCode::RegexEmptyToken, "empty character set '[" + body + "]'");
+                fail(cuff::ErrorCode::RegexEmptyToken, "empty character set '[" + body + "]'", "", open);
 
             std::function<bool(unsigned char)> base;
             if (setBody == "num")
@@ -395,7 +404,7 @@ namespace cuff::regex
             else if (setBody == "hex")
                 base = classHex;
             else
-                base = buildLiteralSetPredicate(setBody);
+                base = buildLiteralSetPredicate(setBody, bodyStart + (negate ? 1 : 0));
 
             if (negate)
             {
@@ -410,7 +419,8 @@ namespace cuff::regex
             return n;
         }
 
-        std::function<bool(unsigned char)> buildLiteralSetPredicate(const std::string &body)
+        // `at` is where `body` starts in the pattern.
+        std::function<bool(unsigned char)> buildLiteralSetPredicate(const std::string &body, size_t at)
         {
             std::vector<std::pair<unsigned char, unsigned char>> ranges;
             size_t i = 0;
@@ -422,7 +432,8 @@ namespace cuff::regex
                     unsigned char hi = static_cast<unsigned char>(body[i + 2]);
                     if (lo > hi)
                         fail(cuff::ErrorCode::RegexInvalidQuantifierRange,
-                             std::string("invalid character range '") + body[i] + "-" + body[i + 2] + "' (start after end)");
+                             std::string("invalid character range '") + body[i] + "-" + body[i + 2] + "' (start after end)", "",
+                             at + i);
                     ranges.emplace_back(lo, hi);
                     i += 3;
                 }
@@ -462,21 +473,22 @@ namespace cuff::regex
             return n;
         }
 
-        RNodePtr parseOneOf(const std::string &body)
+        // `open` is where the '[' is in the pattern.
+        RNodePtr parseOneOf(const std::string &body, size_t open)
         {
             size_t colonPos = body.find(':');
             if (colonPos == std::string::npos)
-                fail(cuff::ErrorCode::RegexUnclosedGroup, "'[one...]' is missing ':' — expected '[one:a|b|c]'");
+                fail(cuff::ErrorCode::RegexUnclosedGroup, "'[one...]' is missing ':' — expected '[one:a|b|c]'", "", open);
             if (colonPos > 0 && (body[colonPos - 1] == ' ' || body[colonPos - 1] == '\t'))
                 fail(cuff::ErrorCode::RegexInvalidColonSpacing,
                      "no space is allowed before ':' in '[one:...]'",
-                     "write [one:...] instead of [one :...]");
+                     "write [one:...] instead of [one :...]", open + colonPos);
             if (body.compare(0, colonPos, "one") != 0)
-                fail(cuff::ErrorCode::RegexUnknownToken, "unknown bracket token '[" + body + "]'");
+                fail(cuff::ErrorCode::RegexUnknownToken, "unknown bracket token '[" + body + "]'", "", open);
 
             std::string rest = body.substr(colonPos + 1);
             if (rest.empty())
-                fail(cuff::ErrorCode::RegexEmptyToken, "'[one:...]' has no alternatives");
+                fail(cuff::ErrorCode::RegexEmptyToken, "'[one:...]' has no alternatives", "", open);
 
             RNodePtr n = makeNode(RNodeKind::OneOf);
             std::string current;
@@ -485,7 +497,7 @@ namespace cuff::regex
                 if (i == rest.size() || rest[i] == '|')
                 {
                     if (current.empty())
-                        fail(cuff::ErrorCode::RegexEmptyToken, "'[one:...]' contains an empty alternative");
+                        fail(cuff::ErrorCode::RegexEmptyToken, "'[one:...]' contains an empty alternative", "", open);
                     n->alternatives.push_back(current);
                     current.clear();
                 }
@@ -538,6 +550,7 @@ namespace cuff::regex
                 }
                 else if (c == '~')
                 {
+                    const size_t tilde = pos_;
                     advance();
                     if (!atEnd() && isDigitChar(peek()))
                     {
@@ -548,12 +561,13 @@ namespace cuff::regex
                     {
                         fail(cuff::ErrorCode::RegexDanglingQuantifier,
                              "'~' must be followed by a number (as in '~5') or preceded by one (as in '3~5', '3~')",
-                             "use \\~ to match a literal '~'");
+                             "use \\~ to match a literal '~'", tilde);
                     }
                     sawQuantifier = true;
                 }
                 else if (isDigitChar(c) && takesRepeatCount(atom))
                 {
+                    const size_t countAt = pos_;
                     int n1 = parseNumber();
                     if (!atEnd() && peek() == '~')
                     {
@@ -564,7 +578,7 @@ namespace cuff::regex
                             if (n1 > n2)
                                 fail(cuff::ErrorCode::RegexInvalidQuantifierRange,
                                      "quantifier range " + std::to_string(n1) + "~" + std::to_string(n2) +
-                                         " has a start greater than its end");
+                                         " has a start greater than its end", "", countAt);
                             minC = n1;
                             maxC = n2;
                         }

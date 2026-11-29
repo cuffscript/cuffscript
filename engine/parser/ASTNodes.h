@@ -236,6 +236,7 @@ namespace cuff
         std::string className;
         uint32_t classNameId;
         SourceLocation loc;
+        SourceLocation classLoc; // the class's name after `isa`
         IsaExpr(std::unique_ptr<Expr> t, std::string c, SourceLocation l); // defined at the end of this file, where Expr is complete
     };
 
@@ -308,8 +309,15 @@ namespace cuff
                 throw SyntaxError(ErrorCode::NestingTooDeep,
                                   "expression is too long or too deeply nested (maximum depth is " +
                                       std::to_string(limits::kMaxExprHeight) + ")",
-                                  std::visit([](const auto &n) { return n.loc; }, data));
+                                  location());
             }
+        }
+
+        // The node's own location (for one in the middle of the expression, such as a + b, the operator: startOf
+        // gives where the expression begins).
+        const SourceLocation &location() const
+        {
+            return std::visit([](const auto &n) -> const SourceLocation & { return n.loc; }, data);
         }
 
         Expr(const Expr &) = delete;
@@ -606,6 +614,7 @@ namespace cuff
         bool hasTypedParams = false;
         std::vector<std::unique_ptr<Stmt>> body;
         SourceLocation loc;
+        SourceLocation nameLoc; // the function's name, where an error about the name is reported
         SourceRef source; // the text `loc` and everything in `body` point into
     };
 
@@ -744,6 +753,7 @@ namespace cuff
         bool isPrivate = false;
         std::unique_ptr<Expr> defaultValue;
         SourceLocation loc;
+        SourceLocation nameLoc; // the field's name
     };
 
     struct ClassDecl
@@ -756,6 +766,7 @@ namespace cuff
         std::vector<FieldDecl> fields;
         std::vector<std::unique_ptr<Stmt>> methods; // FunctionDecl statements
         SourceLocation loc;
+        SourceLocation nameLoc; // the class's name
         SourceRef source;
     };
 
@@ -849,5 +860,43 @@ namespace cuff
         : target(std::move(t)), className(std::move(c)), classNameId(internName(className)), loc(l) {}
     inline AwaitExpr::AwaitExpr(std::unique_ptr<Expr> c, SourceLocation l)
         : call(std::move(c)), loc(l) {}
+
+    // Where an expression begins in the text: its own location, or for one whose location is an operator or a name in
+    // its middle (a + b, items[1], obj.name, x isa C), where its leftmost part begins. Brackets around it are not
+    // part of the tree, so for (a + b) it is `a`.
+    inline const SourceLocation &startOf(const Expr &e)
+    {
+        const Expr *x = &e;
+        while (true)
+        {
+            const Expr *left = nullptr;
+            switch (x->kind)
+            {
+            case ExprKind::BinaryOp:
+                left = std::get_if<BinaryOp>(&x->data)->left.get();
+                break;
+            case ExprKind::IndexAccess:
+                left = std::get_if<IndexAccess>(&x->data)->target.get();
+                break;
+            case ExprKind::SliceAccess:
+                left = std::get_if<SliceAccess>(&x->data)->target.get();
+                break;
+            case ExprKind::Member:
+                left = std::get_if<MemberAccess>(&x->data)->target.get();
+                break;
+            case ExprKind::MethodCall:
+                left = std::get_if<MethodCall>(&x->data)->target.get();
+                break;
+            case ExprKind::Isa:
+                left = std::get_if<IsaExpr>(&x->data)->target.get();
+                break;
+            default:
+                break;
+            }
+            if (!left)
+                return x->location();
+            x = left;
+        }
+    }
 
 }
