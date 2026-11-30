@@ -1,3 +1,40 @@
+## v6.4.2 - 2026-11-30
+
+## Description
+
+- **Changed: an error about an argument is drawn under that argument, not under the call.** `add_num(1, "2")` now marks `"2"`
+  for `add_num(): parameter 'n2' expects number, got str`, and a library function's `expects argument 2 to be ...` marks its
+  argument 2. For a library function written as a method (`text.repeat("x")`) the value before the dot is its argument 1. A wrong
+  number of arguments is still drawn under the call. A host function's `Args` checks are drawn the same way.
+- **Changed: an index, a slice bound and a map key are drawn under the value in the brackets.** `items[10]` marks `10` for
+  `index 10 is out of range`, `items[1.5]` marks `1.5`, `m["b"]` marks `"b"` for a missing key, and `s[2~9]` marks the bound that
+  is wrong. So do `items[5] = x` and `remove at 9 from items`. `cannot index into a number value`, which is about what is indexed,
+  stays at the `[`.
+- **Changed: the value or the name a statement is about.** `with 5`, `fail 42`, a `loop repeat` bound that is not a whole number
+  and `remove "x" from items` (not in the list) are drawn under the value. A class name in lower case, a class, function, field or
+  method declared twice, and a constant field whose name is not in capitals are drawn under the name instead of `class`, `func`
+  or `constant`; `isa Ghost` under `Ghost`.
+- **Changed: an error in a pattern literal is drawn at the place in the pattern.** `p"(abc"` marks the `(` that is never closed,
+  `p"\d"` the backslash, `p"[one :a|b]"` the space before `:`, `p"[num]5~2"` the `5`, `p"[z-a]"` the range. A pattern built at
+  run time with `pattern(text)` is still drawn at the call, since its text is not in the program.
+- **Behavior change.** Where an error is reported is also where `err.line` and `err.column` of a caught error point, and the
+  column in the headline and in `what()`. A program or a test that compared those numbers for one of the errors above sees the
+  new position.
+- **Fixed: a combining character.** An error at a combining accent (such as the one in a decomposed `é`) is drawn under the
+  letter it sits on, and the marks of a token no longer count such a character as a column.
+- **Changed: `cuffc` is 28 KB smaller.** Each node type of the expression tree carried its own copy of the table that finds a
+  node's location; there is now one.
+- **Checked, and not checked.** On Linux: the whole suite (362 tests) with GCC, Clang, libc++ and two sanitizer builds, and the
+  build without libraries (246, 116 left out); ThreadSanitizer on threads, tasks and limits; C++20 and C++23 with GCC, Clang and
+  libc++; the cuffsh suites and the PowerShell runners; MinGW builds of `cuffc.exe` and `cuffsh.exe`; s390x under qemu (362);
+  Android under qemu (arm64 360, armv7 361: the time zone data and the stack limit the emulator lacks, as before); WebAssembly
+  under Node (all 340 it can run). Every error test was run before and after, and each of the 40 whose position moved was
+  looked at. Of 1,500 generated programs, the 301 whose output changed differ only in the marks and the column; the release and
+  sanitizer builds agree on 500. Instruction counts of the benchmarks move by up to 2% with how the main loop happens to be
+  compiled, and the run time is the same. On Windows, the CI workflow run with `act push` passed. **Not checked:** macOS itself and a real Android device.
+
+---
+
 ## v6.4.1 - 2026-11-28
 
 ## Description
