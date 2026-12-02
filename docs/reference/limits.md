@@ -24,7 +24,7 @@ _This table is generated from `engine/common/Limits.h` by `tools/docs.py`. Chang
 | JSON nesting | 200 | [`E4-025`](errors.md#e4-025) | How deeply nested the text `from_json` reads, or the value `to_json` writes, may be. |
 | Tasks | 1,000,000 | [`E4-026`](errors.md#e4-026) | How many tasks may exist at once that have not finished: those that have not started yet, and those that wait. |
 | Waiting tasks | 10,000 | [`E4-026`](errors.md#e4-026) | How many tasks may be waiting at once (for another task, for `time_sleep`, for a network answer). A task that has started keeps its variables until it finishes, which one that has not started does not. |
-| PBKDF2 iterations | 10,000,000 | [`E4-025`](errors.md#e4-025) | The most rounds `hash_pbkdf2_sha256` may be asked for. Ten million take a few seconds, and the time limit is looked at when the call returns. |
+| PBKDF2 iterations | 10,000,000 | [`E4-025`](errors.md#e4-025) | The most rounds `hash_pbkdf2_sha256` may run: its iterations times the 32-byte blocks of the key it derives, so the usual key of 32 bytes may have this many iterations and one of 64 bytes half as many. Ten million take some six to nine seconds on a current desktop computer, and the time limit is looked at only when the call returns. |
 | PBKDF2 key length | 1 KiB | [`E4-025`](errors.md#e4-025) | The longest key, in bytes, `hash_pbkdf2_sha256` may be asked to derive. |
 | Sleep | 86,400,000 | [`E4-025`](errors.md#e4-025) | The longest `time_sleep` may be asked to wait, in seconds (1000 days). |
 | Class inheritance depth | 64 | [`E4-026`](errors.md#e4-026) | How many parent classes one class may have in a chain (`extends` of `extends` of ...). |

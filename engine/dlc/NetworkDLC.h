@@ -125,6 +125,11 @@ namespace cuff
             const std::string &url = expectStr("network_post", args, 0, loc);
             const std::string &body = expectStr("network_post", args, 1, loc);
             const std::string contentType = args.size() == 3 ? expectStr("network_post", args, 2, loc) : std::string();
+            // The content type is written into a header line: a line break in it would end that line and start a header,
+            // or a request, the script was never meant to send.
+            for (unsigned char c : contentType)
+                if ((c < 0x20 && c != '\t') || c == 0x7F)
+                    throw ValueError("network_post() expects a content type without line breaks or control characters", loc, 3);
             return httpRequest("network_post", "POST", url, body, contentType, opts, loc);
         };
     }

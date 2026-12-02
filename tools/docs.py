@@ -132,6 +132,8 @@ def ask_engine(limits, error_names):
         Path(tmp, "limits_dump.inc").write_text("\n".join(inc) + "\n", encoding="utf-8")
         exe = str(Path(tmp, "introspect.exe" if os.name == "nt" else "introspect"))
         cmd = [cxx, "-std=c++17", "-O0", "-I", tmp, str(ROOT / "tools" / "introspect.cpp"), "-o", exe]
+        if os.name == "nt":
+            cmd += ["-lws2_32", "-lshell32"]  # the engine's sockets and command line, as Makefile.win links them
         done = subprocess.run(cmd, capture_output=True, text=True)
         if done.returncode != 0:
             problem("could not build tools/introspect.cpp:\n" + done.stderr[-2000:])
@@ -616,6 +618,9 @@ def check_engine_stands_alone():
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")  # a character the console cannot show is escaped, not fatal
     parser = argparse.ArgumentParser(description="Generate and check the documentation.")
     parser.add_argument("command", choices=["generate", "check"])
     parser.add_argument("--require-binaries", action="store_true", help="treat a missing cuffc/cuffsh or compiler as an error")

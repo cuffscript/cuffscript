@@ -62,6 +62,19 @@ namespace
         const auto two = run("print(input() + \"|\" + input() + \"|\" + input() + \"|\")\n", "x\r\ny\r\n");
         check(two.success && two.out == "x|y||\n", "successive input() calls read successive lines, then the empty string");
 
+        // A line is read a piece at a time; one that ends at or near a piece's edge must come back whole, and the
+        // line after it must start where it should.
+        for (size_t n : {4094u, 4095u, 4096u, 4097u, 8191u, 8192u, 20000u})
+        {
+            const std::string longLine(n, 'x');
+            for (const char *ending : {"\n", "\r\n", ""})
+            {
+                const auto r = run("str a = input()\nstr b = input()\nprint(length(a), b)\n", longLine + ending + (*ending ? "next\n" : ""));
+                const std::string want = std::to_string(n) + " " + (*ending ? "next" : "") + "\n";
+                check(r.success && r.out == want, "input() reads a line of " + std::to_string(n) + " characters whole: " + r.out + r.error);
+            }
+        }
+
         const auto prompt = run("str s = input(\"name? \")\nprint(s)\n", "Ann\r\n");
         check(prompt.success && prompt.out == "name? Ann\n", "input(prompt) writes the prompt, then reads the line");
 

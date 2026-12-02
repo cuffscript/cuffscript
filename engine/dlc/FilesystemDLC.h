@@ -49,6 +49,10 @@ namespace cuff
             canon = full.lexically_normal();
         if (!isInsideRoot(canon, opts.root))
             throwFilesystemAccessDenied(fn, rawPath, loc);
+        // weakly_canonical follows every link that leads somewhere, so a link that is still there is one whose target
+        // does not exist yet. Writing through it would create that target, wherever it is.
+        if (!ec && fs::is_symlink(fs::symlink_status(canon, ec)))
+            throwFilesystemAccessDenied(fn, rawPath, loc);
         return canon;
     }
 

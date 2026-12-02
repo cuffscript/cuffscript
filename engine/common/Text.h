@@ -4,7 +4,10 @@
 // (`utf8`), the shared storage of a string value (`StrData`), reading and writing a number (`numtext`), and the
 // width of a character on a terminal (`width`).
 
+#include <chrono>
+#include <random>
 #include <string>
+#include <string_view>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -59,17 +62,19 @@ namespace cuff::utf8
         return 1;
     }
 
-    inline size_t length(const std::string &s)
+    inline size_t length(const char *s, size_t n)
     {
         size_t count = 0;
         size_t i = 0;
-        while (i < s.size())
+        while (i < n)
         {
             i += seqLen(static_cast<unsigned char>(s[i]));
             ++count;
         }
         return count;
     }
+
+    inline size_t length(const std::string &s) { return length(s.data(), s.size()); }
 
     // Decodes the code point starting at s[i] and advances i past it (always by at least one byte, so a
     // scan over damaged text still ends). A malformed sequence yields U+FFFD for its first byte.
@@ -96,6 +101,104 @@ namespace cuff::utf8
         i += len;
         return cp;
     }
+
+}
+
+namespace cuff::texthash
+{
+
+    // The hash of a text that a map or a set keeps as a key. std::hash is the same function in every process (MurmurHash
+    // in libstdc++, FNV-1a in Microsoft's library), so a program that reads keys from outside, through from_json or
+    // csv_parse_records, could be handed thousands of keys that all land in one place of the table and make each
+    // insertion search them all. This is SipHash-1-3, keyed once per process with random bits: what a key's place will
+    // be cannot be worked out beforehand. It is used only for places in tables; no order a program sees depends on it.
+    struct Key
+    {
+        uint64_t k0, k1;
+    };
+
+    inline uint64_t mix64(uint64_t x)
+    {
+        x ^= x >> 30;
+        x *= 0xBF58476D1CE4E5B9ULL;
+        x ^= x >> 27;
+        x *= 0x94D049BB133111EBULL;
+        return x ^ (x >> 31);
+    }
+
+    // From the system's source of random bits, with the clock and an address (which moves from run to run where
+    // addresses are randomized) mixed in, so that a platform whose random_device is weak or fails still differs.
+    inline Key makeKey()
+    {
+        uint64_t a = 0, b = 0;
+        try
+        {
+            std::random_device rd;
+            a = (static_cast<uint64_t>(rd()) << 32) ^ rd();
+            b = (static_cast<uint64_t>(rd()) << 32) ^ rd();
+        }
+        catch (...)
+        {
+        }
+        static const char anchor = 0;
+        const uint64_t t = static_cast<uint64_t>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
+        const uint64_t where = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&anchor));
+        return {mix64(a ^ t), mix64(b ^ where ^ mix64(t))};
+    }
+
+    inline const Key &key()
+    {
+        static const Key k = makeKey();
+        return k;
+    }
+
+    inline uint64_t rotl(uint64_t x, int b) { return (x << b) | (x >> (64 - b)); }
+
+    inline uint64_t sip13(const char *p, size_t n)
+    {
+        const Key &k = key();
+        uint64_t v0 = k.k0 ^ 0x736F6D6570736575ULL, v1 = k.k1 ^ 0x646F72616E646F6DULL;
+        uint64_t v2 = k.k0 ^ 0x6C7967656E657261ULL, v3 = k.k1 ^ 0x7465646279746573ULL;
+        auto round = [&]
+        {
+            v0 += v1, v1 = rotl(v1, 13), v1 ^= v0, v0 = rotl(v0, 32);
+            v2 += v3, v3 = rotl(v3, 16), v3 ^= v2;
+            v0 += v3, v3 = rotl(v3, 21), v3 ^= v0;
+            v2 += v1, v1 = rotl(v1, 17), v1 ^= v2, v2 = rotl(v2, 32);
+        };
+        const auto *s = reinterpret_cast<const unsigned char *>(p);
+        const size_t whole = n & ~static_cast<size_t>(7);
+        for (size_t i = 0; i < whole; i += 8)
+        {
+            uint64_t m = 0;
+            for (int b = 7; b >= 0; --b)
+                m = (m << 8) | s[i + static_cast<size_t>(b)]; // little-endian on every machine
+            v3 ^= m;
+            round();
+            v0 ^= m;
+        }
+        uint64_t last = static_cast<uint64_t>(n) << 56;
+        for (size_t i = whole; i < n; ++i)
+            last |= static_cast<uint64_t>(s[i]) << (8 * (i - whole));
+        v3 ^= last;
+        round();
+        v0 ^= last;
+        v2 ^= 0xFF;
+        round();
+        round();
+        round();
+        return v0 ^ v1 ^ v2 ^ v3;
+    }
+
+    inline uint32_t of(const char *p, size_t n) { return static_cast<uint32_t>(sip13(p, n)); }
+    inline uint32_t of(const std::string &s) { return of(s.data(), s.size()); }
+
+    // For a standard unordered container whose keys come from a program.
+    struct Hasher
+    {
+        size_t operator()(const std::string &s) const { return static_cast<size_t>(sip13(s.data(), s.size())); }
+        size_t operator()(std::string_view s) const { return static_cast<size_t>(sip13(s.data(), s.size())); }
+    };
 
 }
 
@@ -179,7 +282,7 @@ namespace cuff
         {
             if (!hashKnown_)
             {
-                hash_ = static_cast<uint32_t>(std::hash<std::string>()(text_));
+                hash_ = texthash::of(text_);
                 hashKnown_ = true;
             }
             return hash_;

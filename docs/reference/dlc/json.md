@@ -67,7 +67,7 @@ print(to_json({"a": [1, {"b": 2}], "c": []}, 2))
 | JSON | CuffScript value |
 | :--- | :--- |
 | a number | a `number`; one too large to represent (`1e999`) is `E4-025`. `-0` becomes `0`. |
-| a string | a `str`, with `\n`, `\"`, `\uXXXX` and the other escapes decoded |
+| a string | a `str`, with `\n`, `\"`, `\uXXXX` and the other escapes decoded. A character outside the Basic Multilingual Plane is written as a pair of `\u` escapes (`😀`), and the pair is read as that one character; half of a pair on its own stands for no character and is read as U+FFFD (`�`), so the `str` is always valid UTF-8. |
 | `true`, `false` | a `boolean` |
 | `null` | `empty` |
 | an array | a `list` |

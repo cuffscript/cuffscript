@@ -47,7 +47,8 @@ true false
 ## What counts as a failure
 
 - A path that leaves the allowed folder (an absolute path, or one that climbs out with `../`) is refused with `E5-008`, before anything is
-  touched. Symbolic links that point outside it are refused too. This error is never reported as `false` or `empty`, because it is
+  touched. Symbolic links that point outside it are refused too, and so is a path that ends at a link whose target does not
+  exist, wherever that target is: writing through it would create the target. This error is never reported as `false` or `empty`, because it is
   a mistake in the script, not a condition of the world.
 - Ordinary failures, such as a missing file or no permission, are **not** errors: the function returns `empty` or
   `false` as the table says. Use `file_exist` first when the difference matters.

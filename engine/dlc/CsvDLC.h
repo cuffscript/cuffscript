@@ -207,10 +207,21 @@ namespace cuff
             if (rows.empty())
                 return Value::makeList(std::move(out));
             const std::vector<std::string> &header = rows.front();
-            for (size_t a = 0; a < header.size(); ++a)
-                for (size_t b = a + 1; b < header.size(); ++b)
-                    if (header[a] == header[b])
-                        throw ValueError("csv_parse_records() found the field name \"" + header[a] + "\" twice in the first row", loc);
+            {
+                // Sorted positions, so that a first row of many fields is checked in n log n, and the name reported is the
+                // first one, in the row's order, that appears again.
+                std::vector<size_t> byName(header.size());
+                for (size_t k = 0; k < byName.size(); ++k)
+                    byName[k] = k;
+                std::sort(byName.begin(), byName.end(), [&](size_t a, size_t b)
+                          { return header[a] != header[b] ? header[a] < header[b] : a < b; });
+                size_t twice = header.size();
+                for (size_t k = 1; k < byName.size(); ++k)
+                    if (header[byName[k]] == header[byName[k - 1]])
+                        twice = std::min(twice, byName[k - 1]);
+                if (twice != header.size())
+                    throw ValueError("csv_parse_records() found the field name \"" + header[twice] + "\" twice in the first row", loc);
+            }
             out->items.reserve(rows.size() - 1);
             for (size_t r = 1; r < rows.size(); ++r)
             {
@@ -252,7 +263,7 @@ namespace cuff
             const ValueList &records = expectList("csv_write_records", args, 0, loc);
             const char sep = csv::separatorArg("csv_write_records", args, 1, loc);
             std::vector<std::string> header;
-            std::unordered_set<std::string> seen;
+            std::unordered_set<std::string_view, texthash::Hasher> seen;
             for (size_t r = 0; r < records.items.size(); ++r)
             {
                 if (!records.items[r].isMap())

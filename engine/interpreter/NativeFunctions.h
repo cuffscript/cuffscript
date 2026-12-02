@@ -223,12 +223,31 @@ namespace cuff
             expectArgRange("input", args, 0, 1, loc);
             if (!args.empty())
                 std::cout << expectStr("input", args, 0, loc);
+            // Read a piece at a time and stopped at the string limit, so that a line with no end (a large file piped in)
+            // is refused before it is held in memory in full.
             std::string line;
-            if (!std::getline(std::cin, line))
+            bool any = false;
+            for (;;)
+            {
+                char buf[4096];
+                std::cin.getline(buf, sizeof buf);
+                const std::streamsize got = std::cin.gcount();
+                if (got > 0)
+                    any = true;
+                const bool full = std::cin.fail() && !std::cin.eof() && got == static_cast<std::streamsize>(sizeof buf - 1);
+                // gcount() counts the line feed that getline took and did not store.
+                const size_t stored = static_cast<size_t>(got) - (full || got == 0 || std::cin.eof() ? 0 : 1);
+                line.append(buf, stored);
+                ensureStringSize(line.size(), loc);
+                if (!full)
+                    break;
+                std::cin.clear();
+            }
+            if (!any)
                 return Value::makeStr(std::string());
+            std::cin.clear(std::cin.rdstate() & ~std::ios::failbit);
             if (!line.empty() && line.back() == '\r')
                 line.pop_back();
-            ensureStringSize(line.size(), loc);
             return Value::makeStr(std::move(line));
         };
 

@@ -1,0 +1,3 @@
+note: E4-025: rounds are counted over the whole key, and 64 bytes take two runs of 32
+use DLC:hash
+print(hash_pbkdf2_sha256("password", "salt", 10000000, 64))

@@ -26,7 +26,7 @@ hexadecimal text. A wrong type is `E4-005`, a list item that is not a byte is `E
 | :--- | :--- |
 | `hash_hmac_sha256(key, message)` | HMAC-SHA-256 (RFC 2104): a code that only someone with the key can make for the message. |
 | `hash_hmac_sha512(key, message)` | HMAC-SHA-512. |
-| `hash_pbkdf2_sha256(password, salt, iterations [, length])` | PBKDF2 with HMAC-SHA-256 (RFC 8018): a key of `length` bytes (32 when left out) made slow to guess by `iterations` rounds; both have a [limit](../limits.md), and a number outside it is `E4-025`. For storing passwords, a salt of 16 random bytes and 600,000 rounds or more are the usual advice. |
+| `hash_pbkdf2_sha256(password, salt, iterations [, length])` | PBKDF2 with HMAC-SHA-256 (RFC 8018): a key of `length` bytes (32 when left out) made slow to guess by `iterations` rounds. Each 32 bytes of the key run the iterations again, so the [limit](../limits.md) counts iterations times the 32-byte blocks of the key: a key of 64 bytes may have half the iterations of one of 32. A number outside the limits is `E4-025`. For storing passwords, a salt of 16 random bytes and 600,000 rounds or more are the usual advice. |
 | `hash_equal(a, b)` | Whether `a` and `b` are the same bytes, compared in a time that does not depend on where they differ. Use it to check a code or key that someone else sent; `is` stops at the first difference, which tells a patient attacker how much of a guess was right. |
 
 ## Bytes as text
@@ -73,6 +73,6 @@ A hash of raw bytes rather than of their hexadecimal text, as many web APIs want
   is not, and must not be used for one.
 - **Only `hash_equal` takes care over timing.** The hashes themselves run in a time that depends on the length of the data only,
   but a comparison with `is` does not.
-- **`hash_pbkdf2_sha256` runs to its end.** The most rounds it allows take a few seconds, and a `--timeout` is looked at when the
-  call returns.
+- **`hash_pbkdf2_sha256` runs to its end.** The most rounds it allows take some six to nine seconds on a current desktop computer,
+  and a `--timeout` is looked at only when the call returns.
 - **The data is held in memory**, so it is bounded by the [string limit](../limits.md); there is no hashing of a stream.

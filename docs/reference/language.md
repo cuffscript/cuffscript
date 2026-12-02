@@ -553,7 +553,9 @@ and an empty string argument still contributes its separator (`print("x", "", "y
 `input()` or `input(prompt)` writes the optional prompt (which must be a `str`), reads one line and returns it as a `str`, without
 its line ending: a line feed, or a carriage return and a line feed, so a program reads the same text from a file written on any
 platform. A last line without an ending is returned as it is. At the end of the input it returns the empty string, so a loop that
-reads until a blank line also stops at the end of a file.
+reads until a blank line also stops at the end of a file. A line longer than the [string limit](limits.md) is `E4-026`; it is
+read a piece at a time and refused once it passes the limit, so a large file with no line breaks piped in is never held in
+memory whole.
 
 ### 5.5 Classes, `with` and `fail`
 

@@ -1,0 +1,50 @@
+note: removing many keys from a large map leaves gaps that are closed later, in one pass; until then every lookup,
+note: listing, comparison, copy and JSON text must see the map as if each key had been taken out on its own
+use DLC:map, DLC:json
+
+map m = {}
+loop repeat number i = 1 ~ 200 do:
+    m[f"k{i}"] = i
+end
+loop repeat number i = 1 ~ 200 do:
+    if i % 3 is not 0 do:
+        remove f"k{i}" from m
+    end
+end
+print(length(m), m["k3"], m["k198"], m.has_key("k1"), m.has_key("k200"))
+list ks = m.keys()
+print(length(ks), ks[1], ks[2], ks[66])
+
+map same = {}
+loop repeat number i = 1 ~ 66 do:
+    same[f"k{i * 3}"] = i * 3
+end
+print(m is same, same is m)
+
+remove "k6" from m
+m["k6"] = 6
+m["new"] = 0
+list after = m.keys()
+print(length(m), after[1], after[2], after[65], after[66])
+
+map c = m.copy()
+remove "k3" from c
+print(length(c), length(m), m.has_key("k3"), c.has_key("k3"))
+
+map small = {"a": 1, "b": 2, "c": 3}
+loop repeat number i = 1 ~ 30 do:
+    small[f"t{i}"] = i
+end
+loop repeat number i = 1 ~ 30 do:
+    remove f"t{i}" from small
+end
+print(to_json(small), small is {"a": 1, "b": 2, "c": 3})
+
+map churn = {}
+loop repeat number i = 1 ~ 500 do:
+    churn[f"x{i}"] = i
+    if i > 5 do:
+        remove f"x{i - 5}" from churn
+    end
+end
+print(churn, churn.values())

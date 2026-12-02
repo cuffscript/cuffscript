@@ -339,6 +339,10 @@ namespace cuff
                         else
                             pos_ = save;
                     }
+                    // Half of a pair, alone, stands for no character and has no UTF-8 form: it is read as U+FFFD, so that
+                    // what from_json gives is valid UTF-8 and to_json writes it back as JSON.
+                    if (cp >= 0xD800 && cp <= 0xDFFF)
+                        cp = 0xFFFD;
                     textutil::appendUtf8(cp, out);
                     break;
                 }

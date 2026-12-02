@@ -116,8 +116,9 @@ namespace cuff::limits
     constexpr size_t kMaxWaitingTasks = 10000;
 
     // @limit PBKDF2 iterations | E4-025
-    // The most rounds `hash_pbkdf2_sha256` may be asked for. Ten million take a few seconds, and the time limit is
-    // looked at when the call returns.
+    // The most rounds `hash_pbkdf2_sha256` may run: its iterations times the 32-byte blocks of the key it derives, so
+    // the usual key of 32 bytes may have this many iterations and one of 64 bytes half as many. Ten million take some six to
+    // nine seconds on a current desktop computer, and the time limit is looked at only when the call returns.
     constexpr long long kMaxPbkdf2Iterations = 10000000;
 
     // @limit PBKDF2 key length | E4-025

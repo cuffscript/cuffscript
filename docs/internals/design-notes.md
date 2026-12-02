@@ -2224,3 +2224,53 @@ from before the libraries counted calls 5.1% fewer; that arrangement of the loop
 - **Smaller, not larger.** Every node type of the expression tree had its own copy of the table that finds a node's location
   (a lambda inside a template constructor is a new type for each instantiation, and each brought 20 pointers and their
   relocations). `Expr::location()` is the one copy, and `cuffc` is 28 KB smaller than before this change.
+
+## 85. v6.5.0: what a review for safety and speed found
+
+- **Text is hashed with a key.** A map, `list_unique` and the CSV library find text through a hash table, and the hash was
+  `std::hash`, which is the same function in every run: a script, a JSON document or a CSV file could carry thousands of keys
+  that collide, and each lookup then walked all of them. `texthash::of` (`common/Text.h`) is SipHash-1-3 keyed with 128 bits
+  drawn once per process from `std::random_device`, mixed with the clock and an address so that a `random_device` that is
+  deterministic (some MinGW builds) or that throws still gives a key that changes from run to run. SipHash-1-3 rather than 2-4:
+  the threat is flooding a table, not forging a MAC, and 1-3 is what Rust's `HashMap` uses for the same purpose; it costs no
+  more than `std::hash` on short keys, and a `str` keeps its hash once it is worked out (section 83). Nothing a program sees
+  depends on the key: a map is ordered by insertion and `list_unique` by first appearance.
+- **Removing from a map leaves a gap.** `remove` shifted every later key and value down and re-indexed them, so emptying a map
+  of 60,000 keys from the front took 20 seconds. It now marks the slot as gone (`kGone`, so a probe passes over it), empties the
+  entry in place and records its position. The gaps are closed in one pass (`compact()`) when they reach half the entries, when a
+  new key would fill the table past three quarters, and before anything reads the entries in order (`keys()`, `values()`,
+  `index()`, a copy). Those are `const`, so the arrays are `mutable`; that is safe under the engine's contract that a value
+  belongs to one thread. Equality compacts first, so that the pointers it takes into one map are not moved by a lookup in the
+  other. The 60,000 removals take 0.03 seconds, and looking keys up is as fast as before.
+- **`list_unique` and duplicate CSV headers in linear time.** Both compared every value with every earlier one. `list_unique`
+  keeps a set per type (numbers, text, the two booleans, `empty`) and compares only lists, maps and objects one by one, which
+  `strictEquals` defines and no hash would; a string and 40,000 numbers went from 4 seconds to 0.01. The CSV header check sorts the
+  positions by name, so the first repeated name is still the one reported.
+- **`hash_pbkdf2_sha256` counts the work it does.** The limit capped the iterations, but every 32 bytes of the key run them
+  again, so a 1 KiB key with ten million iterations ran 320 million rounds — minutes, with no time limit looked at. The limit is
+  now on iterations times blocks. Each round also allocated two strings and padded byte by byte; after the first round the
+  message is always one digest after a key block, so the padding is fixed and a round is two calls of `block()`, about as fast
+  as OpenSSL.
+- **A request is only what the library writes.** A URL went into the request line as it was written, so a line break in it
+  (`"http://host/a\r\nX: 1"`) added a header or a second request, and so did one in a content type. `parseUrl` refuses a space
+  and every control character, `network_post` refuses a content type with a line break or a control character, and a redirect's
+  `Location` has those bytes percent-encoded, as browsers do, rather than being refused, since servers send such addresses.
+  Refusing a URL rather than encoding it keeps what a script writes and what is sent the same thing.
+- **Every address that is not public.** The SSRF check covered loopback, the private ranges and link-local. It also refuses
+  shared (`100.64/10`), `192.0.0/24`, benchmarking (`198.18/15`), multicast and the reserved addresses above them, IPv6
+  multicast and site-local, and judges an IPv4 address carried inside IPv6 by that address: `::a.b.c.d`, `::ffff:a.b.c.d`,
+  NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`), each of which some systems route to the IPv4 address itself.
+- **A link to nothing.** `weakly_canonical` follows every link that leads somewhere, so a path inside the root that ends at a
+  link whose target does not exist came back as the link itself, inside the root, and `file_write` then created the target
+  wherever it was. Such a path is refused. A link in the middle of a path whose target does not exist cannot be written
+  through, since its folder does not exist, so only the last part is checked.
+- **`input()` reads a piece at a time.** `std::getline` held a whole line before the string limit was looked at, so a large
+  file with no line breaks piped into a script was read into memory whole. It reads 4 KiB at a time and checks the limit after
+  each.
+- **A lone surrogate in JSON.** `from_json` wrote `\ud800` without its pair as the three bytes of the surrogate itself, which
+  is not UTF-8, and every function that walks characters then had to cope with it. It reads as U+FFFD, as Go's `encoding/json`
+  reads it and JavaScript's `TextEncoder` writes it.
+- **`index_of` on text** counted characters by copying the text before the match; it counts them in place.
+- **`tools/docs.py` on Windows** linked the engine without `ws2_32` and `shell32`, so `check` and `generate` could not ask
+  the engine for its limits there; it and `tests/coverage.py` also stopped at the first character a Korean console's code page
+  cannot show, and escape it instead.

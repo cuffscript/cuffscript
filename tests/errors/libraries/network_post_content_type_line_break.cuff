@@ -1,0 +1,3 @@
+note: E4-025: a line break in the content type would start a header of its own
+use DLC:network
+network_post("http://example.com/", "{}", "application/json\r\nX-Injected: 1")

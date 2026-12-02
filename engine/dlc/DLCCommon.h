@@ -387,7 +387,7 @@ namespace cuff
         size_t pos = hay.text().find(needle);
         if (pos == std::string::npos)
             return Value::makeEmpty();
-        size_t cp = hay.ascii() ? pos : utf8::length(hay.text().substr(0, pos));
+        size_t cp = hay.ascii() ? pos : utf8::length(hay.text().data(), pos);
         return Value::makeNumber(static_cast<double>(cp + 1));
     }
 

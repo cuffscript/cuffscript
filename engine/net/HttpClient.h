@@ -190,10 +190,22 @@ namespace cuff::net
             bool ipv6Literal = false;
         };
 
+        // True for a byte that may not stand in a request line or a header as it is: a control character, which would end
+        // the line early (CR, LF) and let the rest pass for a header or a request of its own, and a space, which ends the
+        // request target. A URL with one is refused rather than sent as something else.
+        inline bool unsafeInRequest(unsigned char c) { return c <= 0x20 || c == 0x7F; }
+
         // Deliberately minimal: plain http://host[:port][/path][?query] only (no percent-decoding or userinfo). A
         // fragment (#...) belongs to the client and is not sent.
         inline bool parseUrl(const std::string &url, ParsedUrl &out, std::string &err)
         {
+            for (size_t i = 0; i < url.size(); ++i)
+                if (unsafeInRequest(static_cast<unsigned char>(url[i])))
+                {
+                    err = "URL contains a space or a control character at position " + std::to_string(i + 1) +
+                          " (write a space in a path or a query as %20)";
+                    return false;
+                }
             size_t schemeEnd = url.find("://");
             if (schemeEnd == std::string::npos)
             {
@@ -225,6 +237,11 @@ namespace cuff::net
                 out.host = url.substr(hostStart + 1, closeBracket - hostStart - 1);
                 out.ipv6Literal = true;
                 pathStart = closeBracket + 1;
+                if (pathStart < url.size() && std::strchr(":/?#", url[pathStart]) == nullptr)
+                {
+                    err = "malformed IPv6 host in URL (expected ':', '/', '?' or '#' after ']')";
+                    return false;
+                }
             }
             else
             {
@@ -353,25 +370,38 @@ namespace cuff::net
         // not the hostname, so a public-looking hostname cannot bypass the policy
         // by resolving to a private address.
 
+        // An IPv4 address, in host order, that is not a public unicast address.
+        inline bool isPrivateV4(uint32_t ip)
+        {
+            const uint8_t a = static_cast<uint8_t>(ip >> 24);
+            const uint8_t b = static_cast<uint8_t>(ip >> 16);
+            const uint8_t c = static_cast<uint8_t>(ip >> 8);
+            if (a == 127 || a == 10 || a == 0)
+                return true;
+            if (a == 169 && b == 254) // link-local, where cloud machines answer for their metadata
+                return true;
+            if (a == 172 && b >= 16 && b <= 31)
+                return true;
+            if (a == 192 && b == 168)
+                return true;
+            if (a == 100 && b >= 64 && b <= 127) // shared address space (carrier-grade NAT)
+                return true;
+            if (a == 192 && b == 0 && c == 0) // IETF protocol assignments
+                return true;
+            if (a == 198 && (b == 18 || b == 19)) // benchmarking networks, often used inside a site
+                return true;
+            return a >= 224; // multicast, reserved, and the broadcast address
+        }
+
+        inline uint32_t v4At(const unsigned char *bytes)
+        {
+            return static_cast<uint32_t>(bytes[0]) << 24 | static_cast<uint32_t>(bytes[1]) << 16 | static_cast<uint32_t>(bytes[2]) << 8 | bytes[3];
+        }
+
         inline bool isPrivateOrLoopback(const sockaddr *addr)
         {
             if (addr->sa_family == AF_INET)
-            {
-                uint32_t ip = ntohl(reinterpret_cast<const sockaddr_in *>(addr)->sin_addr.s_addr);
-                uint8_t a = static_cast<uint8_t>(ip >> 24);
-                uint8_t b = static_cast<uint8_t>(ip >> 16);
-                if (a == 127 || a == 10 || a == 0)
-                    return true;
-                if (a == 169 && b == 254)
-                    return true;
-                if (a == 172 && b >= 16 && b <= 31)
-                    return true;
-                if (a == 192 && b == 168)
-                    return true;
-                if (a == 100 && b >= 64 && b <= 127)
-                    return true;
-                return false;
-            }
+                return isPrivateV4(ntohl(reinterpret_cast<const sockaddr_in *>(addr)->sin_addr.s_addr));
             if (addr->sa_family == AF_INET6)
             {
                 const unsigned char *ip = reinterpret_cast<const sockaddr_in6 *>(addr)->sin6_addr.s6_addr;
@@ -380,18 +410,21 @@ namespace cuff::net
                 static const unsigned char loopback[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
                 if (std::memcmp(ip, unspecified, 16) == 0 || std::memcmp(ip, loopback, 16) == 0)
                     return true;
-                if ((ip[0] & 0xFE) == 0xFC)
+                if ((ip[0] & 0xFE) == 0xFC) // unique local
                     return true;
-                if (ip[0] == 0xFE && (ip[1] & 0xC0) == 0x80)
+                if (ip[0] == 0xFE && (ip[1] & 0x80) == 0x80) // link-local, and the old site-local
                     return true;
+                if (ip[0] == 0xFF) // multicast
+                    return true;
+                // Addresses that carry an IPv4 address and reach it: mapped (::ffff:a.b.c.d), compatible (::a.b.c.d), the
+                // well-known NAT64 prefix (64:ff9b::a.b.c.d) and 6to4 (2002:aabb:ccdd::). The IPv4 address decides.
                 static const unsigned char v4mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF};
-                if (std::memcmp(ip, v4mapped, 12) == 0)
-                {
-                    sockaddr_in inner{};
-                    inner.sin_family = AF_INET;
-                    std::memcpy(&inner.sin_addr, ip + 12, 4);
-                    return isPrivateOrLoopback(reinterpret_cast<const sockaddr *>(&inner));
-                }
+                static const unsigned char v4compat[12] = {};
+                static const unsigned char nat64[12] = {0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0};
+                if (std::memcmp(ip, v4mapped, 12) == 0 || std::memcmp(ip, v4compat, 12) == 0 || std::memcmp(ip, nat64, 12) == 0)
+                    return isPrivateV4(v4At(ip + 12));
+                if (ip[0] == 0x20 && ip[1] == 0x02)
+                    return isPrivateV4(v4At(ip + 2));
                 return false;
             }
             return true;
@@ -982,7 +1015,22 @@ namespace cuff::net
                 return false;
             }
             --redirectsLeft_;
-            const std::string next = detail::resolveReference(url_, *location);
+            // A browser sends a space or another byte that cannot stand in a request as %XX; so does this client, for an
+            // address that comes from a server (a script's own URL with one is refused instead).
+            std::string next;
+            for (const char ch : detail::resolveReference(url_, *location))
+            {
+                const auto c = static_cast<unsigned char>(ch);
+                if (detail::unsafeInRequest(c))
+                {
+                    static const char hex[] = "0123456789ABCDEF";
+                    next += '%';
+                    next += hex[c >> 4];
+                    next += hex[c & 15];
+                }
+                else
+                    next += ch;
+            }
             // 303 always becomes a GET, and 301 and 302 turn a POST into one; 307 and 308 keep the method and the body.
             if (status == 303 || ((status == 301 || status == 302) && method_ == "POST"))
             {

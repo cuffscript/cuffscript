@@ -3,6 +3,6 @@
 namespace cuff::cli
 {
 
-    constexpr const char *kVersion = "6.4.2";
+    constexpr const char *kVersion = "6.5.0";
 
 } // namespace cuff::cli

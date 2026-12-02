@@ -161,6 +161,27 @@ int main()
     check(blockedV6(mappedLoopback), "::ffff:127.0.0.1 is blocked");
     check(!blockedV6(publicV6), "a public IPv6 address is allowed");
     check(!blockedV6(mappedPublic), "::ffff:8.8.8.8 is allowed");
+    check(blockedV4(0xA9FEA9FE), "169.254.169.254 (cloud metadata) is blocked");
+    check(blockedV4(0x64400001), "100.64.0.1 (carrier-grade NAT) is blocked");
+    check(blockedV4(0xC0000001), "192.0.0.1 is blocked");
+    check(blockedV4(0xC6120001), "198.18.0.1 (benchmarking) is blocked");
+    check(blockedV4(0xE0000001), "224.0.0.1 (multicast) is blocked");
+    check(blockedV4(0xFFFFFFFF), "255.255.255.255 is blocked");
+    check(blockedV4(0x647F0001), "100.127.0.1 is blocked");
+    check(!blockedV4(0x64800001) && !blockedV4(0xC6140001), "100.128.0.1 and 198.20.0.1, just past those ranges, are public");
+
+    const unsigned char multicast[16] = {0xFF, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    const unsigned char compatLoopback[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 1};
+    const unsigned char nat64Loopback[16] = {0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 1};
+    const unsigned char nat64Public[16] = {0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, 8, 8, 8, 8};
+    const unsigned char sixToFourPrivate[16] = {0x20, 0x02, 10, 0, 0, 1};
+    const unsigned char sixToFourPublic[16] = {0x20, 0x02, 8, 8, 8, 8};
+    check(blockedV6(multicast), "ff02::1 (multicast) is blocked");
+    check(blockedV6(compatLoopback), "::127.0.0.1 is blocked");
+    check(blockedV6(nat64Loopback), "64:ff9b::127.0.0.1 is blocked");
+    check(!blockedV6(nat64Public), "64:ff9b::8.8.8.8 is allowed");
+    check(blockedV6(sixToFourPrivate), "2002:0a00:0001:: (6to4 for 10.0.0.1) is blocked");
+    check(!blockedV6(sixToFourPublic), "2002:0808:0808:: is allowed");
 
     // ---- DLC:network: what a URL asks for, and where a redirect goes ----
     {
@@ -180,6 +201,12 @@ int main()
         check(parsed("http://example.com/p#top") == "example.com|80|/p", "a fragment is not sent");
         check(parsed("http://example.com#top") == "example.com|80|/", "a fragment right after the host is not part of the host");
         check(parsed("http://[::1]:8080/x") == "::1|8080|/x|v6", "an IPv6 address is written in brackets");
+        check(parsed("http://[::1]x/").rfind("error: ", 0) == 0, "nothing but a port, path, query or fragment follows ]");
+        check(parsed("http://example.com/a b").rfind("error: ", 0) == 0, "a space in the URL is refused");
+        check(parsed("http://example.com/\r\nX-Injected: 1").rfind("error: ", 0) == 0, "a line break in the URL is refused");
+        check(parsed("http://exa\tmple.com/").rfind("error: ", 0) == 0, "a control character in the host is refused");
+        check(parsed("http://example.com/\x7F").rfind("error: ", 0) == 0, "DEL in the URL is refused");
+        check(parsed("http://example.com/%0D%0A") == "example.com|80|/%0D%0A", "a percent-encoded line break is sent as it is");
 
         auto resolve = cuff::net::detail::resolveReference;
         const std::string base = "http://example.com/a/b/c?q=1#f";
@@ -268,6 +295,20 @@ int main()
         }
         check(fs::exists(outside / "secret.txt") && !fs::exists(root / "stolen.txt") && !fs::exists(outside / "new"),
               "nothing was read from, moved out of or made in the folder behind the link");
+
+        // A link to something that does not exist yet would be followed by a write, which creates its target.
+        std::error_code danglingError;
+        fs::create_symlink(outside / "planted.txt", root / "dangling", danglingError);
+        if (!danglingError)
+        {
+            for (const char *call : {"file_write(\"dangling\", \"x\")", "file_add(\"dangling\", \"x\")", "file_makedir(\"dangling\")",
+                                     "file_copy(\"full/kept.txt\", \"dangling\")"})
+            {
+                auto esc = run(std::string(call) + "\n");
+                check(!esc.success && esc.error.find("E5-008") != std::string::npos, std::string(call) + " is refused through a link to nothing");
+            }
+            check(!fs::exists(outside / "planted.txt"), "nothing was made behind a link to nothing");
+        }
     }
     else
         std::cout << "SKIP: this system does not allow the test to make a symbolic link\n";

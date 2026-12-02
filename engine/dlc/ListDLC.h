@@ -84,35 +84,41 @@ namespace cuff
             const auto &src = expectList("list_unique", args, 0, loc).items;
             auto out = std::make_shared<ValueList>();
 
-            // Specialized hashing is used for homogeneous numbers/strings; other
-            // lists fall back to valuesEqual() so mixed values retain language equality semantics.
-            bool allNumbers = std::all_of(src.begin(), src.end(), [](const Value &v)
-                                          { return v.isNumber(); });
-            bool allStrings = std::all_of(src.begin(), src.end(), [](const Value &v)
-                                          { return v.isStr(); });
-            if (allNumbers)
+            // Values of two types are never equal, so each type is kept apart: numbers and strings in hash sets (a str's
+            // hash is keyed per process, so text from outside cannot crowd one place), booleans and `empty` by a flag,
+            // and only lists, maps and the rest are compared one by one, with the others of their kind.
+            std::unordered_set<double> numbers;
+            std::unordered_set<std::string_view, texthash::Hasher> strings;
+            bool seenTrue = false, seenFalse = false, seenEmpty = false;
+            std::vector<const Value *> others;
+            for (const auto &v : src)
             {
-                std::unordered_set<double> seen;
-                for (const auto &v : src)
-                    if (seen.insert(v.asNumber()).second)
-                        out->items.push_back(v);
-            }
-            else if (allStrings)
-            {
-                std::unordered_set<std::string_view> seen;
-                for (const auto &v : src)
-                    if (seen.insert(std::string_view(v.asStr())).second)
-                        out->items.push_back(v);
-            }
-            else
-            {
-                for (const auto &v : src)
+                bool fresh;
+                switch (v.type())
                 {
-                    bool dup = std::any_of(out->items.begin(), out->items.end(), [&](const Value &existing)
-                                           { return valuesEqual(existing, v, loc); });
-                    if (!dup)
-                        out->items.push_back(v);
+                case ValueType::Number:
+                    fresh = numbers.insert(v.asNumber()).second;
+                    break;
+                case ValueType::Str:
+                    fresh = strings.insert(std::string_view(v.asStr())).second;
+                    break;
+                case ValueType::Boolean:
+                    fresh = !(v.asBool() ? seenTrue : seenFalse);
+                    (v.asBool() ? seenTrue : seenFalse) = true;
+                    break;
+                case ValueType::Empty:
+                    fresh = !seenEmpty;
+                    seenEmpty = true;
+                    break;
+                default:
+                    fresh = std::none_of(others.begin(), others.end(), [&](const Value *existing)
+                                         { return valuesEqual(*existing, v, loc); });
+                    if (fresh)
+                        others.push_back(&v);
+                    break;
                 }
+                if (fresh)
+                    out->items.push_back(v);
             }
             return Value::makeList(std::move(out));
         };

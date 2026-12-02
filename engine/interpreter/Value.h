@@ -464,11 +464,17 @@ namespace cuff
     // A map keeps its keys in the order they were first set. The keys and the values are two arrays; beside them is
     // a table that says where in those arrays a key is, by the key's hash. The table holds positions only (four
     // bytes each), not the keys again, and a map of a few keys has no table at all: its keys are looked through.
+    //
+    // Removing a key from a map with a table leaves a gap: the key's place in the table is marked as taken by nothing,
+    // its value is let go, and its position is noted. The arrays are closed up when the gaps reach half of them, and
+    // before anything reads the arrays themselves (keys(), values(), a copy), so whoever reads them sees no gap. A
+    // loop that removes every key is then linear, where closing up at each removal made it quadratic.
     class ValueMap
     {
     public:
         ValueMap() { cycles.enter(this, CycleLink::Map); }
-        ValueMap(const ValueMap &o) : order_(o.order_), values_(o.values_), hashes_(o.hashes_), slots_(o.slots_)
+        ValueMap(const ValueMap &o)
+            : order_(compacted(o).order_), values_(o.values_), hashes_(o.hashes_), slots_(o.slots_)
         {
             cycles.enter(this, CycleLink::Map);
         }
@@ -481,6 +487,7 @@ namespace cuff
                 values_.swap(copy.values_);
                 hashes_.swap(copy.hashes_);
                 slots_.swap(copy.slots_);
+                gaps_.swap(copy.gaps_);
             }
             return *this;
         }
@@ -504,6 +511,9 @@ namespace cuff
                 values_[at] = std::move(v);
                 return;
             }
+            // A table that would have to grow is first rid of its gaps, which may make growing unnecessary.
+            if (!gaps_.empty() && (order_.size() + 1) * 4 > slots_.size() * 3)
+                compact();
             // Room is made first, so that a failure to get memory leaves the map as it was.
             const size_t n = order_.size();
             if (n + 1 >= kNone)
@@ -545,30 +555,49 @@ namespace cuff
 
         bool remove(const std::string &key)
         {
-            const size_t at = find(key);
-            if (at == kNone)
-                return false;
-            order_.erase(order_.begin() + static_cast<std::ptrdiff_t>(at));
-            values_.erase(values_.begin() + static_cast<std::ptrdiff_t>(at));
-            if (!hashes_.empty())
-                hashes_.erase(hashes_.begin() + static_cast<std::ptrdiff_t>(at));
-            // Every later key moved up by one, so the table is written again (in the memory it has).
-            if (order_.size() <= kLookedThrough)
+            if (slots_.empty())
             {
+                const size_t at = findInOrder(key);
+                if (at == kNone)
+                    return false;
+                order_.erase(order_.begin() + static_cast<std::ptrdiff_t>(at));
+                values_.erase(values_.begin() + static_cast<std::ptrdiff_t>(at));
+                return true;
+            }
+            const size_t slot = findSlot(key, hashOf(key));
+            if (slot == kNone)
+                return false;
+            const size_t at = slots_[slot] - 1;
+            gaps_.push_back(static_cast<uint32_t>(at)); // the one step that can fail, before anything has changed
+            slots_[slot] = kGone;
+            std::string().swap(order_[at]);
+            const Value gone = std::move(values_[at]); // let go once the map is in order again
+            if (size() <= kLookedThrough)
+            {
+                compact();
                 std::vector<uint32_t>().swap(slots_);
                 std::vector<uint32_t>().swap(hashes_);
             }
-            else if (!slots_.empty())
-                index(slots_.size());
+            else if (gaps_.size() * 2 >= order_.size())
+                compact();
             return true;
         }
 
-        size_t size() const { return values_.size(); }
-        const std::vector<std::string> &keys() const { return order_; }
-        const std::vector<Value> &values() const { return values_; }
+        size_t size() const { return values_.size() - gaps_.size(); }
+        const std::vector<std::string> &keys() const
+        {
+            compact();
+            return order_;
+        }
+        const std::vector<Value> &values() const
+        {
+            compact();
+            return values_;
+        }
 
         void reserve(size_t n)
         {
+            compact();
             order_.reserve(n);
             values_.reserve(n);
             if (n > kLookedThrough)
@@ -582,7 +611,7 @@ namespace cuff
             }
         }
 
-        // For dismantleValues only: the map is being destroyed, and its values are taken from it one by one.
+        // For dismantleValues and CycleHeap only: every value the map holds, with an empty one in each gap.
         std::vector<Value> &valuesForTeardown() { return values_; }
 
         // For CycleHeap only: empties the map, handing its values over. `out` has room for them.
@@ -592,16 +621,23 @@ namespace cuff
                 out.push_back(std::move(v));
             values_.clear();
             order_.clear();
+            std::vector<uint32_t>().swap(gaps_);
             std::vector<uint32_t>().swap(hashes_);
             std::vector<uint32_t>().swap(slots_);
         }
 
     private:
         static constexpr size_t kNone = static_cast<uint32_t>(-1);
+        static constexpr uint32_t kGone = static_cast<uint32_t>(-1); // a place in the table whose key was removed
         static constexpr size_t kLookedThrough = 8;
 
-        // The same hash as StrData::hash.
-        static uint32_t hashOf(const std::string &key) { return static_cast<uint32_t>(std::hash<std::string>()(key)); }
+        static uint32_t hashOf(const std::string &key) { return texthash::of(key); }
+
+        static const ValueMap &compacted(const ValueMap &m)
+        {
+            m.compact();
+            return m;
+        }
 
         CUFF_NOINLINE size_t find(const std::string &key) const { return slots_.empty() ? findInOrder(key) : findHashed(key, hashOf(key)); }
 
@@ -613,7 +649,8 @@ namespace cuff
             return kNone;
         }
 
-        size_t findHashed(const std::string &key, uint32_t h) const
+        // The place in the table that holds the key, or kNone.
+        size_t findSlot(const std::string &key, uint32_t h) const
         {
             const size_t mask = slots_.size() - 1;
             for (size_t at = h & mask;; at = (at + 1) & mask)
@@ -621,13 +658,19 @@ namespace cuff
                 const uint32_t slot = slots_[at];
                 if (slot == 0)
                     return kNone;
-                if (hashes_[slot - 1] == h && order_[slot - 1] == key)
-                    return slot - 1;
+                if (slot != kGone && hashes_[slot - 1] == h && order_[slot - 1] == key)
+                    return at;
             }
         }
 
+        size_t findHashed(const std::string &key, uint32_t h) const
+        {
+            const size_t at = findSlot(key, h);
+            return at == kNone ? kNone : slots_[at] - 1;
+        }
+
         // Records in the table where key number `i` is.
-        void place(size_t i)
+        void place(size_t i) const
         {
             const size_t mask = slots_.size() - 1;
             size_t at = hashes_[i] & mask;
@@ -636,10 +679,40 @@ namespace cuff
             slots_[at] = static_cast<uint32_t>(i + 1);
         }
 
+        // Closes the gaps that removed keys left, keeping the order of the rest, and writes the table again in the
+        // memory it has. Nothing is allocated, so it cannot fail; a reader of the map sees the same keys before and after.
+        void compact() const
+        {
+            if (gaps_.empty())
+                return;
+            std::sort(gaps_.begin(), gaps_.end());
+            size_t write = gaps_.front(), g = 0;
+            for (size_t read = write, n = order_.size(); read < n; ++read)
+            {
+                if (g < gaps_.size() && gaps_[g] == read)
+                {
+                    ++g;
+                    continue;
+                }
+                order_[write] = std::move(order_[read]);
+                values_[write] = std::move(values_[read]);
+                hashes_[write] = hashes_[read];
+                ++write;
+            }
+            order_.erase(order_.begin() + static_cast<std::ptrdiff_t>(write), order_.end());
+            values_.erase(values_.begin() + static_cast<std::ptrdiff_t>(write), values_.end());
+            hashes_.erase(hashes_.begin() + static_cast<std::ptrdiff_t>(write), hashes_.end());
+            gaps_.clear();
+            std::fill(slots_.begin(), slots_.end(), 0u);
+            for (size_t i = 0; i < write; ++i)
+                place(i);
+        }
+
         // Writes the table again, with `slots` places (a power of two, more than the keys there are). The keys of a map
         // that had no table yet are hashed now; the others keep theirs. Nothing changes if memory runs out on the way.
         void index(size_t slots)
         {
+            compact();
             std::vector<uint32_t> hashes;
             if (hashes_.size() != order_.size())
             {
@@ -655,10 +728,12 @@ namespace cuff
                 place(i);
         }
 
-        std::vector<std::string> order_;
-        std::vector<Value> values_;
-        std::vector<uint32_t> hashes_; // the hash of each key, in the order of the keys, once the map has a table
-        std::vector<uint32_t> slots_;  // 0 for a free place, otherwise a key's position plus one
+        // Mutable: closing the gaps changes how the map is stored, never what a reader of it sees.
+        mutable std::vector<std::string> order_;
+        mutable std::vector<Value> values_;
+        mutable std::vector<uint32_t> hashes_; // the hash of each key, in the order of the keys, once the map has a table
+        mutable std::vector<uint32_t> slots_;  // 0 for a free place, kGone for a removed key's, otherwise a position plus one
+        mutable std::vector<uint32_t> gaps_;   // the positions of removed keys not yet closed up (only with a table)
     };
 
     // An instance of a class. The fields are in the order of ClassInfo::fields. `origin` is what the engine keeps
@@ -1513,6 +1588,9 @@ namespace cuff
                         return false;
                     const auto &ks = ma.keys();
                     const auto &vs = ma.values();
+                    // Closes mb's gaps now: the pointers into it that wait in `work` must not move when a later step
+                    // reads mb's arrays (ValueMap::keys() closes gaps).
+                    mb.values();
                     for (size_t i = 0; i < ks.size(); ++i)
                     {
                         const Value *bv = mb.get(ks[i]);

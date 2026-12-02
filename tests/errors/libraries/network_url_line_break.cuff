@@ -1,0 +1,3 @@
+note: E4-028: a line break in the URL would end the request line early
+use DLC:network
+network_get("http://example.com/a\r\nX-Injected: 1")

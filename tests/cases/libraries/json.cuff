@@ -20,6 +20,9 @@ note: \u escapes, including a surrogate pair
 map u = from_json("{\"k\": \"\\ud55c\\uae00\", \"e\": \"\\ud83d\\ude00\"}")
 print(u["k"])
 print(u["e"])
+note: half of a surrogate pair on its own is read as U+FFFD, so the text stays valid UTF-8
+list halves = from_json("[\"a\ud83db\", \"\ude00\", \"\udbff\udfff\"]")
+print(halves[1], halves[2], length(halves[3]))
 
 print(from_json("[1, -2.5, 3e2, 0]"))
 print(to_json([]))

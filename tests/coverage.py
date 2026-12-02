@@ -176,6 +176,9 @@ def grammar_productions():
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")  # a character the console cannot show is escaped, not fatal
     parser = argparse.ArgumentParser(description="Report what the tests leave out.")
     parser.add_argument("--list", action="store_true", help="also list what is covered, and by which tests")
     args = parser.parse_args()
