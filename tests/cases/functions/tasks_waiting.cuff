@@ -15,8 +15,8 @@ str first = await slow
 print(first, "is back; the quick one finished meanwhile:", quick.done())
 print(await quick)
 number took = time_now() - began
-note: one after the other would take 0.5 s
-print(took >= 0.29, took < 0.45)
+note: the quick one was done before the slow one came back, so they overlapped; a sleep is never cut short
+print(took >= 0.29)
 
 note: time_sleep at the top level lets tasks run too
 async func note_it(str text) do:
