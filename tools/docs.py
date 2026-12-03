@@ -276,11 +276,11 @@ def run_help(binary):
 
 
 def find_binary(name):
-    candidates = {"cuffc": [ROOT / "cuffc", ROOT / "cuffc.exe"], "cuffsh": [ROOT / "cli" / "cuffsh", ROOT / "cli" / "cuffsh.exe"]}[name]
-    for c in candidates:
-        if c.exists():
-            return str(c)
-    return None
+    # Only this platform's build: a checkout shared with WSL may hold a Linux binary beside the Windows one.
+    path = {"cuffc": ROOT / "cuffc", "cuffsh": ROOT / "cli" / "cuffsh"}[name]
+    if os.name == "nt":
+        path = path.with_suffix(".exe")
+    return str(path) if path.exists() else None
 
 
 def build_blocks(limits, descriptions, records):

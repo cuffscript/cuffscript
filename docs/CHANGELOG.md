@@ -1,7 +1,5 @@
 ## v6.5.0 - 2026-12-03
 
-## v6.5.0 - 2026-12-02
-
 ## Description
 
 - **Security: text is hashed with a per-process key.** Maps, `list_unique` and the CSV library hashed text with `std::hash`, which is the same in every run, so a script, a JSON document or a CSV file could carry many keys that collide and make each lookup walk through all of them. Text is now hashed with SipHash-1-3 keyed with a random number drawn when the process starts. Nothing a program sees changes: a map keeps its keys in the order they were added, and lookups are as fast as before.

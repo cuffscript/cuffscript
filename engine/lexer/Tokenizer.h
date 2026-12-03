@@ -550,6 +550,8 @@ namespace cuff
                         indent += (state_.peek() == '\t') ? 4 : 1;
                         state_.advance();
                     }
+                    if (state_.peek() == '\r' && (state_.peek(1) == '\n' || state_.peek(1) == -1))
+                        state_.advance();
 
                     if (state_.atEnd() || isNewline(state_.peek()))
                     {

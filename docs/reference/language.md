@@ -79,7 +79,8 @@ end
 - *One-line form:* when a block's body and its `end` fit on the header's line, no indentation is
   needed (`if x is 1 do: print("one") end`, `func twice(number x) do: return x * 2 end`). Only a class may have an empty body on one line
   (`class Oops extends Error do: end`).
-- Blank lines are ignored.
+- Blank lines are ignored, and so are lines that hold only spaces or tabs, whether the file uses LF or CRLF line endings;
+  such a line is not checked against the indentation of the block around it.
 
 ### 1.3 Comments
 

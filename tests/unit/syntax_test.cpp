@@ -248,6 +248,19 @@ int main()
     rejects("a parameter without a type", "func f(a) do:\nend\n", "E2-001", "write the type and then the name, for example: any a");
     rejects("a statement that starts with the word set", "number set = 1\nset 5\n");
 
+    // ---- Windows line endings ---------------------------------------------------------------------------------------
+    // A line that holds only "\r" (or spaces and "\r") is blank, as it is with "\n" alone.
+    const std::string blankInBlocks = "class A do:\n    number n = 0\n\n    func f() do:\n        if true do:\n            print(1)\n"
+                                      "\n            print(2)\n        end\n  \n    end\nend\nfunc g() do:\n    print(3)\n\n    print(4)\nend\n"
+                                      "note:\nnotes\n\nendnote\nA().f()\ng()\n\n";
+    std::string crlf;
+    for (char c : blankInBlocks)
+        crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
+    accepts("blank lines in blocks with \\n", blankInBlocks);
+    accepts("blank lines in blocks with \\r\\n", crlf);
+    accepts("a \\r at the very end", "if true do:\r\n    print(1)\r\n\r\nend\r\n\r");
+    rejects("indentation is still checked with \\r\\n", "if true do:\r\n    print(1)\r\n\r\n      print(2)\r\nend\r\n");
+
     std::cout << pass << " passed, " << fail << " failed\n";
     return fail == 0 ? 0 : 1;
 }
