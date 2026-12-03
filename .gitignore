@@ -18,7 +18,5 @@ Thumbs.db
 
 /examples/embedding/host
 
-# PyInstaller output of the desktop IDE
 ide/build/
 ide/dist/
-ide/__pycache__/

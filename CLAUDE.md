@@ -55,6 +55,11 @@
 - Prefer practical and educational examples over childish or overly contrived examples built around an artificial theme.
 - Make observable behaviors arising from the engine's internal workings visible in documentation and tests, but do not turn everything into an engine-related phenomenon.
 
+## 6. Additional notes
+
+- Don't make the situation too complicated
+- Make decisions carefully that you can handle on your own.
+
 ---
 
 Although this should be very rare, if I provide incorrect information or direction, use your judgment to determine the appropriate course of action rather than following it blindly.
