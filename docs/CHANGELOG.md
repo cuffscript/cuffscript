@@ -1,3 +1,14 @@
+## v6.5.1 - 2026-12-03
+
+## Description
+
+- **Fixed: a blank line inside a block broke a file with Windows (CRLF) line endings.** In a file saved with CRLF, an empty line inside a function, an `if`, a loop or a class body was read as a line indented to column 0, so the line after it was `E2-001` `unexpected indentation` (or `inconsistent indentation`, if the blank line was in a nested block). A carriage return that ends a line is part of the line ending when the tokenizer looks for blank lines, so an empty line, or one that holds only spaces or tabs, is skipped whatever the line ending, as it already was with LF.
+- **Fixed: `tools/docs.py` on Windows in a checkout shared with WSL.** It ran the first of `cuffc` and `cuffc.exe` it found, so with a Linux build beside the Windows one, `check` and `generate` stopped with `WinError 193`. It runs only the build for the platform it is on.
+- **Documentation.** The language reference says that a line of only spaces or tabs is blank with either line ending and is not checked against the block's indentation. The duplicated `v6.5.0` heading at the top of the CHANGELOG is removed.
+- **Checked.** The whole suite on Windows 11 (MinGW GCC) and on Ubuntu under WSL, and the whole suite again on Windows with every `.cuff` file of the tests and examples converted to CRLF (366 tests). The new syntax tests fail without the fix.
+
+---
+
 ## v6.5.0 - 2026-12-03
 
 ## Description
