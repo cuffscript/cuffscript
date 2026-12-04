@@ -51,19 +51,13 @@ OutputBaseFilename=cuffscript-{#AppVersion}-windows-x64-setup
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [CustomMessages]
-english.AddToPath=Add cuffc and cuffsh to the PATH
-korean.AddToPath=cuffc와 cuffsh를 PATH에 추가
-english.Associate=Open .cuff files with the CuffScript IDE
-korean.Associate=.cuff 파일을 CuffScript IDE로 열기
-english.SourceFile=CuffScript source
-korean.SourceFile=CuffScript 소스
-english.ShellName=CuffScript Shell
-korean.ShellName=CuffScript 셸
-english.Examples=CuffScript Examples
-korean.Examples=CuffScript 예제
+AddToPath=Add cuffc and cuffsh to the PATH
+Associate=Open .cuff files with the CuffScript IDE
+SourceFile=CuffScript source
+ShellName=CuffScript Shell
+Examples=CuffScript Examples
 
 [Tasks]
 Name: "addtopath"; Description: "{cm:AddToPath}"
