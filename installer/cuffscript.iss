@@ -82,7 +82,6 @@ Name: "{group}\{cm:UninstallProgram,CuffScript}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\CuffScript IDE"; Filename: "{app}\CuffScriptIDE.exe"; Tasks: desktopicon
 
 [Registry]
-Root: HKA; Subkey: "Software\Classes\.cuff"; ValueType: string; ValueName: ""; ValueData: "CuffScript.Source"; Flags: uninsdeletevalue; Tasks: associate
 Root: HKA; Subkey: "Software\Classes\.cuff\OpenWithProgids"; ValueType: string; ValueName: "CuffScript.Source"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associate
 Root: HKA; Subkey: "Software\Classes\CuffScript.Source"; ValueType: string; ValueName: ""; ValueData: "{cm:SourceFile}"; Flags: uninsdeletekey; Tasks: associate
 Root: HKA; Subkey: "Software\Classes\CuffScript.Source\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\cuffscript.ico"; Tasks: associate
@@ -108,10 +107,56 @@ begin
     Result := 'Environment';
 end;
 
-{ Position of Dir in the ';'-separated Path, compared without case and a trailing backslash; 0 if absent. }
-function PathEntryPos(const Path, Dir: String): Integer;
+const
+  ProgId = 'CuffScript.Source';
+  CuffKey = 'Software\Classes\.cuff';
+  { What this installer changed, so that uninstalling undoes only that. }
+  StateKey = 'Software\CuffScript';
+
+{ A PATH entry as Windows reads it: no surrounding blanks or quotes, no trailing backslash, any case. }
+function NormalizeEntry(const Entry: String): String;
 begin
-  Result := Pos(';' + Lowercase(RemoveBackslashUnlessRoot(Dir)) + ';', ';' + Lowercase(Path) + ';');
+  Result := Trim(Entry);
+  if (Length(Result) >= 2) and (Result[1] = '"') and (Result[Length(Result)] = '"') then
+    Result := Copy(Result, 2, Length(Result) - 2);
+  while (Length(Result) > 3) and (Result[Length(Result)] = '\') do
+    Delete(Result, Length(Result), 1);
+  Result := Lowercase(Result);
+end;
+
+{ Splits off the first ';'-separated entry of Rest; Done once the last one is taken. }
+function NextEntry(var Rest: String; var Done: Boolean): String;
+var
+  P: Integer;
+begin
+  P := Pos(';', Rest);
+  if P = 0 then
+  begin
+    Result := Rest;
+    Rest := '';
+    Done := True;
+  end
+  else
+  begin
+    Result := Copy(Rest, 1, P - 1);
+    Delete(Rest, 1, P);
+  end;
+end;
+
+function PathHasEntry(const Path, Dir: String): Boolean;
+var
+  Rest: String;
+  Done: Boolean;
+begin
+  Result := False;
+  Rest := Path;
+  Done := False;
+  while not Done do
+    if NormalizeEntry(NextEntry(Rest, Done)) = NormalizeEntry(Dir) then
+    begin
+      Result := True;
+      exit;
+    end;
 end;
 
 procedure AddToPath(const Dir: String);
@@ -120,37 +165,92 @@ var
 begin
   if not RegQueryStringValue(EnvironmentRoot, EnvironmentKey, 'Path', Path) then
     Path := '';
-  if PathEntryPos(Path, Dir) > 0 then
+  if PathHasEntry(Path, Dir) then
     exit;
   if (Path <> '') and (Path[Length(Path)] <> ';') then
     Path := Path + ';';
-  RegWriteExpandStringValue(EnvironmentRoot, EnvironmentKey, 'Path', Path + Dir);
+  if RegWriteExpandStringValue(EnvironmentRoot, EnvironmentKey, 'Path', Path + Dir) then
+    RegWriteStringValue(EnvironmentRoot, StateKey, 'AddedPathEntry', Dir);
 end;
 
+{ Removes every entry naming Dir and keeps the others exactly as they were written. }
 procedure RemoveFromPath(const Dir: String);
 var
-  Path, Padded: String;
-  P: Integer;
+  Path, Rest, Entry, Kept: String;
+  Done, First, Removed: Boolean;
 begin
   if not RegQueryStringValue(EnvironmentRoot, EnvironmentKey, 'Path', Path) then
     exit;
-  Padded := ';' + Path + ';';
-  P := PathEntryPos(Path, Dir);
-  if P = 0 then
+  Rest := Path;
+  Kept := '';
+  Done := False;
+  First := True;
+  Removed := False;
+  while not Done do
+  begin
+    Entry := NextEntry(Rest, Done);
+    if NormalizeEntry(Entry) = NormalizeEntry(Dir) then
+      Removed := True
+    else
+    begin
+      if not First then
+        Kept := Kept + ';';
+      Kept := Kept + Entry;
+      First := False;
+    end;
+  end;
+  if Removed then
+    RegWriteExpandStringValue(EnvironmentRoot, EnvironmentKey, 'Path', Kept);
+end;
+
+{ Makes .cuff open with the IDE, keeping the class it opened with before so that uninstalling can put it back. }
+procedure Associate;
+var
+  Previous: String;
+begin
+  if not RegQueryStringValue(EnvironmentRoot, CuffKey, '', Previous) then
+    Previous := '';
+  if Previous = ProgId then
     exit;
-  Delete(Padded, P, Length(RemoveBackslashUnlessRoot(Dir)) + 1);
-  Path := Copy(Padded, 2, Length(Padded) - 2);
-  RegWriteExpandStringValue(EnvironmentRoot, EnvironmentKey, 'Path', Path);
+  RegDeleteValue(EnvironmentRoot, StateKey, 'PreviousCuffClass');
+  if Previous <> '' then
+    RegWriteStringValue(EnvironmentRoot, StateKey, 'PreviousCuffClass', Previous);
+  RegWriteStringValue(EnvironmentRoot, CuffKey, '', ProgId);
+end;
+
+{ Undoes Associate only while .cuff still opens with the IDE; a class set since then is left alone. }
+procedure Unassociate;
+var
+  Current, Previous: String;
+begin
+  if RegQueryStringValue(EnvironmentRoot, CuffKey, '', Current) and (Current = ProgId) then
+  begin
+    if RegQueryStringValue(EnvironmentRoot, StateKey, 'PreviousCuffClass', Previous) then
+      RegWriteStringValue(EnvironmentRoot, CuffKey, '', Previous)
+    else
+      RegDeleteValue(EnvironmentRoot, CuffKey, '');
+  end;
+  RegDeleteKeyIfEmpty(EnvironmentRoot, CuffKey);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if (CurStep = ssPostInstall) and WizardIsTaskSelected('addtopath') then
+  if CurStep <> ssPostInstall then
+    exit;
+  if WizardIsTaskSelected('addtopath') then
     AddToPath(ExpandConstant('{app}'));
+  if WizardIsTaskSelected('associate') then
+    Associate;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Dir: String;
 begin
-  if CurUninstallStep = usPostUninstall then
-    RemoveFromPath(ExpandConstant('{app}'));
+  if CurUninstallStep <> usPostUninstall then
+    exit;
+  if RegQueryStringValue(EnvironmentRoot, StateKey, 'AddedPathEntry', Dir) then
+    RemoveFromPath(Dir);
+  Unassociate;
+  RegDeleteKeyIncludingSubkeys(EnvironmentRoot, StateKey);
 end;
