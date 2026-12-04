@@ -6999,7 +6999,11 @@ def main():
 
     root.report_callback_exception = report_error
     try:
-        holder["app"] = CuffScriptIDE(root)
+        app = CuffScriptIDE(root)
+        holder["app"] = app
+        # Files named on the command line, as when a .cuff file is opened from Explorer.
+        for argument in sys.argv[1:]:
+            app.load_file(Path(argument))
         root.mainloop()
     except Exception as exc:
         try:

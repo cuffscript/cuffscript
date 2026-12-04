@@ -1,7 +1,19 @@
 # Installation
 
-CuffScript is built from source: the engine is header-only C++17 with no third-party dependencies, so building is one compiler invocation. This page gets you from a fresh machine to a working `cuffc` and `cuffsh`.
+CuffScript is built from source: the engine is header-only C++17 with no third-party dependencies, so building is one compiler invocation. On Windows, an installer can be used instead. This page gets you from a fresh machine to a working `cuffc` and `cuffsh`.
 [Building](../contributing/building.md) has every target and option, and the checks contributors run.
+
+## The Windows installer
+
+On Windows 10 or 11 (64-bit) there is a shorter way: a release's `cuffscript-<version>-windows-x64-setup.exe` installs `cuffc`,
+`cuffsh`, the IDE and the examples, with nothing to build. It installs for your user account without administrator rights,
+puts `cuffc` and `cuffsh` on your `PATH`, and opens `.cuff` files in the IDE; both can be switched off on the page that lists
+them. Open a new terminal after installing, and `cuffc program.cuff` works from any folder. "CuffScript" in the Start menu has
+the IDE, the shell and the examples, and Windows' "Installed apps" removes it. Windows may warn about an installer it has not
+seen before; **More info** and **Run anyway** continue. What else it does is in
+[Building](../contributing/building.md#the-windows-installer).
+
+The rest of this page builds from source, which every platform can do.
 
 ## What you need
 

@@ -18,9 +18,11 @@ wraps it.
 | `make clean` | Removes it. |
 | `make wasm` | The WebAssembly module, into `npm/dist/`. Needs Emscripten. |
 | `make wasm-clean` | Removes the module. |
-| `mingw32-make -f Makefile.win` | `cuffc.exe` on Windows. It links the Windows socket library and asks for a larger stack than the Windows default, because the parser and the compiler follow nested source recursively. |
+| `mingw32-make -f Makefile.win` | `cuffc.exe` on Windows. It links the Windows socket library, asks for a larger stack than the Windows default, because the parser and the compiler follow nested source recursively, and is linked statically, so there are no runtime DLLs to ship. |
 | `./cli/build.sh` | `cli/cuffsh`, the interactive shell (Linux, macOS). |
-| `cli\build.bat` | `cli\cuffsh.exe` (Windows), statically linked so there are no runtime DLLs to ship. |
+| `cli\build.bat` | `cli\cuffsh.exe` (Windows), statically linked as well. |
+| `pyinstaller CuffScriptIDE.spec` (in `ide/`) | The IDE as a single file: `ide/dist/CuffScriptIDE.exe` on Windows, `ide/dist/CuffScriptIDE` elsewhere. `ide/requirements-build.txt` lists what it needs. |
+| `iscc installer\cuffscript.iss` | The Windows installer, from the three Windows programs above; see [The Windows installer](#the-windows-installer). |
 
 `make` rebuilds when any header under `engine/` changes. The shell scripts do not use `-Werror`, so that a newer compiler's
 new warnings cannot break a user's build; the checks below do.
@@ -89,6 +91,35 @@ Leaving all fourteen out takes 354 KB of code and data, 30% of the binary (868,8
 the fourteen numbers add up to (344 KB), because a helper that two libraries share goes only when both do.
 
 To test such a build, give the runner the same names: see [Testing](testing.md#a-reduced-build).
+
+## The Windows installer
+
+`installer/cuffscript.iss` is an [Inno Setup](https://jrsoftware.org/isinfo.php) script for Inno Setup 6.3 or later, 7 included.
+It packs the files that the three Windows builds leave in the checkout, so build those first:
+
+```powershell
+mingw32-make -f Makefile.win                       # cuffc.exe
+cli\build.bat                                      # cli\cuffsh.exe
+cd ide; pyinstaller CuffScriptIDE.spec; cd ..      # ide\dist\CuffScriptIDE.exe
+iscc installer\cuffscript.iss                      # installer\dist\cuffscript-<version>-windows-x64-setup.exe
+```
+
+The version comes from `kVersion` in `cli/Version.h`, so the installer, `cuffsh --version` and the changelog agree;
+`iscc /DAppVersion=1.2.3 installer\cuffscript.iss` sets another one. A missing input stops the compiler with the name of the
+file. The output folder, `installer/dist/`, is ignored by git.
+
+| Part | What the installer does |
+| :--- | :--- |
+| Files | `cuffc.exe`, `cuffsh.exe`, `CuffScriptIDE.exe`, the licence, an icon, and the numbered examples with `examples/lib/` and their README, all in one folder. The IDE finds `cuffc.exe` beside itself. |
+| Install mode | For the current user by default, into `%LOCALAPPDATA%\Programs\CuffScript`, without administrator rights. The first page offers an install for all users into `Program Files` instead; `/CURRENTUSER` and `/ALLUSERS` choose on the command line. |
+| `PATH` (task, on by default) | Adds the install folder to the user's `Path`, or to the system's for an install for all users, once. Uninstalling removes that entry and leaves the rest. A terminal opened afterwards sees it. |
+| `.cuff` files (task, on by default) | Registers `CuffScript.Source`, which opens a file in the IDE, and makes it the default for `.cuff`. A default that the user already picked in Windows' "Open with" wins over it; the IDE is still listed there. |
+| Shortcuts | The IDE, the shell (started in Documents), the examples folder and the uninstaller in the Start menu, and the IDE on the desktop if that task is chosen. |
+| Languages | English and Korean, chosen from the Windows display language. |
+
+All of Inno Setup's command-line options work. An unattended install is, for example,
+`cuffscript-<version>-windows-x64-setup.exe /VERYSILENT /CURRENTUSER /TASKS=addtopath,associate`, and `unins000.exe /VERYSILENT`
+in the install folder removes it.
 
 ## Checking a build the way CI does
 
