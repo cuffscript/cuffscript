@@ -1,3 +1,15 @@
+## v6.6.0 - 2026-12-04
+
+## Description
+
+- **Added: a Windows installer.** `cuffscript-6.6.0-windows-x64-setup.exe` installs `cuffc`, `cuffsh`, the IDE and the numbered examples. By default it installs for the current user without administrator rights; an install for all users can be chosen instead. It puts the install folder on `PATH`, opens `.cuff` files in the IDE, and adds Start menu shortcuts for the IDE, the shell and the examples. Uninstalling removes its own `PATH` entry and file association and leaves the rest of `PATH` as it was. The installer is in English and Korean. It is built from `installer/cuffscript.iss` with Inno Setup 6.3 or later; see [Building](contributing/building.md#the-windows-installer).
+- **Fixed: `cuffc.exe` did not start on a machine without MinGW.** It was linked against MinGW's `libstdc++`, `libgcc_s` and `libwinpthread` DLLs, so a copy taken to another computer stopped with a missing-DLL error. `Makefile.win` links it statically, as `cli\build.bat` already did for `cuffsh.exe`. The file grows from 1.1 MB to 2.2 MB and needs only what every Windows 10 and 11 has.
+- **Added: the IDE opens the files named on its command line.** `CuffScriptIDE.exe program.cuff` opens that file, and so does double-clicking a `.cuff` file once the installer has associated it.
+- **Documentation.** The installation guide describes the installer. Building documents how to build the IDE and the installer, and what the installer changes on a machine.
+- **Checked, and not checked.** On Windows 11: the whole suite (366 tests) with the statically linked `cuffc.exe`, and `tools/docs.py check`. The installer was built with Inno Setup 7.1 and installed silently for the current user with both tasks. `cuffc`, `cuffsh --version`, the examples, and the IDE opening a file given on its command line all ran. A second install over the first did not add `PATH` twice, and uninstalling left `PATH` and the registry as before. **Not checked:** an install for all users (it needs an administrator prompt), Inno Setup 6, and Windows 10.
+
+---
+
 ## v6.5.1 - 2026-12-03
 
 ## Description
