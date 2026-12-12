@@ -207,7 +207,20 @@ function Invoke-Proc {
   $psi.StandardErrorEncoding = $utf8
   if ($WorkDir) { $psi.WorkingDirectory = $WorkDir }
 
-  $p = [System.Diagnostics.Process]::Start($psi)
+  # The writer behind StandardInput encodes with the console's input encoding, and writes that encoding's preamble
+  # when the process starts: on a UTF-8 console (code page 65001) under Windows PowerShell 5.1 every input would begin
+  # with a BOM. PowerShell 7 has StandardInputEncoding; 5.1 takes the console's, so it is swapped for one without a
+  # preamble while the process starts.
+  $noBom = New-Object System.Text.UTF8Encoding $false
+  if ($psi.PSObject.Properties.Name -contains 'StandardInputEncoding') {
+    $psi.StandardInputEncoding = $noBom
+    $p = [System.Diagnostics.Process]::Start($psi)
+  } else {
+    $consoleInput = $null
+    try { $consoleInput = [Console]::InputEncoding; [Console]::InputEncoding = $noBom } catch { }
+    try { $p = [System.Diagnostics.Process]::Start($psi) }
+    finally { if ($consoleInput) { try { [Console]::InputEncoding = $consoleInput } catch { } } }
+  }
   $outTask = $p.StandardOutput.ReadToEndAsync()
   $errTask = $p.StandardError.ReadToEndAsync()
   try {

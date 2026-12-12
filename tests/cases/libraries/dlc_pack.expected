@@ -1,0 +1,33 @@
+u8 1 00 ff true true
+i8 1 80 7f true true
+u16le 2 0000 ffff true true
+u16be 2 0000 ffff true true
+i16le 2 0080 ff7f true true
+i16be 2 8000 7fff true true
+u32le 4 00000000 ffffffff true true
+u32be 4 00000000 ffffffff true true
+i32le 4 00000080 ffffff7f true true
+i32be 4 80000000 7fffffff true true
+u64le 8 0000000000000000 0000000000002000 true true
+u64be 8 0000000000000000 0020000000000000 true true
+i64le 8 000000000000e0ff 0000000000002000 true true
+i64be 8 ffe0000000000000 0020000000000000 true true
+fffe 65534 -128 128
+3fc00000 000000000000f83f bfb999999999999a
+0.100000001490116 0.1 16777216
+1.40129846432482e-45 0 7f7fffff
+0 true 8000000000000000 0000000000000000
+52494646616200000000000007 13 ["RIFF", "ab", 7]
+abc hi 00ff0a
+772 [5, 6] 67305985 6
+number [9] 0 [] 0 16
+1 3 3 0
+1 [1, -40, "oslo"]
+9 [2, 315, "rome"]
+17 [3, 0, "nice"]
+0000e02e20d1ff7f0080 true
+0000000d4948445200000001000000010802000000907753de
+[13, "IHDR", 1, 1, 8, 2] true
+E4-025 pack_encode() argument 2 (u8) is 256, outside 0 to 255
+E4-025 pack_decode() field u64be holds 18446744073709551615, more than a number holds exactly (9007199254740992)
+E4-025 pack_decode() field 2 (f64be) holds infinity, which is not a number a program can hold

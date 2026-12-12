@@ -1,0 +1,78 @@
+note: binary layouts field by field; every result is shown as hexadecimal and read back
+use DLC:pack
+use DLC:hash
+
+note: every integer field at both ends of its range, in both byte orders
+list widths = ["u8", "i8", "u16le", "u16be", "i16le", "i16be", "u32le", "u32be", "i32le", "i32be", "u64le", "u64be", "i64le", "i64be"]
+list lows = [0, -128, 0, 0, -32768, -32768, 0, 0, -2147483648, -2147483648, 0, 0, -9007199254740992, -9007199254740992]
+list highs = [255, 127, 65535, 65535, 32767, 32767, 4294967295, 4294967295, 2147483647, 2147483647, 9007199254740992, 9007199254740992, 9007199254740992, 9007199254740992]
+loop repeat number i = 1 ~ length(widths) do:
+    str low = pack_encode(widths[i], lows[i])
+    str high = pack_encode(widths[i], highs[i])
+    print(widths[i], pack_size(widths[i]), hash_hex_encode(low), hash_hex_encode(high), pack_decode(widths[i], low) is lows[i], pack_decode(widths[i], high) is highs[i])
+end
+
+note: a negative number is written in two's complement, so the same bytes read unsigned are another number
+print(hash_hex_encode(pack_encode("i16be", -2)), pack_decode("u16be", pack_encode("i16be", -2)), pack_decode("i8", [128]), pack_decode("u8", [128]))
+
+note: floats are IEEE 754; a 32-bit float keeps about seven digits, so 0.1 comes back as the float nearest to it
+print(hash_hex_encode(pack_encode("f32be", 1.5)), hash_hex_encode(pack_encode("f64le", 1.5)), hash_hex_encode(pack_encode("f64be", -0.1)))
+print(pack_decode("f32le", pack_encode("f32le", 0.1)), pack_decode("f64le", pack_encode("f64le", 0.1)), pack_decode("f32be", pack_encode("f32be", 16777217)))
+print(pack_decode("f32le", pack_encode("f32le", 1e-45)), pack_decode("f32le", pack_encode("f32le", 1e-46)), hash_hex_encode(pack_encode("f32be", 3.4028235e38)))
+
+note: -0 prints as 0 and is 0, but a float field keeps its sign bit
+number minus_zero = -0.0
+print(minus_zero, minus_zero is 0, hash_hex_encode(pack_encode("f64be", minus_zero)), hash_hex_encode(pack_encode("f64be", 0)))
+
+note: bytes takes exactly its count, str pads with zero bytes and stops at the first one, pad writes zeros and reads nothing
+list record_format = ["bytes4", "str6", "pad2", "u8"]
+str record = pack_encode(record_format, ["RIFF", "ab", 7])
+print(hash_hex_encode(record), pack_size(record_format), pack_decode(record_format, record))
+print(pack_decode("str3", "abc"), pack_decode("str4", [104, 105, 0, 33]), hash_hex_encode(pack_encode("bytes3", [0, 255, 10])))
+
+note: data can be a list of bytes; a position, from 1, reads from the middle, and bytes after the format are left alone
+list raw = [1, 2, 3, 4, 5, 6]
+print(pack_decode("u16be", raw, 3), pack_decode(["u8", "u8"], raw, 5), pack_decode("u32le", hash_from_bytes(raw)), pack_decode("u8", raw, 6))
+
+note: one field gives its value, a list of fields gives a list, and an empty format is no bytes
+print(type_of(pack_decode("u8", [9])), pack_decode(["u8"], [9]), pack_length(pack_encode([], [])), pack_decode([], "", 1), pack_size([]), pack_size("pad16"))
+
+note: length counts characters and pack_length counts bytes
+print(length("한"), pack_length("한"), pack_length([1, 2, 3]), pack_length(""))
+
+note: records of one size, read one after another until the bytes run out
+list city_format = ["u16le", "i16le", "str4"]
+number size = pack_size(city_format)
+str stream = pack_encode(city_format, [1, -40, "oslo"]) + pack_encode(city_format, [2, 315, "rome"]) + pack_encode(city_format, [3, 0, "nice"])
+number position = 1
+loop while position <= pack_length(stream) do:
+    list city = pack_decode(city_format, stream, position)
+    print(position, city)
+    position = position + size
+end
+
+note: an array is a format of one field written as many times as there are values
+list samples = [0, 12000, -12000, 32767, -32768]
+list sample_format = []
+loop each number sample in samples do:
+    add "i16le" to sample_format
+end
+str pcm = pack_encode(sample_format, samples)
+print(hash_hex_encode(pcm), pack_decode(sample_format, pcm) is samples)
+
+note: a PNG chunk: its length, its type, its data and the CRC-32 of type and data, all big-endian
+str header = pack_encode(["u32be", "u32be", "u8", "u8", "u8", "u8", "u8"], [1, 1, 8, 2, 0, 0, 0])
+str chunk = pack_encode(["u32be", "bytes4"], [pack_length(header), "IHDR"]) + header + hash_hex_decode(hash_crc32("IHDR" + header))
+print(hash_hex_encode(chunk))
+print(pack_decode(["u32be", "bytes4", "u32be", "u32be", "u8", "u8"], chunk), pack_decode("u32be", chunk, pack_length(chunk) - 3) is pack_decode("u32be", hash_hex_decode(hash_crc32("IHDR" + header))))
+
+note: nothing is cut or wrapped: a value that does not fit is an error, and so is a 64-bit value or a float a number cannot hold
+pack_encode("u8", 256) or_else as Error too_big do:
+    print(too_big.code, too_big.message)
+end
+pack_decode("u64be", [255, 255, 255, 255, 255, 255, 255, 255]) or_else as Error too_wide do:
+    print(too_wide.code, too_wide.message)
+end
+pack_decode(["u8", "f64be"], [0, 127, 240, 0, 0, 0, 0, 0, 0]) or_else as Error not_finite do:
+    print(not_finite.code, not_finite.message)
+end

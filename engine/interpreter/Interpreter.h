@@ -1490,7 +1490,7 @@ namespace cuff
                                       "use 1 for the first element, or -1 for the last"),
                            at, part);
             long long real = (idx > 0) ? (idx - 1) : (static_cast<long long>(length) + idx);
-            if (real < 0 || static_cast<size_t>(real) >= length)
+            if (real < 0 || static_cast<unsigned long long>(real) >= length)
             {
                 raiseAbout(IndexError(ErrorCode::IndexOutOfRange,
                                       "index " + std::to_string(idx) + " is out of range (length " + std::to_string(length) + ")", loc),
@@ -1569,7 +1569,7 @@ namespace cuff
                 if (rs <= re)
                 {
                     const auto &src = target.asList()->items;
-                    result->items.assign(src.begin() + static_cast<long>(rs), src.begin() + static_cast<long>(re) + 1);
+                    result->items.assign(src.begin() + static_cast<std::ptrdiff_t>(rs), src.begin() + static_cast<std::ptrdiff_t>(re) + 1);
                 }
                 return Value::makeList(result);
             }
@@ -2275,7 +2275,7 @@ namespace cuff
                         throw TypeError("'remove at' needs a position (a number), got " + typeNameOf(operand), whereIs(co.value.get(), co.loc),
                                         "to remove an element by its value write `remove value from list`");
                     size_t real = resolveIndex1Based(expectWholeNumber(operand.asNumber(), "list index", co.loc, co.value.get()), items.size(), co.loc, co.value.get());
-                    items.erase(items.begin() + static_cast<long>(real));
+                    items.erase(items.begin() + static_cast<std::ptrdiff_t>(real));
                 }
                 else
                 {

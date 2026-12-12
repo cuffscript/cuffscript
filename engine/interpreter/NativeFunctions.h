@@ -15,9 +15,11 @@
 #include "../dlc/JsonDLC.h"
 #include "../dlc/CsvDLC.h"
 #include "../dlc/HashDLC.h"
+#include "../dlc/PackDLC.h"
 #include "../dlc/PathDLC.h"
 #include "../dlc/HardwareDLC.h"
 #include "../dlc/MethodTable.h"
+#include <atomic>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -248,6 +250,11 @@ namespace cuff
             std::cin.clear(std::cin.rdstate() & ~std::ios::failbit);
             if (!line.empty() && line.back() == '\r')
                 line.pop_back();
+            // A byte order mark that starts the input is no part of the text, as one that starts a program is not:
+            // Notepad writes one, and Windows PowerShell puts one before what it pipes to a program.
+            static std::atomic<bool> firstLine{true};
+            if (firstLine.exchange(false, std::memory_order_relaxed) && line.compare(0, 3, "\xEF\xBB\xBF") == 0)
+                line.erase(0, 3);
             return Value::makeStr(std::move(line));
         };
 
@@ -401,6 +408,9 @@ namespace cuff
 #endif
 #ifndef CUFF_EXCLUDE_DLC_HASH
             {"hash", [](NativeTable &reg, const DLCOptions &) { registerHashDLC(reg); }},
+#endif
+#ifndef CUFF_EXCLUDE_DLC_PACK
+            {"pack", [](NativeTable &reg, const DLCOptions &) { registerPackDLC(reg); }},
 #endif
 #ifndef CUFF_EXCLUDE_DLC_PATH
             {"path", [](NativeTable &reg, const DLCOptions &) { registerPathDLC(reg); }},

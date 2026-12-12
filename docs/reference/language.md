@@ -553,7 +553,9 @@ and an empty string argument still contributes its separator (`print("x", "", "y
 
 `input()` or `input(prompt)` writes the optional prompt (which must be a `str`), reads one line and returns it as a `str`, without
 its line ending: a line feed, or a carriage return and a line feed, so a program reads the same text from a file written on any
-platform. A last line without an ending is returned as it is. At the end of the input it returns the empty string, so a loop that
+platform. A UTF-8 byte order mark at the start of the first line it reads is dropped, as one at the start of a program is: Notepad
+can save a file with one, and Windows PowerShell 5.1 can put one before what it pipes to a program. A last line without an ending
+is returned as it is. At the end of the input it returns the empty string, so a loop that
 reads until a blank line also stops at the end of a file. A line longer than the [string limit](limits.md) is `E4-026`; it is
 read a piece at a time and refused once it passes the limit, so a large file with no line breaks piped in is never held in
 memory whole.

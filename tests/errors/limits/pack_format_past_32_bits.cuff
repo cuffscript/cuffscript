@@ -1,0 +1,7 @@
+use DLC:pack
+note: 33 fields of 128 MiB come to more than 4 GiB, which must not wrap round where a size is 32 bits wide
+list format = []
+loop repeat number i = 1 ~ 33 do:
+    add "pad134217728" to format
+end
+print(pack_encode(format, []))

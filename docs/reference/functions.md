@@ -121,6 +121,10 @@ _This table is generated from the engine's library tables by `tools/docs.py`. Ch
 | [`math_trunc`](dlc/math.md) | `DLC:math` | `trunc` |
 | [`network_get`](dlc/network.md) | `DLC:network` |  |
 | [`network_post`](dlc/network.md) | `DLC:network` |  |
+| [`pack_decode`](dlc/pack.md) | `DLC:pack` |  |
+| [`pack_encode`](dlc/pack.md) | `DLC:pack` |  |
+| [`pack_length`](dlc/pack.md) | `DLC:pack` |  |
+| [`pack_size`](dlc/pack.md) | `DLC:pack` |  |
 | [`path_basename`](dlc/path.md) | `DLC:path` |  |
 | [`path_dirname`](dlc/path.md) | `DLC:path` |  |
 | [`path_extension`](dlc/path.md) | `DLC:path` |  |

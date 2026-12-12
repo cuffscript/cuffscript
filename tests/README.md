@@ -10,7 +10,7 @@ The engine and language test suite. It is run by `tests/run.sh` (Linux, macOS) a
 
 A folder called `fixtures/` holds files that a test loads (modules, for instance) and is never run on its own.
 
-The runners also run the programs in `examples/`, with their `.expected` output, and the programs in `examples/error_cases/`, with the codes in their `.expected_code` files.
+The runners also run the numbered programs in `examples/` (every one whose name starts with a digit), with their `.expected` output, and the programs in `examples/error_cases/`, with the codes in their `.expected_code` files.
 
 `fuzz.py` is not part of a run of the suite: it compares two builds of `cuffc` on random programs ([Testing](../docs/contributing/testing.md#the-machines-other-routes)).
 

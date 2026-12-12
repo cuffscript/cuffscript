@@ -1,0 +1,3 @@
+use DLC:pack
+note: 128 does not fit in a signed byte, and nothing is wrapped around
+print(pack_encode(["u8", "i8"], [1, 128]))

@@ -1,0 +1,2 @@
+use DLC:pack
+print(pack_encode("u32be", "12"))

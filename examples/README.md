@@ -1,6 +1,6 @@
 # Example programs
 
-The numbered programs teach the language in order, one subject at a time; the last four are small programs of the kind people write. Each has an `.expected` file with its output, and the test suite runs them and compares.
+The numbered programs teach the language in order, one subject at a time; the last five are small programs of the kind people write. Each has an `.expected` file with its output, and the test suite runs them and compares.
 
 | File | What it shows |
 | :--- | :--- |
@@ -23,6 +23,7 @@ The numbered programs teach the language in order, one subject at a time; the la
 | `17_inventory.cuff` | Two classes that work together, a method that returns a found object, and the result written as JSON |
 | `18_bank_account.cuff` | Errors raised by methods, an error class with its own field, `private` methods, and `or_else as` with `isa` |
 | `19_log_summary.cuff` | Log lines read with a named-capture pattern, counted by level and user in maps; lines that do not fit are skipped |
+| `20_bmp_image.cuff` | A small picture written as a BMP file with `DLC:pack` (little-endian headers, rows padded to four bytes) and its header read back from the file's bytes |
 | [`embedding/`](embedding/README.md) | A complete C++ program that hosts the engine |
 
 Run one from the repository root:

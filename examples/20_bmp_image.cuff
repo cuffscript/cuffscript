@@ -1,0 +1,61 @@
+note: DLC:pack -- a small picture written as a BMP file, and read back from its bytes.
+note: BMP stores numbers little-endian, the bottom row of pixels first, each pixel as blue, green, red,
+note: and every row padded with zero bytes to a multiple of four. The file is written next to this script
+note: and removed at the end, so it is safe to rerun.
+
+use DLC:pack
+use DLC:filesystem
+
+str path = "_example_picture.bmp"
+number width = 3
+number height = 2
+note: the pixels row by row from the top, each as red, green, blue
+list pixels = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255], [128, 128, 128], [0, 0, 0]]
+
+note: one row is three bytes per pixel, then the padding that brings it to a multiple of four
+list row_format = []
+loop repeat number column = 1 ~ width do:
+    add "u8" to row_format
+    add "u8" to row_format
+    add "u8" to row_format
+end
+number padding = (4 - width * 3 % 4) % 4
+if padding > 0 do:
+    add f"pad{padding}" to row_format
+end
+number row_size = pack_size(row_format)
+
+str image = ""
+loop repeat number y = height ~ 1 do:
+    list row = []
+    loop repeat number x = 1 ~ width do:
+        list rgb = pixels[(y - 1) * width + x]
+        add rgb[3] to row
+        add rgb[2] to row
+        add rgb[1] to row
+    end
+    image = image + pack_encode(row_format, row)
+end
+
+note: the file header (the signature "BM", the file size, four reserved bytes, where the pixels start),
+note: then the 40-byte information header
+list file_header = ["bytes2", "u32le", "pad4", "u32le"]
+list info_header = ["u32le", "i32le", "i32le", "u16le", "u16le", "u32le", "u32le", "i32le", "i32le", "u32le", "u32le"]
+number offset = pack_size(file_header) + pack_size(info_header)
+str bmp = pack_encode(file_header, ["BM", offset + pack_length(image), offset])
+bmp = bmp + pack_encode(info_header, [40, width, height, 1, 24, 0, pack_length(image), 2835, 2835, 0, 0])
+bmp = bmp + image
+print(row_size, offset, pack_length(bmp))
+print(file_write(path, bmp), file_size(path))
+
+note: reading it back: file_read gives the bytes as they are stored, and pack_decode reads them at a position
+str data = file_read(path)
+print(pack_decode("bytes2", data), pack_decode("u32le", data, 3), pack_decode("u32le", data, 11))
+list info = pack_decode(info_header, data, 15)
+print(f"{info[2]} x {info[3]} pixels, {info[5]} bits per pixel, {info[7]} bytes of pixels")
+
+note: the top-left pixel starts the last row in the file
+list top_left = pack_decode(["u8", "u8", "u8"], data, offset + (height - 1) * row_size + 1)
+print(f"top-left pixel: red {top_left[3]}, green {top_left[2]}, blue {top_left[1]}")
+
+print(file_remove(path), file_exist(path))

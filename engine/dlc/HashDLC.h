@@ -544,53 +544,6 @@ namespace cuff
     namespace hashdlc
     {
 
-        // A function's data argument: a str as its bytes, or a list of whole numbers from 0 to 255. A str is read where it
-        // is, not copied: what is hashed may be as long as the longest string.
-        class BytesArg
-        {
-        public:
-            BytesArg(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
-            {
-                const Value &v = args[i];
-                if (v.isStr())
-                {
-                    text_ = &v.asStr();
-                    return;
-                }
-                if (!v.isList())
-                    throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a str or a list of bytes, got " +
-                                        valueTypeName(v.type()), loc, i + 1);
-                const std::vector<Value> &items = v.asList()->items;
-                own_.reserve(items.size());
-                for (size_t k = 0; k < items.size(); ++k)
-                {
-                    const Value &item = items[k];
-                    if (!item.isNumber() || item.asNumber() < 0 || item.asNumber() > 255 || item.asNumber() != std::floor(item.asNumber()))
-                        throw ValueError(std::string(fn) + "() expects argument " + std::to_string(i + 1) +
-                                             " to hold bytes, whole numbers from 0 to 255; item " + std::to_string(k + 1) + " is " +
-                                             item.toDisplayString(), loc, i + 1);
-                    own_ += static_cast<char>(static_cast<unsigned char>(item.asNumber()));
-                }
-            }
-            BytesArg(const BytesArg &) = delete;
-            BytesArg &operator=(const BytesArg &) = delete;
-
-            const std::string &bytes() const { return text_ ? *text_ : own_; }
-            operator const std::string &() const { return bytes(); }
-            std::string take()
-            {
-                if (text_)
-                    return *text_;
-                return std::move(own_);
-            }
-
-        private:
-            const std::string *text_ = nullptr;
-            std::string own_;
-        };
-
-        inline BytesArg bytesArg(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc) { return {fn, args, i, loc}; }
-
         inline Value hexValueOf(const std::string &bytes) { return Value::makeStr(hashing::hexEncode(bytes)); }
 
         inline Value base64EncodeCall(const char *fn, std::vector<Value> &args, bool url, const SourceLocation &loc)
@@ -620,7 +573,6 @@ namespace cuff
         auto add = [&reg](const char *name, Value (*fn)(std::vector<Value> &, const SourceLocation &)) { reg[name] = fn; };
 
         using namespace hashing;
-        using hashdlc::bytesArg;
 
         // ---- hashes and checksums: lowercase hexadecimal ----------------------------------------------------------
 
@@ -669,8 +621,8 @@ namespace cuff
         add("hash_pbkdf2_sha256", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("hash_pbkdf2_sha256", args, 3, 4, loc);
-            const hashdlc::BytesArg password("hash_pbkdf2_sha256", args, 0, loc);
-            const hashdlc::BytesArg salt("hash_pbkdf2_sha256", args, 1, loc);
+            const BytesArg password("hash_pbkdf2_sha256", args, 0, loc);
+            const BytesArg salt("hash_pbkdf2_sha256", args, 1, loc);
             const long long iterations = expectWhole("hash_pbkdf2_sha256", args, 2, loc);
             if (iterations < 1 || iterations > static_cast<long long>(limits::kMaxPbkdf2Iterations))
                 throw ValueError("hash_pbkdf2_sha256() expects from 1 to " + std::to_string(limits::kMaxPbkdf2Iterations) +
@@ -701,7 +653,7 @@ namespace cuff
         add("hash_equal", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_equal", args, 2, loc);
-            const hashdlc::BytesArg argA("hash_equal", args, 0, loc), argB("hash_equal", args, 1, loc);
+            const BytesArg argA("hash_equal", args, 0, loc), argB("hash_equal", args, 1, loc);
             const std::string &a = argA, &b = argB;
             unsigned char diff = a.size() == b.size() ? 0 : 1;
             const size_t n = std::max(a.size(), b.size());
@@ -719,7 +671,7 @@ namespace cuff
         add("hash_hex_encode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_hex_encode", args, 1, loc);
-            const hashdlc::BytesArg bytes("hash_hex_encode", args, 0, loc);
+            const BytesArg bytes("hash_hex_encode", args, 0, loc);
             ensureStringSize(bytes.bytes().size() * 2, loc);
             return hashdlc::hexValueOf(bytes);
         });

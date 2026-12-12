@@ -19,14 +19,15 @@ Build first: `make` for the first two, plus `cli/build.sh` for the shell tests.
 | Unit | `tests/unit/*.cpp` | A C++ file with a `main()`, compiled and run. Exit non-zero to fail; the last line of output is shown. |
 | Cases | `tests/cases/<area>/` | `name.cuff` and `name.expected`; the output must match exactly. |
 | Errors | `tests/errors/<area>/` | `name.cuff` that must fail; `name.expected_code` (optional) holds the error code it must fail with. |
-| Examples | `examples/` | Output must match `name.expected` where there is one; otherwise it only has to run. |
+| Examples | `examples/`, every program whose name starts with a digit | Output must match `name.expected` where there is one; otherwise it only has to run. |
 | Example errors | `examples/error_cases/` | Must fail with the code in `name.expected_code`. |
-| `cuffc` command line | in the runners themselves | What `cuffc` does with a folder, a missing file, a name with Korean and a space, `--`, `-` (standard input), an unknown option and two scripts. |
+| `cuffc` command line | in the runners themselves | What `cuffc` does with a folder, a missing file, a name with Korean and a space, `--`, `-` (standard input), an unknown option and two scripts, and that `input()` reads standard input exactly as it was sent. |
 
 Environment variables: `CUFFC` (the binary to test), `CXX` (the compiler for the unit tests) and `UNIT_FLAGS` (their
 optimisation and extra flags). `run.sh` falls back to `gtimeout`, or to no timeout, where `timeout` is missing, as on a
 stock macOS. `run.ps1` works on Windows PowerShell 5.1 and on PowerShell 7 on any operating system, decodes output as UTF-8,
-normalises line endings and links the unit tests the way `Makefile.win` does.
+normalises line endings and links the unit tests the way `Makefile.win` does. It sends a program's standard input byte for byte:
+under Windows PowerShell 5.1 on a UTF-8 console, .NET would otherwise put a byte order mark in front of it.
 
 ### Adding a test
 

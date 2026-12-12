@@ -1,0 +1,3 @@
+use DLC:pack
+note: pad2 holds no value, so the format has two fields that need one
+print(pack_encode(["u8", "pad2", "u8"], [1, 0, 2]))

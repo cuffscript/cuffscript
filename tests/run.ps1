@@ -64,11 +64,26 @@ function Invoke-Program {
 
     $proc = New-Object System.Diagnostics.Process
     $proc.StartInfo = $psi
+    # The writer behind StandardInput writes its encoding's preamble when the process starts. Windows PowerShell 5.1
+    # takes the console's input encoding, which on a UTF-8 console (code page 65001) has one, so a program would read a
+    # BOM first; it is swapped for an encoding without one while the process starts. PowerShell 7 has
+    # StandardInputEncoding for this.
+    $noBom = New-Object System.Text.UTF8Encoding $false
+    $consoleInput = $null
+    if ($psi.PSObject.Properties.Name -contains 'StandardInputEncoding') {
+        $psi.StandardInputEncoding = $noBom
+    }
+    else {
+        try { $consoleInput = [Console]::InputEncoding; [Console]::InputEncoding = $noBom } catch { }
+    }
     try {
         $null = $proc.Start()
     }
     catch {
         return [PSCustomObject]@{ Output = "could not start ${FilePath}: $($_.Exception.Message)"; ExitCode = 127 }
+    }
+    finally {
+        if ($consoleInput) { try { [Console]::InputEncoding = $consoleInput } catch { } }
     }
     if ($InputText.Length -gt 0) {
         $bytes = $Utf8.GetBytes($InputText)
@@ -182,7 +197,7 @@ Write-Host '== tests/errors (error code check) =='
 foreach ($f in (Get-ChildItem 'tests/errors' -Filter '*.cuff' -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]fixtures[\\/]' } | Sort-Object FullName)) { Invoke-ErrorCase $f.FullName }
 
 Write-Host '== examples (output diff) =='
-foreach ($f in (Get-ChildItem 'examples/*.cuff' | Where-Object { $_.Name -match '^[01]' } | Sort-Object Name)) { Invoke-SuccessCase $f.FullName }
+foreach ($f in (Get-ChildItem 'examples/*.cuff' | Where-Object { $_.Name -match '^[0-9]' } | Sort-Object Name)) { Invoke-SuccessCase $f.FullName }
 
 Write-Host '== examples/error_cases (error code check) =='
 foreach ($f in (Get-ChildItem 'examples/error_cases/*.cuff' | Sort-Object Name)) { Invoke-ErrorCase $f.FullName }
@@ -207,6 +222,8 @@ $script = Join-Path $korean ([string][char]0xC2A4 + [char]0xD06C + [char]0xB9BD 
 [System.IO.File]::WriteAllText($script, "print(`"ok`")`n", $Utf8)
 $argsScript = Join-Path $cliDir 'args.cuff'
 [System.IO.File]::WriteAllText($argsScript, "print(args())`nexit(length(args()))`n", $Utf8)
+$inputScript = Join-Path $cliDir 'input.cuff'
+[System.IO.File]::WriteAllText($inputScript, "print([input(), input()])`n", $Utf8)
 $hangul = [string][char]0xD55C + [char]0xAE00 # "한글"
 $none = Join-Path $cliDir 'none.cuff'
 Invoke-CliCase 'a folder is not a script' 1 "Cannot open file '$cliDir'" @($cliDir)
@@ -217,6 +234,7 @@ Invoke-CliCase 'the script from stdin (-)' 0 'from stdin' @('-') 'print("from st
 Invoke-CliCase 'an unknown option' 2 "unknown option '--nope'" @('--nope')
 Invoke-CliCase 'arguments after the script, and exit()' 3 "[`"a b`", `"--nope`", `"$hangul`"]" @($argsScript, 'a b', '--nope', $hangul)
 Invoke-CliCase 'arguments after - (stdin)' 0 '["x"]' @('-', 'x') 'print(args())'
+Invoke-CliCase 'input() reads stdin as it was sent' 0 '["abc", "def"]' @($inputScript) "abc`ndef`n"
 Remove-Item -Recurse -Force $cliDir -ErrorAction SilentlyContinue
 
 Write-Host ''

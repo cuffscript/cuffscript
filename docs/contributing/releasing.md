@@ -5,10 +5,13 @@
 1. Run everything: `bash tests/run.sh`, `cli/tests/run_tests.sh`, and `python3 tools/docs.py check --require-binaries`. On
    Windows, `tests\run.ps1` and `cli\tests\run_tests.ps1`.
 2. Build with the strict flags on each compiler family you support (see [Building](building.md#checking-a-build-the-way-ci-does)).
-3. Set the version. It is written in two places, which the documentation check requires to agree with each other and with the top
-   entry of the changelog:
-   - `cli/Version.h` (`kVersion`), shown by `cuffsh --version` and its banner;
+3. Set the version with `python3 sync-version.py 1.2.3`, run from the repository root (with no number it shows the version each
+   file holds). It writes the number into the two places it is kept, which the documentation check requires to agree with each
+   other and with the top entry of the changelog, and changes nothing else in them:
+   - `cli/Version.h` (`kVersion`), shown by `cuffsh --version` and its banner, and read by the Windows installer;
    - `npm/package.json` (`version`).
+
+   The changelog is not one of them: its entry is written when the release is published (see below).
 4. Regenerate the docs if anything they are generated from changed: `python3 tools/docs.py generate`.
 
 ### A release that breaks programs
@@ -33,7 +36,7 @@ This is not Semantic Versioning to the letter. Instead, every change that can ma
 **Behavior change** in the release notes, whatever the number, so that someone upgrading can find them by searching for those words. The number is
 chosen from the list of changes when the release is made.
 
-The version is set in `cli/Version.h` and `npm/package.json` and must agree with the top entry of the changelog; the documentation check enforces it.
+The version is set in `cli/Version.h` and `npm/package.json` (`sync-version.py` writes both) and must agree with the top entry of the changelog; the documentation check enforces it.
 
 ## The changelog
 

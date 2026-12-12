@@ -1,0 +1,3 @@
+use DLC:pack
+note: a str field ends at its first zero byte, so a zero byte inside it would cut it short when it is read
+print(pack_encode("str8", [104, 0, 105]))

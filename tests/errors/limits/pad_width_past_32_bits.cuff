@@ -1,0 +1,3 @@
+use DLC:string
+note: a width past 2^32 must not wrap round to a small one where a size is 32 bits wide
+print(str_pad_left("ab", 4294967300))

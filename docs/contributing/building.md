@@ -67,28 +67,29 @@ that is not there is not read.
 | Android | `android/build.sh EXCLUDE_DLC="network hardware"`, or `-DCUFF_EXCLUDE_DLC="network;hardware"` for CMake |
 | A host's own build | `-DCUFF_EXCLUDE_DLC_NETWORK -DCUFF_EXCLUDE_DLC_HARDWARE` on its compiler's command line |
 
-What each library adds to `cuffc` on Linux, measured as the code and data that leaving it out takes away (GCC 13, `-O3 -flto`,
+What each library adds to `cuffc` on Linux, measured as the code and data that leaving it out takes away (GCC 15, `-O3 -flto`,
 stripped; the file itself shrinks in whole 4 KB pages):
 
 | Library | Code and data | Share of `cuffc` |
 | :--- | ---: | ---: |
-| `math` | 41.7 KB | 3.5% |
-| `string` | 17.2 KB | 1.4% |
-| `time` | 3.6 KB | 0.3% |
-| `datetime` | 20.6 KB | 1.7% |
-| `random` | 8.7 KB | 0.7% |
-| `list` | 27.8 KB | 2.3% |
-| `map` | 9.6 KB | 0.8% |
-| `json` | 28.0 KB | 2.4% |
-| `network` | 34.6 KB | 2.9% |
-| `filesystem` | 37.1 KB | 3.1% |
-| `csv` | 20.3 KB | 1.7% |
-| `hash` | 44.2 KB | 3.7% |
-| `path` | 15.4 KB | 1.3% |
-| `hardware` | 35.1 KB | 2.9% |
+| `math` | 38.0 KB | 3.1% |
+| `string` | 17.3 KB | 1.4% |
+| `time` | 3.5 KB | 0.3% |
+| `datetime` | 19.9 KB | 1.6% |
+| `random` | 7.0 KB | 0.6% |
+| `list` | 25.9 KB | 2.1% |
+| `map` | 6.5 KB | 0.5% |
+| `json` | 29.4 KB | 2.4% |
+| `network` | 39.5 KB | 3.2% |
+| `filesystem` | 39.4 KB | 3.2% |
+| `csv` | 25.8 KB | 2.1% |
+| `hash` | 49.2 KB | 4.0% |
+| `pack` | 28.5 KB | 2.3% |
+| `path` | 19.1 KB | 1.5% |
+| `hardware` | 39.2 KB | 3.2% |
 
-Leaving all fourteen out takes 354 KB of code and data, 30% of the binary (868,896 bytes instead of 1,225,248). That is more than
-the fourteen numbers add up to (344 KB), because a helper that two libraries share goes only when both do.
+Leaving all fifteen out takes 395 KB of code and data, 32% of the binary (879,008 bytes instead of 1,280,424). That is more than
+the fifteen numbers add up to (388 KB), because a helper that two libraries share goes only when both do.
 
 To test such a build, give the runner the same names: see [Testing](testing.md#a-reduced-build).
 

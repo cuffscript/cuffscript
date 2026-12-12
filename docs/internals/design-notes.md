@@ -17,7 +17,8 @@ in which the engine became a bytecode machine. The items before them that descri
 tree-walking evaluator of their time; what a program observes is unchanged unless items 67 to 69 say so. Items 71 to 78 record
 6.0.0: item 71 replaces item 1 (the queue of `async` calls became tasks), item 74 replaces the part of item 11 that says a
 cycle is never freed, and item 78 replaces the parts of items 59 and 64 that let a shell entry declare a name again. Item 79
-records 6.1.0, items 80 and 81 record 6.2.0, item 82 records 6.3.0, and item 83 records 6.4.0.
+records 6.1.0, items 80 and 81 record 6.2.0, item 82 records 6.3.0, item 83 records 6.4.0, item 85 records 6.5.0, and
+items 86 and 87 record 6.7.0.
 
 ## 1. The `async` / `await` execution model
 
@@ -2274,3 +2275,88 @@ from before the libraries counted calls 5.1% fewer; that arrangement of the loop
 - **`tools/docs.py` on Windows** linked the engine without `ws2_32` and `shell32`, so `check` and `generate` could not ask
   the engine for its limits there; it and `tests/coverage.py` also stopped at the first character a Korean console's code page
   cannot show, and escape it instead.
+
+## 86. v6.7.0: `DLC:pack`
+
+- **Bytes stay a `str`.** `DLC:hash` settled how a program holds bytes: a `str` (which holds any bytes, and is what `file_read`
+  gives and `file_write` writes) or a list of whole numbers from 0 to 255. A type of its own for bytes would need literals, its
+  own operators, a way to show it and a place in every function that takes text, for what a `str` already carries. `DLC:pack`
+  takes and gives bytes the same way, so its results can be hashed, encoded and written without a conversion.
+- **A format is a list of names, one for each field.** Python's `struct` writes a format as letters (`"<IhB"`), with the byte
+  order of all of them in front: short, but each letter has to be looked up, and an error can only say "bad char in struct
+  format". A name says the width, the kind and the byte order where the field stands (`u32le`), a format can be built with `add`
+  in a loop, and an error names the field and its place in the list. One name alone is the format of one field, and gives its value
+  rather than a list of one, since reading one field at a position is the most common call.
+- **Every field wider than a byte says its byte order.** There is no field in the machine's own order, as C's `memcpy` and
+  Python's `@` give: such a format writes different bytes on a big-endian machine, and the program that wrote them on a
+  little-endian one is right only by accident. With nothing implicit, a program gives the same bytes everywhere.
+- **Nothing is lost that the program did not choose to lose.** A number outside its field's range is an error, not wrapped round as
+  a C cast would wrap it; a 64-bit value further from zero than 2<sup>53</sup> is an error when it is read, not rounded to a
+  neighbour (such values are identifiers, nanosecond times and offsets, where a neighbour is a wrong value); a number too large for
+  a 32-bit float is an error rather than infinity. The rounding of `f32` is not such a loss: choosing a 32-bit float is choosing
+  seven digits. A float that is NaN or infinite cannot be read, because a program's numbers are always finite (every arithmetic
+  result is checked); letting them in through one library would make every function that takes a number deal with them.
+- **`bytesN` is exact, `strN` pads.** A field of raw data (a signature, a digest) has one length, and a shorter value is almost
+  always a mistake, so it is refused. `strN` is the `char` array of C: a shorter text is followed by zero bytes, and reading stops at
+  the first one. A zero byte inside the text would be lost when it is read back, so it is refused too: whatever `pack_encode`
+  writes in a `strN` field, `pack_decode` reads back unchanged. The language has no `\0` escape, so without `strN` a program
+  would have no short way to cut a name at its terminator.
+- **`pack_length`.** `length` counts the characters of a `str`, which for bytes that are not text is not the number of bytes. The
+  other way to count them, `length(hash_to_bytes(data))`, needs another library and makes a value of every byte, which stops at the
+  collection limit (32 Mi items) well below the string limit (128 MiB).
+- **What was left out.** Repeat counts inside a name (`"4H"` in Python): an array is a format list built in a loop, which needs no
+  second syntax inside the names, and an error still points at a whole field. Fields of variable length, bit fields, the padding
+  rules of C compilers, 24-bit integers and booleans: each is a step a program can write with the fields there are (a length, then
+  `f"bytes{n}"`; `DLC:math`'s bit functions; `padN`; `bytes3`; `u8`). A function to cut bytes out of a `str` was not added either:
+  a `bytesN` field at a position does it.
+- **The bytes argument is shared.** `BytesArg`, which reads a `str` or a list of bytes, moved from `HashDLC.h` to `DLCCommon.h`, so
+  that a build without `DLC:hash` still has `DLC:pack` and the other way round.
+- **The failures are out of line.** The first version built each error message where the check was, and at `-O3` every one of
+  them was inlined into the loops: the library came to 34.2 KB of `cuffc`. The checks now call a few cold functions
+  (`badNumber`, `badBytes`, `badRead`, ...) that work out again what went wrong and build the message there, as `DLCCommon.h`
+  does for the argument checks, and the library is 28.5 KB (GCC 15); a million `i16le` fields take about 0.06 seconds each way.
+- **How it was checked.** Against Python's `struct` on 9,383 values and byte strings across the eighteen number fields: the ends of
+  every range, small numbers, and for the floats random bit patterns, subnormal numbers and both byte orders. Every result agreed.
+  The test builds a PNG chunk, whose CRC-32 is a known value, and the BMP file of `examples/20_bmp_image.cuff` was read back by
+  Pillow pixel for pixel.
+- **The runners skipped that example.** `tests/run.sh` and `tests/run.ps1` ran the examples whose names start with `0` or `1`, so
+  a twentieth example would have passed by not being run. They run every example whose name starts with a digit.
+
+## 87. v6.7.0: what a review for 32-bit builds and Windows found
+
+- **A size worked out in 64 bits was cut to 32 on its way to the check.** `ensureStringSize` and `ensureItemCount` took a
+  `size_t`, which is 32 bits wide in WebAssembly and on 32-bit Android. The first version of `pack_encode` passed them the size of
+  its format, which is counted in 64 bits: 33 fields of 128 MiB come to 4,429,185,024 bytes, which in 32 bits is 134,217,728,
+  exactly the limit, so the check passed and the fields were written past the end of the string. Both checks take an
+  `unsigned long long`, so no caller can narrow a size on the way in.
+- **An index past 2<sup>32</sup> found an item in a 32-bit build.** `resolveIndex1Based`, which every index, slice bound and
+  `remove` at a position goes through, cut the position to a `size_t` before comparing it with the length: in WebAssembly,
+  `items[4294967297]` of a list of three was `items[1]`. The position is compared as a 64-bit number. `str_pad_left` and
+  `str_pad_right` cut a width past 2<sup>32</sup> the same way and gave a shorter string than was asked for; such a width is
+  `E4-026`, as it is on a 64-bit machine. Three tests (`index_past_32_bits`, `pad_width_past_32_bits` and
+  `pack_format_past_32_bits`) hold the behaviour. They pass on a 64-bit build either way and guard the 32-bit ones, which were
+  checked by building the WebAssembly module for Node and running them there. Where a position moves an iterator it is a
+  `ptrdiff_t`, not a `long`, which is 32 bits wide on 64-bit Windows; the collection limit had kept that from mattering.
+- **A byte order mark on standard input.** `input()` drops one at the start of the first line it reads, as the tokenizer drops
+  one at the start of a program and `cuffsh` one at the start of piped input. Notepad can save a file with one, and Windows
+  PowerShell 5.1 writes one before what it pipes to a program when `$OutputEncoding` is UTF-8, so `type names.txt | cuffc
+  script.cuff` gave the first name an invisible character that made it unequal to the same name typed in the program.
+- **The Windows test runners sent one.** `tests/run.ps1` and `cli/tests/run_tests.ps1` start a program through .NET's
+  `Process`, whose writer for standard input writes its encoding's preamble when the process starts. Under Windows PowerShell
+  5.1 that encoding is the console's, which has a preamble on a console in code page 65001, so every program the runners
+  started read a BOM first. The engine dropped it at the start of a script, so only the `cuffsh` check that pipes a BOM of its
+  own failed (it received two). The runners give the process an encoding without a preamble (`StandardInputEncoding` in
+  PowerShell 7; in 5.1 the console's input encoding is swapped while the process starts), and a command-line case in both
+  runners checks that `input()` reads exactly what was sent.
+- **`pack_decode` of a list looks only at what it reads.** It made and checked the bytes of the whole list on every call, so
+  reading a list of 200,000 bytes two at a time did twenty billion conversions. It takes the items the format reads, and the same
+  loop takes 0.016 seconds.
+- **`csv_write` copied every field** into a new string before writing it. A `str` is written from where it is: 200,000 rows of
+  four fields take 0.083 seconds instead of 0.093.
+- **What was run.** AddressSanitizer and UndefinedBehaviorSanitizer with leak detection over the whole suite, and again with
+  the cycle search at every step; ThreadSanitizer on the tasks test; the suite on the machine that dispatches through a `switch`
+  and on the one that looks every name up at run time; `tests/fuzz.py` on 2,000 programs against each of those two builds and
+  400 against the sanitizer build; and 16,000 random `DLC:pack` calls (unknown field names, values of every type, data of every
+  length, positions past the end) on the release and the sanitizer build. Every run passed, the two builds agreed on every
+  program, and the sanitizers reported nothing. The WebAssembly module, built for Node, ran the tests of `DLC:pack`,
+  `DLC:hash` and `DLC:string` and the three 32-bit cases.

@@ -1,0 +1,3 @@
+use DLC:pack
+note: four bytes from position 3 need six bytes, and there are five
+print(pack_decode("u32le", [1, 2, 3, 4, 5], 3))

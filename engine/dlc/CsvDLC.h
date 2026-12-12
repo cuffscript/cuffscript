@@ -159,10 +159,14 @@ namespace cuff
             {
                 if (k)
                     out += sep;
-                writeField(out, fieldText(fn, fields[k], loc), sep);
+                // A str is written from where it is, not copied first.
+                if (fields[k].isStr())
+                    writeField(out, fields[k].asStr(), sep);
+                else
+                    writeField(out, fieldText(fn, fields[k], loc), sep);
             }
             // A row of one empty field would read back as a blank line, which is no row: it is written in quotes.
-            if (fields.size() == 1 && fieldText(fn, fields[0], loc).empty())
+            if (fields.size() == 1 && (fields[0].isEmpty() || (fields[0].isStr() && fields[0].asStr().empty())))
                 out += "\"\"";
             out += '\n';
             ensureStringSize(out.size(), loc);

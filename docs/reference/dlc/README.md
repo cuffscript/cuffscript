@@ -41,6 +41,7 @@ _This table is generated from the engine's library tables by `tools/docs.py`. Ch
 | filesystem | `use DLC:filesystem` | 13 | [filesystem](filesystem.md) |
 | csv | `use DLC:csv` | 4 | [csv](csv.md) |
 | hash | `use DLC:hash` | 17 | [hash](hash.md) |
+| pack | `use DLC:pack` | 4 | [pack](pack.md) |
 | path | `use DLC:path` | 10 | [path](path.md) |
 | hardware | `use DLC:hardware` | 11 | [hardware](hardware.md) |
 <!-- END GENERATED: dlc-table -->
@@ -53,8 +54,9 @@ All functions are also listed together in the [function index](../functions.md).
   `E4-005`, a value of the right type that the function does not accept `E4-025`, and a division by zero
   `E4-006`. All of these can be caught with `or_else`.
 - Functions return new values and never change their arguments. A list or map you pass in comes back unchanged.
-- Strings are measured and indexed in characters (Unicode code points), not bytes. [`DLC:hash`](hash.md) is the exception: it
-  works on bytes, which is what hashes and encodings are defined on.
+- Strings are measured and indexed in characters (Unicode code points), not bytes. [`DLC:hash`](hash.md) and
+  [`DLC:pack`](pack.md) are the exceptions: they work on bytes, which is what hashes, encodings and binary formats are defined
+  on.
 
 ## Libraries that reach outside the program
 

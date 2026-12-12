@@ -575,6 +575,21 @@ file_remove("data.json")
 85 true
 ```
 
+**Store numbers in a binary file and read one back** (two bytes each, little-endian; see [`DLC:pack`](../reference/dlc/pack.md))
+
+```cuff
+use DLC:pack
+use DLC:filesystem
+file_write("scores.bin", pack_encode(["u16le", "u16le", "u16le"], [900, 850, 770]))
+str data = file_read("scores.bin")
+print(file_size("scores.bin"), pack_decode("u16le", data, 3))
+file_remove("scores.bin")
+```
+
+```output
+6 850
+```
+
 **Time a piece of work**
 
 ```cuff

@@ -3,4 +3,4 @@
 # android/jni/Android.mk include this file, and android/CMakeLists.txt, cli/build.sh, cli/build.bat, tests/run.sh and the
 # CI workflow read the line below. tools/docs.py check fails when it differs from the table. Keep that line as it is:
 # DLC_NAMES, a space, an equals sign, a space, and the names separated by single spaces.
-DLC_NAMES = math string time datetime random list map json network filesystem csv hash path hardware
+DLC_NAMES = math string time datetime random list map json network filesystem csv hash pack path hardware

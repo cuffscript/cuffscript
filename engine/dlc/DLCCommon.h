@@ -111,17 +111,81 @@ namespace cuff
         return static_cast<long long>(d);
     }
 
-    inline void ensureStringSize(size_t n, const SourceLocation &loc)
+    // Both take the widest unsigned type, so a size worked out in 64 bits is not cut to a 32-bit size_t (WebAssembly,
+    // 32-bit Android) on its way to the check.
+    inline void ensureStringSize(unsigned long long n, const SourceLocation &loc)
     {
         if (n > limits::kMaxStringBytes)
             throw CuffRuntimeError(ErrorCode::SizeLimitExceeded, "string exceeds the maximum allowed size", loc);
     }
 
-    inline void ensureItemCount(size_t n, const SourceLocation &loc)
+    inline void ensureItemCount(unsigned long long n, const SourceLocation &loc)
     {
         if (n > limits::kMaxCollectionItems)
             throw CuffRuntimeError(ErrorCode::SizeLimitExceeded, "collection exceeds the maximum allowed size", loc);
     }
+
+    // Appends the bytes of `n` items that are whole numbers from 0 to 255; gives 0, or the position (from 1) of the first
+    // item that is not a byte.
+    inline size_t appendByteItems(const Value *items, size_t n, std::string &out)
+    {
+        out.reserve(out.size() + n);
+        for (size_t k = 0; k < n; ++k)
+        {
+            const Value &item = items[k];
+            if (!item.isNumber() || !(item.asNumber() >= 0 && item.asNumber() <= 255) || item.asNumber() != std::floor(item.asNumber()))
+                return k + 1;
+            out += static_cast<char>(static_cast<unsigned char>(item.asNumber()));
+        }
+        return 0;
+    }
+
+    inline size_t appendByteItems(const std::vector<Value> &items, std::string &out) { return appendByteItems(items.data(), items.size(), out); }
+
+    [[noreturn]] CUFF_COLD inline void throwNotBytes(const char *fn, size_t argument, size_t item, const Value &value, const SourceLocation &loc)
+    {
+        throw ValueError(std::string(fn) + "() expects argument " + std::to_string(argument) + " to hold bytes, whole numbers from 0 to 255; item " +
+                             std::to_string(item) + " is " + value.toDisplayString(), loc, argument);
+    }
+
+    // An argument that holds bytes (DLC:hash, DLC:pack): a str as its bytes, or a list of whole numbers from 0 to 255. A
+    // str is read where it is, not copied.
+    class BytesArg
+    {
+    public:
+        BytesArg(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+        {
+            const Value &v = args[i];
+            if (v.isStr())
+            {
+                text_ = &v.asStr();
+                return;
+            }
+            if (!v.isList())
+                throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a str or a list of bytes, got " +
+                                    valueTypeName(v.type()), loc, i + 1);
+            const std::vector<Value> &items = v.asList()->items;
+            if (const size_t bad = appendByteItems(items, own_))
+                throwNotBytes(fn, i + 1, bad, items[bad - 1], loc);
+        }
+        BytesArg(const BytesArg &) = delete;
+        BytesArg &operator=(const BytesArg &) = delete;
+
+        const std::string &bytes() const { return text_ ? *text_ : own_; }
+        operator const std::string &() const { return bytes(); }
+        std::string take()
+        {
+            if (text_)
+                return *text_;
+            return std::move(own_);
+        }
+
+    private:
+        const std::string *text_ = nullptr;
+        std::string own_;
+    };
+
+    inline BytesArg bytesArg(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc) { return {fn, args, i, loc}; }
 
     inline bool valuesEqual(const Value &a, const Value &b, const SourceLocation &)
     {

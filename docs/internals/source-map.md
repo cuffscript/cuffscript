@@ -18,6 +18,7 @@ listed because they change; the order is the order a program travels through the
 | `docs/` | The documentation. |
 | `.github/` | Workflows, issue and pull request templates. |
 | `Makefile`, `Makefile.win` | The build for `cuffc` (and `cuffc.exe` with MinGW-w64). |
+| `sync-version.py` | Writes a release's version into `cli/Version.h` and `npm/package.json`. |
 
 ## `engine/`: the front end
 

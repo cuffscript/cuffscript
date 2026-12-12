@@ -152,7 +152,7 @@ class CuffScriptIDE:
             "math_atan2 math_bit_and math_bit_not math_bit_or math_bit_shl math_bit_shr math_bit_test math_bit_xor "
             "math_ceil math_clamp math_cos math_e math_exp math_floor math_from_base math_log math_log10 math_log2 math_max "
             "math_min math_mod math_pi math_pow math_round math_sign math_sin math_sqrt math_tan math_to_base math_trunc network_get "
-            "network_post path_basename path_dirname path_extension path_is_absolute path_join path_normalize path_relative "
+            "network_post pack_decode pack_encode pack_length pack_size path_basename path_dirname path_extension path_is_absolute path_join path_normalize path_relative "
             "path_split path_stem path_with_extension random_choice random_float random_int random_seed random_shuffle "
             "str_char_code str_ends_with str_from_char_code str_lower str_pad_left str_pad_right str_repeat str_starts_with "
             "str_trim str_trim_end str_trim_start str_upper time_now time_sleep time_timestamp to_boolean to_json to_number "

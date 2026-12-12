@@ -1,0 +1,3 @@
+use DLC:pack
+note: these four bytes are a 32-bit NaN
+print(pack_decode("f32be", [127, 192, 0, 0]))

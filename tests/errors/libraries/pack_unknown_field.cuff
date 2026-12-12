@@ -1,0 +1,3 @@
+use DLC:pack
+note: a 24-bit field does not exist; three u8 fields or a bytes3 field do the job
+print(pack_size(["u16le", "u24le"]))

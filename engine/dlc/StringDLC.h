@@ -93,9 +93,9 @@ namespace cuff
                 size_t have = sd.codepoints();
                 if (width < 0 || static_cast<unsigned long long>(width) <= have)
                     return args[0];
-                size_t pad = static_cast<size_t>(width) - have;
-                if (pad > limits::kMaxStringBytes / fill.size())
+                if (static_cast<unsigned long long>(width) - have > limits::kMaxStringBytes / fill.size())
                     throw CuffRuntimeError(ErrorCode::SizeLimitExceeded, "string exceeds the maximum allowed size", loc);
+                const size_t pad = static_cast<size_t>(width) - have;
                 ensureStringSize(sd.text().size() + pad * fill.size(), loc);
                 std::string out;
                 out.reserve(sd.text().size() + pad * fill.size());
