@@ -29,7 +29,8 @@ namespace
     {
         out << "Usage: " << prog << " [options] [script.cuff [arguments...]]\n"
             << "  (no file, or -)        read the script from stdin\n"
-            << "  arguments...           given to the script as args(); everything after the script is one\n"
+            << "  arguments...           given to the script as args(): every word after the script,\n"
+            << "                         even one that starts with -\n"
             << "  --ast                  print tokens + AST instead of running the script\n"
             << "  --bytecode             run the script, printing each piece of bytecode as it is compiled\n"
             << "  -h, --help             show this help and exit\n"

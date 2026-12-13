@@ -184,7 +184,7 @@ An object is held by reference, like a list or a map: giving it a second name do
 - `is` on two objects asks whether they are the *same* object, never whether their fields are equal.
 - Every object has a `copy()` method that makes a new object of the same class with the same field values. The copy is shallow: a field that holds a list or an object is shared between the two.
 - A list or a map that holds objects behaves the same way. `copy()` also works on lists and maps.
-- Objects are freed when nothing refers to them any more. Two objects that refer to each other are not freed before the program ends (see [known limitations](known-limitations.md)).
+- An object is freed when nothing refers to it any more. Objects, lists and maps that refer only to each other (a cycle) are freed too, a little later, when the engine looks for cycles ([memory](../internals/how-it-works.md#memory)); no code of the program runs when an object is freed.
 
 ```cuff
 class Point do:

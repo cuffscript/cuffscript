@@ -139,4 +139,4 @@ The result is the module that the `cuffscript-wasm` npm package ships. See [Embe
 
 - [Getting started](getting-started.md): your first program.
 - [A tour of the language](language-tour.md).
-- [`cuffc`](../reference/cuffc.md) and [`cuffsh`](../reference/cuffsh.md), the two programs you just built.
+- [`cuffc`](../reference/cuffc.md) and [`cuffsh`](../reference/cuffsh.md), the two programs you just built, and [the IDE](ide.md).

@@ -77,7 +77,7 @@ long enough
 
 **Why.** Registering is a table with one entry per name, filled before anything runs. Calls look in that table before they look in the libraries, which is why a function of your own can stand in for a library function, above its line as well as below.
 
-**Watch out.** Two functions of one name at the top level of a program cannot both be meant, so that is a syntax error, [`E2-010`](../reference/errors.md#e2-010) (up to 5.x the second one silently replaced the first). That holds across the texts one engine runs, too: a later entry in the shell cannot declare a function again. A module loaded with `use` may bring in a function of a name the program already has, which calls reach from the `use` on.
+**Watch out.** Two functions of one name at the top level of a program cannot both be meant, so that is a syntax error, [`E2-010`](../reference/errors.md#e2-010), rather than one quietly replacing the other. That holds across the texts one engine runs, too: a later entry in the shell cannot declare a function again. A module loaded with `use` may bring in a function of a name the program already has, which calls reach from the `use` on.
 
 ### A syntax error stops a program before its first line; a runtime error does not
 

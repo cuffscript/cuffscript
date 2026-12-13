@@ -204,12 +204,12 @@ call", like `async` and `pure`.
 
 ## 7. Adding a new token to regex patterns (e.g. `[newtoken]`)
 
-1. `engine/regex/RegexAst.h`: add a new `RNodeKind` or a new character-class
-   predicate if needed.
+1. `engine/regex/RegexParser.h`: add a new `RNodeKind` or a new character-class
+   predicate if needed (the pattern tree is declared at the top of the file).
 2. Add a `body == "newtoken"` branch to `parseBracket()` in
    `engine/regex/RegexParser.h`.
 3. For a variable-length pattern (like email/phone/URL), add it to `PresetKind` in
-   `RegexAst.h` and add the matching logic to `presetLengths()` in
+   `RegexParser.h` and add the matching logic to `presetLengths()` in
    `RegexMatcher.h`. For a fixed-length character test, all you need is a
    `std::function<bool(unsigned char)>`, like the named classes in
    `RegexParser.h`.

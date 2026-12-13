@@ -110,8 +110,7 @@ main()
 | `contains(x, v)` | Whether the substring `v` occurs; `v` must be a `str`, and an empty `v` is always found | Whether an element is equal to `v`, compared as `is` compares | Whether `v` is a key; `v` must be a `str` |
 | `index_of(x, v)` | The 1-based position, in characters, of the first `v`, or `empty`; an empty `v` is at `1` | The 1-based position of the first element equal to `v`, or `empty` | `E4-005` |
 
-Any other type is `E4-005`. Up to 5.x these three came with `DLC:string`, `DLC:list` and `DLC:map`; a program that loads those
-libraries still works, and one that does not now needs no `use` for them.
+Any other type is `E4-005`. They need no `use`, and loading `DLC:string`, `DLC:list` or `DLC:map` as well changes nothing about them.
 
 ```cuff
 print(length("한글"), contains([1, [2]], [2]), index_of("hello", "l"), contains({"a": 1}, "a"))

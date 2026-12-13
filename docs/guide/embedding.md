@@ -138,8 +138,7 @@ wait while it runs) and it cannot use the engine that called it. The full list i
 A library that is switched off raises `E5-005` from every call; see [the rules for libraries](../reference/dlc/README.md#libraries-that-reach-outside-the-program).
 
 Paths in the options and in `scriptDir` are UTF-8, like every other string of the engine, on every platform. On Windows, a string that is
-not UTF-8 is read in the ANSI code page instead, which is how every path was read before 6.2.0, so a host that passes ANSI paths keeps
-working. A host on Windows that has a path as `std::filesystem::path` hands over `path.u8string()`, not `path.string()`, which throws for
+not UTF-8 is read in the ANSI code page instead, so a host that passes ANSI paths works as well. A host on Windows that has a path as `std::filesystem::path` hands over `path.u8string()`, not `path.string()`, which throws for
 a name outside the ANSI code page.
 
 `cuffc` and `cuffsh` build their `Options` from the command line with `parseEngineOption` in `engine/EngineOptionsCli.h`, which a
@@ -213,13 +212,14 @@ nest inside it, and ends that with the catchable `E4-017` instead of overflowing
 ## WebAssembly and npm
 
 `make wasm` builds `wasm/bindings.cpp` with Emscripten into `npm/dist/`, and the [`cuffscript-wasm`](../../npm/README.md) package
-ships the result. The binding exposes two calls to JavaScript:
+ships the result. The binding exposes three calls to JavaScript, each of which returns `{ success, error, exited, exitStatus }`: `error`
+is the complete report when `success` is false, and `exited` is true when the program called `exit()`, with its status in `exitStatus`.
 
 | Call | What it does |
 | :--- | :--- |
-| `mod.cuffRun(source, scriptDir)` | Parses and runs the program, like `Engine::execute`, and returns `{ success, error }`. |
-| `mod.cuffDump(source)` | Parses without running and prints the token and syntax-tree dump through `print`, like `cuffc --ast`. It returns `{ success, error }`. |
-| `mod.cuffBytecode(source, scriptDir)` | Runs the script and writes each piece of bytecode through `print` at the moment it is compiled, in order with what the program prints, like `cuffc --bytecode`. Returns `{ success, error }`. |
+| `mod.cuffRun(source, scriptDir)` | Parses and runs the program, like `Engine::execute`. |
+| `mod.cuffDump(source)` | Parses without running and prints the token and syntax-tree dump through `print`, like `cuffc --ast`. |
+| `mod.cuffBytecode(source, scriptDir)` | Runs the script and writes each piece of bytecode through `print` at the moment it is compiled, in order with what the program prints, like `cuffc --bytecode`. |
 
 The binding does not expose the engine options, so a script runs with the defaults: no step or time budget, and every library enabled. A browser cannot open
 ordinary network connections, so do not expect `DLC:network` to work there, and a `time_sleep` keeps the processor busy for its length, because

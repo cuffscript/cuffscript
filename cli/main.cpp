@@ -44,9 +44,9 @@ namespace
                   << "Enter runs what you've typed; Shift+Enter (or Alt+Enter) inserts a newline\n"
                   << "(for if/loop/func/class/with and other multi-line code) instead of running it yet.\n\n"
                   << "Usage: " << prog << " [options] [file.cuff [arguments...]]\n"
-                  << "  file.cuff              run this script in the session before the prompt\n"
-                  << "  arguments...           given to the script as args(); everything after the file is one\n"
-                  << "                         appears\n"
+                  << "  file.cuff              run this script in the session before the prompt appears\n"
+                  << "  arguments...           given to the script as args(): every word after the file,\n"
+                  << "                         even one that starts with -\n"
                   << cuff::engineOptionsHelp()
                   << "  --no-color             disable colored output\n"
                   << "  --no-banner            skip the startup banner\n"

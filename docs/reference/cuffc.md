@@ -26,16 +26,17 @@ them with [`args()`](builtins.md#arguments-exit-and-assert). The options of `cuf
 ```text
 Usage: cuffc [options] [script.cuff [arguments...]]
   (no file, or -)        read the script from stdin
-  arguments...           given to the script as args(); everything after the script is one
+  arguments...           given to the script as args(): every word after the script,
+                         even one that starts with -
   --ast                  print tokens + AST instead of running the script
   --bytecode             run the script, printing each piece of bytecode as it is compiled
   -h, --help             show this help and exit
-  --root <dir>           allow 'use ... from' to load modules anywhere under <dir>
+  --root <dir>           let 'use ... from' and DLC:filesystem reach anywhere under <dir>
   --max-steps <n>        stop after <n> loop iterations + function calls (0 = unlimited)
   --timeout <ms>         stop after <ms> milliseconds of run time (0 = unlimited)
   --no-network           switch DLC:network off (calls into it raise E5-005)
   --allow-private-network
-                         let DLC:network reach loopback/private/link-local addresses
+                         let DLC:network reach addresses that are not public (loopback, LAN, ...)
   --no-filesystem        switch DLC:filesystem off (calls into it raise E5-005)
   --hardware             give DLC:hardware this computer's battery, temperature and beep
                          (off by default: every hw_ function then raises E4-044)
@@ -51,7 +52,7 @@ By default modules may be loaded from the script's own directory only.
 | `--max-steps <n>` | Stops the program with `E6-001` when the number of loop iterations plus calls of the program's own functions reaches `n`. Calls of library functions, `print` included, are not counted. `0` means unlimited, which is also the default. |
 | `--timeout <ms>` | Stops the program with `E6-002` when it has been running for `<ms>` milliseconds of real time, measured with a steady clock that the system clock cannot move. `0` means unlimited, which is also the default. |
 | `--no-network` | Switches [`DLC:network`](dlc/network.md) off: every call into it raises `E5-005`. |
-| `--allow-private-network` | Lets `DLC:network` reach loopback, private and link-local addresses, which it refuses by default. |
+| `--allow-private-network` | Lets `DLC:network` reach the addresses that are not on the public internet, which it refuses by default: loopback, private and link-local addresses and the other ranges that [its reference](dlc/network.md#errors) lists. |
 | `--no-filesystem` | Switches [`DLC:filesystem`](dlc/filesystem.md) off in the same way. |
 | `--hardware` | Gives [`DLC:hardware`](dlc/hardware.md) what this computer has without a library: the battery, the temperature and a beep, as [its page](dlc/hardware.md#what---hardware-gives) lists. Without it every `hw_` function raises `E4-044`. |
 | `-h`, `--help` | Prints the usage text and exits with status 0. |

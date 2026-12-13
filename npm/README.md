@@ -1,7 +1,7 @@
 # cuffscript-wasm
 
 Prebuilt WebAssembly build of the [CuffScript](https://github.com/cuffscript/cuffscript)
-language engine (tokenizer → lexer → parser → interpreter), compiled with
+language engine (tokenizer → parser → bytecode compiler → machine), compiled with
 [Emscripten](https://emscripten.org) from `engine/` and `wasm/bindings.cpp` in
 the main repository.
 
@@ -65,9 +65,9 @@ and, from the repository root:
 make wasm
 ```
 
-This writes straight into `npm/dist/`. Then bump the version in
-`package.json` (kept in step with the engine's own version) and run
-`npm publish` from this directory.
+This writes straight into `npm/dist/`. The version in `package.json` is kept in
+step with the engine's own: `python3 sync-version.py <version>` at the repository
+root sets both. Then run `npm publish` from this directory.
 
 ## License
 

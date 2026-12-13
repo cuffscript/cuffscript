@@ -11,7 +11,9 @@
    - `cli/Version.h` (`kVersion`), shown by `cuffsh --version` and its banner, and read by the Windows installer;
    - `npm/package.json` (`version`).
 
-   The changelog is not one of them: its entry is written when the release is published (see below).
+   The changelog is not one of them: its entry is written when the release is published (see below). Until that entry is merged,
+   the documentation check fails on the version, so the commit that sets it also lists `docs-check.yaml` in `.workflowignore`
+   ([Continuous integration](ci.md#skipping-a-workflow-for-one-commit)), and the changelog pull request takes that line out again.
 4. Regenerate the docs if anything they are generated from changed: `python3 tools/docs.py generate`.
 
 ### A release that breaks programs

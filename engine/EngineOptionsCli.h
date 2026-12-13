@@ -99,13 +99,13 @@ namespace cuff
     // only a library reads is not there in a build that leaves the library out.
     inline const char *engineOptionsHelp()
     {
-        return "  --root <dir>           allow 'use ... from' to load modules anywhere under <dir>\n"
+        return "  --root <dir>           let 'use ... from' and DLC:filesystem reach anywhere under <dir>\n"
                "  --max-steps <n>        stop after <n> loop iterations + function calls (0 = unlimited)\n"
                "  --timeout <ms>         stop after <ms> milliseconds of run time (0 = unlimited)\n"
 #ifndef CUFF_EXCLUDE_DLC_NETWORK
                "  --no-network           switch DLC:network off (calls into it raise E5-005)\n"
                "  --allow-private-network\n"
-               "                         let DLC:network reach loopback/private/link-local addresses\n"
+               "                         let DLC:network reach addresses that are not public (loopback, LAN, ...)\n"
 #endif
 #ifndef CUFF_EXCLUDE_DLC_FILESYSTEM
                "  --no-filesystem        switch DLC:filesystem off (calls into it raise E5-005)\n"

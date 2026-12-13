@@ -1,6 +1,6 @@
 # Continuous integration
 
-Six GitHub Actions workflows live in `.github/workflows/`. Five of them check a change before it is merged, and one writes the changelog after a release. This page says what each one does and
+Six GitHub Actions workflows live in `.github/workflows/`, beside a seventh file, `ignore-check.yaml`, that four of them call. Five of them check a change before it is merged, and one writes the changelog after a release. This page says what each one does and
 how to reproduce a failure on your own machine.
 
 | Workflow | File | Runs on | What it checks |
@@ -54,6 +54,14 @@ merges it is expected to resolve them.
 
 When a release is published, the workflow takes the release's tag, date, title and body, puts them at the top of `docs/CHANGELOG.md` under `## <tag> - <date>`, and opens a pull request for it. The values from the release event reach the
 script as environment variables, never as part of the script text, because a tag name can contain characters that a shell would act on. See [Releasing](releasing.md).
+
+## Skipping a workflow for one commit
+
+Build and Test, REPL Build and Test, Documentation Check and Sanitizers first call `ignore-check.yaml`, which reads `.workflowignore` as it
+is in the commit being checked. The file lists workflow files, one per line (`docs-check.yaml`; a `*` matches any characters, and a
+line that starts with `#` is a comment), and a workflow whose file is listed skips its jobs. It is for a commit that is known to fail a
+check for a reason that the next commit removes, as a release does: see [Releasing](releasing.md#before-you-tag). Leave the file with
+nothing but its comment line otherwise.
 
 ## Making a failure reproducible
 

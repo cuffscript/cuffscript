@@ -129,6 +129,7 @@ Ann has 30 points
 - Error reports with the source line, a caret under the position, and a hint, and a [catalogue](docs/reference/errors.md) of every error code
 - Limits on nesting, recursion, size and matching work, so a script can fail without crashing its host
 - A C++ API for embedding the engine, plus WebAssembly and Android builds, and builds without the libraries a device does not need
+- A desktop [IDE](docs/guide/ide.md), and a Windows installer that sets up `cuffc`, `cuffsh`, the IDE and the examples ([Installation](docs/guide/installation.md#the-windows-installer))
 
 ## Documentation
 
@@ -136,7 +137,7 @@ Everything is under [`docs/`](docs/README.md), organised by what you are trying 
 
 | If you want to...                  | Read                                                                                                                                                                                                                                                                                    |
 | :--------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Build it and run your first script | [Installation](docs/guide/installation.md), [Getting started](docs/guide/getting-started.md)                                                                                                                                                                                            |
+| Build it and run your first script | [Installation](docs/guide/installation.md), [Getting started](docs/guide/getting-started.md), [the IDE](docs/guide/ide.md)                                                                                                                                                              |
 | Learn the language                 | [A tour of the language](docs/guide/language-tour.md), [classes and objects](docs/guide/classes-and-objects.md), [the cookbook](docs/guide/cookbook.md), [the FAQ](docs/guide/faq.md)                                                                                                   |
 | Look something up                  | [Language reference](docs/reference/language.md), [classes](docs/reference/classes.md), [grammar](docs/reference/grammar.md), [libraries](docs/reference/dlc/README.md), [patterns](docs/reference/patterns.md), [errors](docs/reference/errors.md), [limits](docs/reference/limits.md) |
 | Use the shell or the runner        | [`cuffsh`](docs/reference/cuffsh.md), [`cuffc`](docs/reference/cuffc.md)                                                                                                                                                                                                                |
@@ -153,6 +154,9 @@ Runnable programs are in [`examples/`](examples/README.md), and the WebAssembly 
 | `engine/`          | The language engine (header-only C++17)                         |
 | `main.cpp`, `cli/` | `cuffc`, the script runner, and `cuffsh`, the interactive shell |
 | `wasm/`, `npm/`    | The WebAssembly binding and the npm package                     |
+| `ide/`             | The desktop IDE                                                 |
+| `installer/`       | The Windows installer (Inno Setup)                              |
+| `android/`         | The Android build                                               |
 | `examples/`        | Runnable programs, error cases and a C++ embedding example      |
 | `tests/`           | The engine and language test suite                              |
 | `tools/`           | The documentation generator and checker                         |

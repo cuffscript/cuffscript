@@ -1,6 +1,6 @@
 # `cli/`
 
-`cuffsh`, the interactive shell: a line editor and a read-evaluate-print loop over the engine's `Session`.
+`cuffsh`, the interactive shell: a line editor and a read-evaluate-print loop over one long-lived `Engine`.
 
 ```sh
 ./cli/build.sh          # Linux, macOS  ->  cli/cuffsh

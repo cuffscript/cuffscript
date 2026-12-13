@@ -14,7 +14,7 @@ prints what comes back. Everything about the terminal is in `cli/`; the engine i
 | `Interrupt.h` | One flag, set while `Engine::run` is executing, that tells the Ctrl+C handler whether a computation is in progress. |
 | `Platform.h` | Everything that differs between operating systems: the command line as UTF-8, reading files and standard input, whether standard input is a console, and converting a UTF-8 path to the encoding the engine expects. |
 | `Text.h` | Trimming and the sanitising of text that goes to the screen. |
-| `Width.h` | Names the width helpers the editor uses; the tables themselves are the engine's (`engine/common/Width.h`), shared with the error reporter. |
+| `Width.h` | Names the width helpers the editor uses; the tables themselves are the engine's (`cuff::width` in `engine/common/Text.h`), shared with the error reporter. |
 | `Banner.h`, `Version.h` | The banner and the version (checked against the npm package by `tools/docs.py`). |
 
 ## The loop

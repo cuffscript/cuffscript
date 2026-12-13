@@ -4,7 +4,7 @@
 
 | Call | What it does |
 | :--- | :--- |
-| `cuffRun(source, scriptDir)` | Parses and runs the program, as `CuffEngine::execute` does, and returns `{ success, error, exited, exitStatus }`. |
+| `cuffRun(source, scriptDir)` | Parses and runs the program, as `Engine::execute` does, and returns `{ success, error, exited, exitStatus }`. |
 | `cuffDump(source)` | Parses without running and prints the token and syntax-tree dump through `print`, as `cuffc --ast` does. It returns `{ success, error, exited, exitStatus }`. |
 | `cuffBytecode(source, scriptDir)` | Runs the script and prints each piece of bytecode through `print` as it is compiled, as `cuffc --bytecode` does. It returns `{ success, error, exited, exitStatus }`. |
 

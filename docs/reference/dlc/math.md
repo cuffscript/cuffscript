@@ -114,6 +114,19 @@ print(math_round(-2.5), math_round(1234.5678, 2), math_ceil(-0.5), math_floor(-0
 -3 1234.57 0 -1
 ```
 
+`math_round(x, digits)` rounds the number as it is stored, exactly, which is not always the decimal it was written as: `2.675`
+is stored as a little less than 2.675, so it rounds to `2.67`, while `0.125`, which is stored exactly, is a half and rounds to `0.13`.
+A number that has no more decimals than `digits` comes back unchanged.
+
+```cuff
+use DLC:math
+print(math_round(2.675, 2), math_round(1.005, 2), math_round(0.125, 2), math_round(-0.125, 2))
+```
+
+```output
+2.67 1 0.13 -0.13
+```
+
 ## Floating point
 
 Decimal fractions such as `0.1` have no exact binary form, so comparing the result of arithmetic with `is` can fail even

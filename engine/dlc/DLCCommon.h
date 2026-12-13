@@ -286,6 +286,33 @@ namespace cuff
                 return c - 32;
             if (c >= 0x450 && c <= 0x45F)
                 return c - 80;
+            // The rest of the Greek block (archaic letters, the Coptic pairs, the lunate sigma), leaving out the symbol
+            // forms (ϐ, ϑ, ϕ, ...), whose capital does not lower back to them.
+            if (c >= 0x370 && c <= 0x3FF)
+            {
+                if (c == 0x371 || c == 0x373 || c == 0x377 || c == 0x3F8 || c == 0x3FB || (c >= 0x3D9 && c <= 0x3EF && (c & 1)))
+                    return c - 1;
+                if (c >= 0x37B && c <= 0x37D)
+                    return c + 0x82;
+                if (c == 0x3F3)
+                    return 0x37F;
+                if (c == 0x3D7)
+                    return 0x3CF;
+                if (c == 0x3F2)
+                    return 0x3F9;
+                return c;
+            }
+            // Cyrillic beyond Russian (Ukrainian ґ, Kazakh ө and ү, ...) and the Cyrillic Supplement: pairs, the capital
+            // first, except Ӂ to ӎ, where the small letter is second of an odd-even pair, and ӏ, whose capital is Ӏ.
+            if (c >= 0x460 && c <= 0x52F)
+            {
+                if (c == 0x4CF)
+                    return 0x4C0;
+                if (c >= 0x4C1 && c <= 0x4CE)
+                    return (c & 1) ? c : c - 1;
+                if (c <= 0x481 || c >= 0x48A)
+                    return (c & 1) ? c - 1 : c;
+            }
             return c;
         }
 
@@ -323,6 +350,29 @@ namespace cuff
                 return c + 32;
             if (c >= 0x400 && c <= 0x40F)
                 return c + 80;
+            if (c >= 0x370 && c <= 0x3FF)
+            {
+                if (c == 0x370 || c == 0x372 || c == 0x376 || c == 0x3F7 || c == 0x3FA || (c >= 0x3D8 && c <= 0x3EE && !(c & 1)))
+                    return c + 1;
+                if (c >= 0x3FD)
+                    return c - 0x82;
+                if (c == 0x37F)
+                    return 0x3F3;
+                if (c == 0x3CF)
+                    return 0x3D7;
+                if (c == 0x3F9)
+                    return 0x3F2;
+                return c;
+            }
+            if (c >= 0x460 && c <= 0x52F)
+            {
+                if (c == 0x4C0)
+                    return 0x4CF;
+                if (c >= 0x4C1 && c <= 0x4CE)
+                    return (c & 1) ? c + 1 : c;
+                if (c <= 0x481 || c >= 0x48A)
+                    return (c & 1) ? c : c + 1;
+            }
             return c;
         }
 

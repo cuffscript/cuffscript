@@ -5,7 +5,7 @@ Korean text is the job of three small pieces: `SourceLocation`, `SourceRef` and 
 
 ## SourceLocation
 
-`engine/common/SourceLocation.h` holds three numbers, always consistent with one another:
+`SourceLocation`, in `engine/common/SourceText.h`, holds three numbers, always consistent with one another:
 
 | Field | Meaning |
 | :--- | :--- |
@@ -67,7 +67,7 @@ marks to the right column, and the `^` marks. The padding is built, not counted:
 
 - each tab in the part of the line before the error is copied as a tab, so the caret lines up whatever the terminal's tab stops are;
 - every other character contributes its display width: two for wide characters (Hangul, CJK, many emoji), none for
-  combining marks, one otherwise. The width tables are in `common/Width.h`, shared with the shell's line editor;
+  combining marks, one otherwise. The width tables are `cuff::width` in `common/Text.h`, shared with the shell's line editor;
 - a CR left over from a CRLF line ending, and a byte order mark, are not drawn;
 - an error that points at a combining mark is drawn under the letter the mark sits on.
 

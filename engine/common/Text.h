@@ -357,11 +357,12 @@ namespace cuff::numtext
         return std::strtod(local.c_str(), nullptr);
     }
 
-    // printf's "%.15g" of a finite `d` with '.' as the decimal point, into `buf` (40 bytes is always enough). Returns the
-    // length of the text.
-    inline size_t format15g(char *buf, size_t size, double d)
+    // printf's "%.<precision>g" of a finite `d` with '.' as the decimal point, into `buf` (40 bytes is always enough).
+    // Returns the length of the text. (std::to_chars writes the same text faster, but it brings libstdc++'s tables for
+    // it into a static build: a quarter of a megabyte on Windows.)
+    inline size_t formatG(char *buf, size_t size, double d, int precision)
     {
-        int n = std::snprintf(buf, size, "%.15g", d);
+        int n = std::snprintf(buf, size, "%.*g", precision, d);
         if (n <= 0 || static_cast<size_t>(n) >= size)
             return 0;
         size_t len = static_cast<size_t>(n);
@@ -380,6 +381,26 @@ namespace cuff::numtext
             break;
         }
         return len;
+    }
+
+    inline size_t format15g(char *buf, size_t size, double d) { return formatG(buf, size, d, 15); }
+
+    // The fewest significant digits, up to the 17 that always suffice, that read back as the same double: what JSON is
+    // written with, so that a number survives being written and read again.
+    inline size_t formatExact(char *buf, size_t size, double d)
+    {
+        for (int precision = 15; precision <= 16; ++precision)
+        {
+            const size_t len = formatG(buf, size, d, precision);
+            if (len == 0)
+                return 0;
+            // Read where it is written; only a locale that writes the point otherwise needs parse()'s copy.
+            char *end = nullptr;
+            const double back = std::strtod(buf, &end);
+            if (end == buf + len ? back == d : parse(std::string(buf, len)) == d)
+                return len;
+        }
+        return formatG(buf, size, d, 17);
     }
 
 }

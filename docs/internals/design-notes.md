@@ -18,7 +18,7 @@ tree-walking evaluator of their time; what a program observes is unchanged unles
 6.0.0: item 71 replaces item 1 (the queue of `async` calls became tasks), item 74 replaces the part of item 11 that says a
 cycle is never freed, and item 78 replaces the parts of items 59 and 64 that let a shell entry declare a name again. Item 79
 records 6.1.0, items 80 and 81 record 6.2.0, item 82 records 6.3.0, item 83 records 6.4.0, item 85 records 6.5.0, and
-items 86 and 87 record 6.7.0.
+items 86 and 87 record 6.7.0, and item 88 records 6.7.1.
 
 ## 1. The `async` / `await` execution model
 
@@ -2360,3 +2360,47 @@ from before the libraries counted calls 5.1% fewer; that arrangement of the loop
   length, positions past the end) on the release and the sanitizer build. Every run passed, the two builds agreed on every
   program, and the sanitizers reported nothing. The WebAssembly module, built for Node, ran the tests of `DLC:pack`,
   `DLC:hash` and `DLC:string` and the three 32-bit cases.
+
+## 88. v6.7.1: what a review of the documentation and the engine found
+
+- **JSON keeps every number.** `to_json` wrote a number as `print` shows it, in at most 15 significant digits, and the JSON page
+  said that writing and reading again gives back an equal value. Both could not be true: `0.1 + 0.2` was written as `0.3`, and
+  `123456789012345678` as `1.23456789012346e+17`, so an identifier or a time in microseconds came back as another number. A
+  whole number short of 10<sup>15</sup> is still written as `print` writes it; any other is written with the fewest of 15, 16 or 17
+  significant digits that read back as the same double (`numtext::formatExact`), as JavaScript and Python write JSON. `print`
+  keeps its 15 digits, which is the language's display form. A fraction now costs one or two more conversions: 300,000 numbers
+  with two decimals take 0.34 seconds instead of 0.19 on Windows, and 300,000 random doubles 0.86 instead of 0.21. `std::to_chars`
+  writes the same text several times faster, and was tried, but in a statically linked `cuffc.exe` it brings libstdc++'s tables
+  for it, 233 KB more; it was left out.
+- **`math_round` rounds the stored number exactly.** It multiplied by 10<sup>digits</sup>, rounded and divided back, and the
+  multiplication rounds too: `math_round(391759.450851423, 10)` gave `391759.4508514231`, a number that had no more digits than
+  asked for came back changed in its last bit in 194 of 1,552 tries past 2<sup>52</sup>, and so the advice to round both sides
+  before comparing could fail for large numbers. The rounded product can only be on the wrong side of a half by landing on the
+  half itself, or, from 2<sup>52</sup> on, by half; `std::fma` gives the exact product's distance from the rounded one, which
+  settles it, and from 2<sup>53</sup> on the number itself is the nearest double to the result. Compared with Python's `Decimal`
+  on 24,000 numbers, exact halves and numbers past 2<sup>52</sup> among them, every result is the exact one. What rounding the
+  stored number means, `2.675` to `2.67`, is documented with an example.
+- **Case for the rest of Greek and Cyrillic.** `str_upper` and `str_lower` mapped the basic Greek and Russian alphabets, and the
+  library page said Greek and Cyrillic: the Ukrainian `ґ`, the Kazakh `ө` and `ү`, the archaic Greek letters and the rest of the
+  Cyrillic Supplement stayed as they were. They map now, in pairs. A capital that does not lower back to the letter (the symbol
+  forms `ϐ` and `ϑ`, as `ı`, `ſ` and `µ` already) is left out, so that lowering what was raised gives the letters back; the final
+  `ς` stays the exception it was. Compared with Python on every code point up to U+052F, with that rule, there is no difference.
+- **A response's headers count against its size.** `DLC:network` bounded each header line and the body, but not the number of
+  header lines or of trailers after a chunked body, and kept every one: a server that sent headers without end grew the client's
+  memory for as long as the time limit allowed. The status line, the headers and the trailers together are bounded by the response
+  size as well. A unit test feeds such a response a piece at a time; it fails without the change.
+- **`DLC:filesystem` is registered as one kind of function.** Each of its thirteen functions was a lambda that captured the
+  options, a type of its own, and `std::function` brought a copy of its machinery for each. They are plain functions bound to one
+  shared copy of the options (`FilesystemFn`), as `DLC:hash` and `DLC:math` register theirs. The library's share of `cuffc` on
+  Linux fell from 39.4 KB to 22.7 KB, and `cuffc.exe` is 17 KB smaller.
+- **The usage text of `cuffc` and `cuffsh`.** `cuffsh --help` had two lines out of order ("appears" stood under the arguments) and
+  both programs ended the line about arguments mid-sentence. `--root` was described as being for modules, though it is the folder
+  `DLC:filesystem` is confined to too, and `--allow-private-network` named three of the ranges it opens.
+- **How the documentation was checked.** By script, against the repository: every path written in a page (to a file that does not
+  exist), every `Class::member` and `function()` (to one the code does not have, read from the class itself), the numbers written
+  by hand, and the words that tell history (`now`, `up to 5.x`). It found pages that pointed to files the engine no longer has
+  (`RegexAst.h`, `Width.h`, `SourceLocation.h`, `Session.h`, `ParseProgram.h`, a `tokenizer/` folder), the source map without
+  `PackDLC.h`, `HardwareDLC.h`, `DesktopHardware.h` and `fuzz.py`, a class reference that said objects in a cycle are not freed
+  before the program ends (they are, since 6.0.0), the WebAssembly calls given as two that return two fields where there are
+  three that return four, `RuntimeError` for `CuffRuntimeError`, and history written into reference pages. The desktop IDE had no
+  page of its own; it has one, written from its code. `.workflowignore`, which a release uses, is described with the workflows.

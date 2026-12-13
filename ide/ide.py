@@ -5574,7 +5574,8 @@ class CuffScriptIDE:
             self.last_run_source = source
             self.last_run_path = None
         else:
-            # Keep the argument ASCII on Windows because the engine receives argv in the ANSI code page.
+            # An ASCII name on Windows: cuffc reads its command line as UTF-16, but a compiler chosen in Settings may be
+            # one from before 6.2.0, which read it in the ANSI code page.
             run_dir = target_path.parent
             argument = target_path.name
             if os.name == "nt" and not argument.isascii():

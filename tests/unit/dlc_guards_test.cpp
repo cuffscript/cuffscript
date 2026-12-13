@@ -139,6 +139,30 @@ int main()
         check(status("HTTP/1.1 2000 OK\r\n\r\n") == -1, "a status of four digits is refused");
     }
 
+    // ---- DLC:network: headers and trailers without end count against the response size ----
+    {
+        using Reader = cuff::net::detail::ResponseReader;
+        // Fed a piece at a time, as a server would send them: the reader must give up, not keep every line.
+        const auto endless = [](const std::string &start, const std::string &line, size_t limit)
+        {
+            Reader reader(limit);
+            Reader::Result r = reader.feed(start.data(), start.size(), false);
+            for (int k = 0; k < 100000 && r == Reader::Result::More; ++k)
+                r = reader.feed(line.data(), line.size(), false);
+            return r;
+        };
+        check(endless("HTTP/1.1 200 OK\r\n", "X-Pad: " + std::string(1000, 'a') + "\r\n", 1 << 20) == Reader::Result::Failed,
+              "a response whose headers never end is refused once they pass the response size");
+        // After the last chunk the body is whole, and trailers carry nothing the client uses: it stops reading them.
+        check(endless("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n", "X-Trailer: " + std::string(1000, 'b') + "\r\n",
+                      1 << 20) == Reader::Result::Complete,
+              "a chunked response whose trailers never end is taken as it is once they pass the response size");
+        Reader small(1 << 20);
+        const std::string ok = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-A: 1\r\n\r\nok";
+        check(small.feed(ok.data(), ok.size(), true) == Reader::Result::Complete && small.response.body == "ok",
+              "an ordinary response is still read whole");
+    }
+
     // ---- DLC:network address policy ----
     check(blockedV4(0x7F000001), "127.0.0.1 is blocked");
     check(blockedV4(0x0A010203), "10.1.2.3 is blocked");

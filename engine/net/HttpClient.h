@@ -530,6 +530,7 @@ namespace cuff::net
             std::string buffer_;
             size_t pos_ = 0; // what is before this has been used
             size_t want_ = 0;
+            size_t lines_ = 0; // the status line, the headers and the trailers so far, which count against maxBytes_ too
             bool progressed_ = false;
 
             Result fail(const char *what)
@@ -556,6 +557,11 @@ namespace cuff::net
                     return closed ? Line::Closed : Line::More;
                 }
                 if (nl - pos_ > cap + 1)
+                    return Line::TooLong;
+                // Each line is bounded, and so is their number: a server that sends headers without end is refused
+                // when they pass the size of a whole response, not held in memory for as long as the request may take.
+                lines_ += nl + 1 - pos_;
+                if (lines_ > maxBytes_)
                     return Line::TooLong;
                 out.assign(buffer_, pos_, nl - pos_);
                 if (!out.empty() && out.back() == '\r')

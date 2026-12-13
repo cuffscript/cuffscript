@@ -33,7 +33,7 @@ _This table is generated from `engine/common/Limits.h` by `tools/docs.py`. Chang
 | Module nesting | 64 | [`E5-007`](errors.md#e5-007) | How many levels of modules may import other modules. |
 | HTTP connect timeout (ms) | 5,000 ms | [`E4-028`](errors.md#e4-028) | How long `DLC:network` waits to connect. |
 | HTTP total timeout (ms) | 15,000 ms | [`E4-028`](errors.md#e4-028) | How long one `DLC:network` request may take in all. |
-| HTTP response size | 8 MiB | [`E4-028`](errors.md#e4-028) | The largest response `DLC:network` accepts. |
+| HTTP response size | 8 MiB | [`E4-028`](errors.md#e4-028) | The largest response `DLC:network` accepts, as the body and, separately, as its status line, headers and trailers. |
 | HTTP redirects | 5 | [`E4-028`](errors.md#e4-028) | How many redirects `DLC:network` follows. |
 | Pattern group nesting | 64 | [`E3-011`](errors.md#e3-011) | How deeply the groups of one pattern may nest. |
 | Pattern size | 64 KiB | [`E3-011`](errors.md#e3-011) | The longest pattern. |

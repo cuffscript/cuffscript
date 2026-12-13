@@ -208,11 +208,28 @@ namespace cuff
                 throw ValueError("math_round()'s digits must be a whole number from 0 to 15", loc);
             if (!std::isfinite(x))
                 return Value::makeNumber(x);
-            double scale = std::pow(10.0, static_cast<double>(digits));
-            double scaled = x * scale;
-            if (!std::isfinite(scaled))
+            static constexpr double kPowers[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
+            const double scale = kPowers[digits];
+            // x times 10^digits is rounded to a double, so it can sit on the other side of a half from the exact product
+            // (391759.450851423 times 10^10 is ...230.5 as a double, and exactly a little less). fma gives the exact
+            // product's distance from the rounded one, which is all that is needed: the rounded product can be on the
+            // wrong side only by landing on the half itself, or, from 2^52 on, where it has no fraction left, by half.
+            const double scaled = x * scale;
+            const double size = std::fabs(scaled);
+            // From 2^53 on, x is nearer the rounded decimal than any other double is.
+            if (!(size < 9007199254740992.0))
                 return Value::makeNumber(x);
-            return Value::makeNumber(std::round(scaled) / scale);
+            const double error = std::fma(x, scale, -scaled);
+            double rounded;
+            if (size < 4503599627370496.0)
+            {
+                rounded = std::round(scaled);
+                if (size - std::floor(size) == 0.5 && error != 0 && (error < 0) == (scaled > 0))
+                    rounded = std::trunc(scaled);
+            }
+            else
+                rounded = std::fabs(error) == 0.5 && (error > 0) == (scaled > 0) ? scaled + (scaled > 0 ? 1 : -1) : scaled;
+            return Value::makeNumber(rounded / scale);
         };
         reg["math_floor"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
         {

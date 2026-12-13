@@ -15,7 +15,7 @@ front end. It carries:
 | `recoverable` | Whether `or_else` may catch it, from the code. |
 | `source`, `related` | The text the location points into, and an optional extra block; see [source locations](source-locations.md). |
 
-There are subclasses (`SyntaxError`, `RuntimeError`, `ModuleError`, ...) that exist to make throw sites short and to fix the
+There are subclasses (`SyntaxError`, `CuffRuntimeError`, `ModuleError`, ...) that exist to make throw sites short and to fix the
 code's category; they add no fields.
 
 ## Codes

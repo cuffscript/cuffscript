@@ -1,0 +1,93 @@
+# The CuffScript IDE
+
+A desktop editor for CuffScript: tabs, highlighting, a file explorer, search across files, an outline of the file, syntax
+problems as you type, and a terminal that runs your program and takes what it reads with `input()`. It is one Python file,
+`ide/ide.py`, built on Tkinter, and it runs programs with `cuffc`, so what a program does in the IDE is what it does on the
+command line.
+
+## Starting it
+
+- **From the Windows installer:** "CuffScript IDE" in the Start menu, or double-click a `.cuff` file
+  ([Installation](installation.md#the-windows-installer)).
+- **From a release or your own build:** the single-file program `ide/dist/CuffScriptIDE.exe` (`CuffScriptIDE` on Linux and macOS);
+  [Building](../contributing/building.md) shows how to make it.
+- **From the source:** `python3 ide/ide.py` (`python ide\ide.py` on Windows) with Python 3.8 or later and Tkinter, which comes
+  with Python on Windows and macOS; on Linux it is a package of its own (`python3-tk` on Debian and Ubuntu).
+
+Files named on the command line are opened in tabs: `CuffScriptIDE.exe notes.cuff`, or `python3 ide/ide.py a.cuff b.cuff`.
+
+### Which `cuffc` it uses
+
+The IDE runs and checks programs with a `cuffc` it finds in this order: the file that the `CUFFC_PATH` environment variable names;
+`cuffc` (or `cuffc.exe`) beside the IDE program, then in the folder it was started from; then on your `PATH`. The status bar shows
+the one in use. **Settings > Select Compiler...** picks another, and `%ENGINE <path>` in the terminal does the same. Without a
+`cuffc` the editor still works, and running says where it looked.
+
+## Editing
+
+- **Tabs.** Each file is a tab; drag a tab to move it, **Ctrl+Tab** and **Ctrl+Shift+Tab** go to the next and the previous one, and
+  **Ctrl+W** closes one (asking first if it has unsaved changes). A file that is already open is not opened twice.
+- **Files keep their form.** A file is read and written as UTF-8. Its line endings (LF or CRLF) and a byte order mark, if it had
+  one, are kept when it is saved. A file that is not valid UTF-8 is not opened, so that saving it cannot damage it, and neither is
+  one over 8 MB. Saving over a file that something else changed after it was opened asks first.
+- **Highlighting** knows the keywords, the types, the built-in functions and every library function, and colours strings,
+  f-strings, patterns, numbers and comments.
+- **Autocomplete** (**Ctrl+Space** or **Alt+/**; **⌥Space** or **⌥/** on macOS) completes keywords, type names, built-in
+  functions and library functions.
+- **Edit** has the usual commands and these: **Find** (**Ctrl+F**, then **F3** and **Shift+F3**), **Replace** (**Ctrl+H**),
+  **Go to Line** (**Ctrl+G**), **Duplicate Line** (**Ctrl+D**), **Delete Line** (**Ctrl+Shift+K**), **Toggle Comment**
+  (**Ctrl+Shift+C**, which puts `note: ` in front of each line or takes it away, and unwraps a `note:` ... `endnote` block), and **Tab** and **Shift+Tab** to indent and outdent the selected lines.
+- **View** sets the font size (**Ctrl++**, **Ctrl+-**), and **Settings > Theme** switches between a light and a dark theme.
+
+On macOS, **⌘** stands in for **Ctrl** throughout. The IDE does not save its settings: the theme, the font size, the compiler you
+picked and the run options last until it is closed.
+
+## The side bar
+
+**Ctrl+B** shows and hides it; its four views are also on the **View** menu.
+
+- **Explorer** (**Ctrl+Shift+E**) shows a folder opened with **File > Open Folder...** (**Ctrl+Shift+O**). Double-click a file to
+  open it. The right-click menu makes files and folders, renames (**F2**), duplicates, deletes, copies a path, shows the item in
+  your file manager, opens a terminal there, and runs a `.cuff` file. **Delete removes the file for good**, not to the recycle
+  bin, after asking; a tab of a deleted file stays open with its text, as an unsaved document.
+- **Search in Files** (**Ctrl+Shift+F**) searches every file under the open folder, open tabs included with their unsaved text.
+  The three buttons beside the box match case (**Aa**), whole words (**ab**) and a regular expression (**.\***, Python's syntax,
+  not CuffScript's [patterns](text-and-patterns.md)). **Files** takes names to include and, after a `!`, to leave out, separated
+  by commas: `*.cuff, !build`. A search shows at most five thousand results.
+- **Outline** (**Ctrl+Shift+L**) lists the classes, functions, methods, fields, constants and top-level variables of the file,
+  follows the cursor, and can be filtered by typing.
+- **Problems** (**Ctrl+Shift+M**) lists what is wrong with the open files. While you type, the IDE hands the tab's text to
+  `cuffc --ast`, which reads the program without running it, so what it finds are syntax errors (`E2-...`) and the other errors
+  found when a program is read; an error that happens while a program runs shows in the terminal when you run it. The problem is
+  underlined in the editor, and clicking it in the list goes there.
+
+## Running a program
+
+**Run > Run Script** (**F5**; **⌘R** on macOS) runs the current tab, unsaved changes included: the text is written to a temporary
+file in the tab's own folder (`.cuffscript_ide_*.cuff`, removed afterwards), so `use ... from` and the file functions find the
+files beside it, as they would for the saved file. An untitled tab runs in the terminal's working folder.
+
+The output goes to the terminal at the bottom, with error reports in colour; clicking the location in an error report goes to the
+line. While the program runs, the terminal's input line is what it reads: each line you enter there is a line for `input()`.
+**Stop** (**Shift+F5**; **⌘.** on macOS) ends it. **Run > Show Syntax Tree** and **Run and Show Bytecode** run `cuffc --ast` and
+`cuffc --bytecode` on the tab.
+
+## The terminal's commands
+
+When no program is running, the terminal takes commands. A command is `%` and its name in capitals; **Help > IDE Commands**
+lists them, and `%HELP` prints them.
+
+| Command | What it does |
+| :--- | :--- |
+| `%RUN [file] [options] [arguments]` | Runs a file, or the current tab when no file is named. Options are `cuffc`'s ([`cuffc`](../reference/cuffc.md)); the words after the file reach the program's `args()`, and after `--` so do ones that start with `-`. |
+| `%AST [file] [options]` | Prints the tokens and the syntax tree without running. |
+| `%BYTECODE [file] [options] [arguments]` | Runs and prints the bytecode as it is compiled. |
+| `%SET [options]`, `%SET --reset` | Sets options that every run gets, such as `%SET --timeout 2000`, or clears them. |
+| `%FLAGS` | Lists the options the `cuffc` in use accepts. |
+| `%CD [folder]`, `%PWD`, `%LS [-a] [folder]`, `%CAT <file>` | Changes and shows the working folder, lists a folder, prints a file. `%LS` and `%CAT` are also `%DIR` and `%TYPE`. |
+| `%OPEN <file>...`, `%NEW` | Opens files in tabs, or a new tab. |
+| `%ENGINE [path]` | Shows the `cuffc` in use, or uses another. |
+| `%CLEAR`, `%HISTORY`, `%HELP [command]` | Clears the terminal (also `%CLS`), shows the commands entered, shows help (also `%?`). |
+
+A file name without an extension finds the `.cuff` file of that name. The up and down arrows go through the commands you entered,
+and, while a program runs, through the lines you gave it.

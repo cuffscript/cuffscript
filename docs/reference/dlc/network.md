@@ -55,7 +55,8 @@ The body of the response is returned as text. A response sent in chunks is reass
 ## Errors
 
 - `url` must start with `http://`. Any other scheme is `E4-028`, and `https://` gets a message that says so.
-- A connection failure, a timeout, a response over the size limit, a malformed response, or a blocked address is `E4-028`,
+- A connection failure, a timeout, a response over the size limit (its body, or its status line, headers and trailers together), a
+  malformed response, or a blocked address is `E4-028`,
   which `or_else` can catch. The time and size limits are in [limits](../limits.md).
 - By default the client cannot reach an address that is not on the public internet, which protects a host from
   server-side request forgery. `--allow-private-network` lifts that, which is what lets a script talk to a server on the same machine.

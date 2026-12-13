@@ -90,7 +90,7 @@ downgraded). This is a meaningfully different trust boundary from everything els
   such bytes percent-encoded before it is requested. The request line and the headers are therefore always the ones the library writes.
 - **There is no allowlist or denylist of hosts.** A script with network enabled can reach any public address. Restricting *which* hosts a script may reach has to be enforced
   outside the engine (a filtering proxy, a network namespace or a firewall in front of the process); it is not a configuration option here.
-- **Response size and time are capped** (the HTTP entries in [limits](docs/reference/limits.md)), so a slow or oversized response cannot hang the host or exhaust its memory. A
+- **Response size and time are capped** (the HTTP entries in [limits](docs/reference/limits.md)): the body, and separately the status line, the headers and the trailers, so a slow or oversized response, or one whose headers never end, cannot hang the host or exhaust its memory. A
   script can still make many requests in a loop; the execution budget above is what bounds that.
 
 ---

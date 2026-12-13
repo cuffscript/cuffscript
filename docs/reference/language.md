@@ -963,8 +963,7 @@ loads the file `./lib/greetings.cuff`.
 
 ### 10.3 `length`, `contains`, `index_of`
 
-These three are always available, like the functions of section 10.2. (Up to 5.x they came with `DLC:string`,
-`DLC:list` or `DLC:map`.)
+These three are always available, like the functions of section 10.2.
 
 | Function | Result |
 | :--- | :--- |

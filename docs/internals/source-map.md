@@ -18,6 +18,9 @@ listed because they change; the order is the order a program travels through the
 | `docs/` | The documentation. |
 | `.github/` | Workflows, issue and pull request templates. |
 | `Makefile`, `Makefile.win` | The build for `cuffc` (and `cuffc.exe` with MinGW-w64). |
+| `ide/` | The desktop IDE (`ide.py`, Tkinter) and what PyInstaller builds it with; see [The IDE](../guide/ide.md). |
+| `installer/` | The Windows installer's Inno Setup script; see [Building](../contributing/building.md#the-windows-installer). |
+| `android/` | The Android build (NDK and CMake); see [its README](../../android/README.md). |
 | `sync-version.py` | Writes a release's version into `cli/Version.h` and `npm/package.json`. |
 
 ## `engine/`: the front end
@@ -70,10 +73,12 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `regex/RegexParser.h` | The pattern tree, and the parser that turns a pattern string into one: tokens, sets, groups, quantifiers, escapes. |
 | `regex/RegexMatcher.h` | Matches a tree against text, with the step, time and recursion budgets. |
 | `regex/RegexEngine.h` | Compiles patterns and exposes whole-text matching, `match`, `find`, `replace`, `split` and `count`; the value behind a `pattern` (`PatternData`: the compiled pattern with its source text and flags). |
-| `dlc/DLCCommon.h` | Argument checking shared by every library, number parsing for `to_number`, case mapping. |
+| `dlc/DLCCommon.h` | Argument checking shared by every library (a bytes argument, a `str` or a list of numbers from 0 to 255, among them), number parsing for `to_number`, case mapping. |
 | `dlc/libraries.txt` | The names of the libraries a build can leave out (`EXCLUDE_DLC`), read by every build file. |
 | `dlc/MethodTable.h` | The one list of built-in methods: which function runs for `value.name(...)`, on which kinds of value, from which library. |
-| `dlc/MathDLC.h`, `StringDLC.h`, `ListDLC.h`, `MapDLC.h`, `ConvertDLC.h`, `TimeDLC.h`, `DatetimeDLC.h`, `RandomDLC.h`, `JsonDLC.h`, `CsvDLC.h`, `HashDLC.h`, `PathDLC.h` | One library each: [`DLC:math`](../reference/dlc/math.md) and the others. `HashDLC.h` holds its own SHA-1, SHA-256, SHA-512, MD5 and CRC-32. |
+| `dlc/MathDLC.h`, `StringDLC.h`, `ListDLC.h`, `MapDLC.h`, `ConvertDLC.h`, `TimeDLC.h`, `DatetimeDLC.h`, `RandomDLC.h`, `JsonDLC.h`, `CsvDLC.h`, `HashDLC.h`, `PackDLC.h`, `PathDLC.h` | One library each: [`DLC:math`](../reference/dlc/math.md) and the others. `HashDLC.h` holds its own SHA-1, SHA-256, SHA-512, MD5 and CRC-32. |
+| `dlc/HardwareDLC.h` | [`DLC:hardware`](../reference/dlc/hardware.md): checks what a script passes and what the host's functions give back; the parts themselves are the host's (`Engine::Options::hardware`). |
+| `DesktopHardware.h` | What `--hardware` gives on a desktop or laptop computer: the battery and the temperature on Linux, the battery on Windows, and a beep (only the beep on macOS). `cuffc` and `cuffsh` reach it through `EngineOptionsCli.h`; a host may start from it. |
 | `dlc/FilesystemDLC.h`, `NetworkDLC.h` | The two libraries that act on the outside world. |
 | `net/HttpClient.h` | The plain-HTTP client behind `DLC:network`: a request is a state machine that advances whenever its socket is ready, so that tasks' requests overlap; also the blocked-address check. |
 
@@ -98,6 +103,7 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `tests/cases/<area>/`, `tests/errors/<area>/` | Programs with the output they must print, and programs that must fail with a given code, grouped by the part of the language they are about. |
 | `tests/cases/phenomena/` | One program for each behaviour in [Phenomena](../guide/phenomena.md); `tests/unit/phenomena_test.cpp` covers what a script cannot show about itself. |
 | `tests/coverage.py` | Reports the error codes, functions, methods and grammar productions that no test touches. |
+| `tests/fuzz.py` | Runs random programs on two builds of `cuffc` and reports where they differ; see [Testing](../contributing/testing.md#the-machines-other-routes). |
 | `cli/tests/` | The shell suites: `run_tests.sh`, `run_tests.ps1`, the Python harness and tests. |
 | `tools/docs.py` | Generates the tables in the documentation and checks it; see [Documentation](../contributing/documentation.md). |
 | `tools/introspect.cpp` | A small program that prints what the engine knows about itself (the libraries and their functions, the built-in methods, the error codes and the limits), so the documentation check reads these from the engine. |

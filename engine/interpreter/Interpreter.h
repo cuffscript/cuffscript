@@ -74,7 +74,7 @@ namespace cuff
             uint32_t timeoutMs = 0;
             size_t stackBudgetBytes = 0; // native stack the engine may use; 0 = derive from the real stack size
             bool networkEnabled = true;
-            bool allowPrivateNetworkTargets = false; // let DLC:network reach loopback/private/link-local addresses (see SECURITY.md)
+            bool allowPrivateNetworkTargets = false; // let DLC:network reach addresses that are not public (see SECURITY.md)
             bool filesystemEnabled = true;
             // Free lists, maps and objects that only refer to each other (see CycleHeap). Off, such a cycle stays
             // until the engine goes.

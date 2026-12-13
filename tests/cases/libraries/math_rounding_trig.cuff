@@ -14,3 +14,8 @@ print(math_round(math_asin(1), 5), math_round(math_acos(1), 5), math_round(math_
 print(math_round(1.asin(), 5), math_round(1.acos(), 5), math_round(1.atan(), 5))
 print(math_round(1.atan2(1), 5))
 print(math_round((math_pi() / 2).sin(), 10), math_round(math_pi().cos(), 10))
+
+note: math_round rounds the number as it is stored: 2.675 and 1.005 are stored a little below the half, 0.125 exactly on it
+print(math_round(2.675, 2), math_round(1.005, 2), math_round(0.125, 2), math_round(-0.125, 2))
+note: a number with no more decimals than asked for comes back unchanged, however its product with 10^digits was rounded
+print(math_round(391759.450851423, 10) is 391759.450851423, math_round(456384470.7462132, 14) is 456384470.7462132)

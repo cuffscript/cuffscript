@@ -96,4 +96,5 @@ ERROR: [E4-006] Runtime Error at line 2, column 9
 - [The cookbook](cookbook.md) has short recipes for common jobs, and the [FAQ](faq.md) answers the questions beginners ask first.
 - [The language reference](../reference/language.md) is the complete definition.
 - [`examples/`](../../examples/README.md) holds runnable programs, each with its expected output.
+- [The IDE](ide.md) is a desktop editor that runs programs with `cuffc` and shows syntax problems as you type.
 - [Libraries](../reference/dlc/README.md) lists what `use DLC:math` and friends provide.

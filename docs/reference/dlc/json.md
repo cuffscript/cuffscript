@@ -33,7 +33,7 @@ print(data["n"] + 1, data["ok"], length(data["items"]))
 
 | CuffScript value | JSON |
 | :--- | :--- |
-| `number` | A number, in the form `print` shows it: a whole number has no fraction (`3`, not `3.0`), and a very large or small one uses an exponent (`1e+20`). |
+| `number` | A number. A whole number smaller than 10<sup>15</sup> is written as `print` shows it (`3`, not `3.0`); any other number is written with as few digits as read back as the same number, up to 17, so it can take more digits than `print` shows (`0.1 + 0.2` is `0.30000000000000004` in JSON and `0.3` in `print`), and a very large or small one uses an exponent (`1e+20`). |
 | `str` | A string. `"`, `\`, line feed, tab and the other control characters are escaped; every other character, Hangul included, is written as it is, not as `\u` escapes. |
 | `boolean` | `true` or `false`. |
 | `empty` | `null`. |
@@ -102,7 +102,7 @@ print(config)
 
 ## Round trips
 
-Writing and reading again gives back an equal value, with these differences: a number such as `1.0` comes back as `1`, and a key's position is kept, but a `match` cannot be written at all.
+Writing and reading again gives back an equal value, every number exactly, with these differences: a number such as `1.0` comes back as `1`, and a key's position is kept, but a `match` cannot be written at all.
 
 ```cuff
 use DLC:json

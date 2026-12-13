@@ -158,7 +158,7 @@ namespace cuff::limits
     constexpr int kHttpTotalTimeoutMs = 15000;
 
     // @limit HTTP response size | E4-028
-    // The largest response `DLC:network` accepts.
+    // The largest response `DLC:network` accepts, as the body and, separately, as its status line, headers and trailers.
     constexpr size_t kHttpMaxResponseBytes = 8u * 1024 * 1024;
 
     // @limit HTTP redirects | E4-028

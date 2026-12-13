@@ -72,24 +72,24 @@ stripped; the file itself shrinks in whole 4 KB pages):
 
 | Library | Code and data | Share of `cuffc` |
 | :--- | ---: | ---: |
-| `math` | 38.0 KB | 3.1% |
-| `string` | 17.3 KB | 1.4% |
-| `time` | 3.5 KB | 0.3% |
-| `datetime` | 19.9 KB | 1.6% |
-| `random` | 7.0 KB | 0.6% |
-| `list` | 25.9 KB | 2.1% |
-| `map` | 6.5 KB | 0.5% |
-| `json` | 29.4 KB | 2.4% |
-| `network` | 39.5 KB | 3.2% |
-| `filesystem` | 39.4 KB | 3.2% |
-| `csv` | 25.8 KB | 2.1% |
-| `hash` | 49.2 KB | 4.0% |
-| `pack` | 28.5 KB | 2.3% |
-| `path` | 19.1 KB | 1.5% |
-| `hardware` | 39.2 KB | 3.2% |
+| `math` | 37.5 KB | 3.1% |
+| `string` | 17.4 KB | 1.4% |
+| `time` | 3.2 KB | 0.3% |
+| `datetime` | 19.6 KB | 1.6% |
+| `random` | 6.8 KB | 0.6% |
+| `list` | 25.5 KB | 2.1% |
+| `map` | 6.2 KB | 0.5% |
+| `json` | 30.3 KB | 2.5% |
+| `network` | 39.2 KB | 3.2% |
+| `filesystem` | 22.7 KB | 1.8% |
+| `csv` | 24.5 KB | 2.0% |
+| `hash` | 48.7 KB | 4.0% |
+| `pack` | 29.5 KB | 2.4% |
+| `path` | 18.0 KB | 1.5% |
+| `hardware` | 39.1 KB | 3.2% |
 
-Leaving all fifteen out takes 395 KB of code and data, 32% of the binary (879,008 bytes instead of 1,280,424). That is more than
-the fifteen numbers add up to (388 KB), because a helper that two libraries share goes only when both do.
+Leaving all fifteen out takes 381 KB of code and data, 31% of the binary (879,016 bytes instead of 1,264,048). That is more than
+the fifteen numbers add up to (368 KB), because a helper that two libraries share goes only when both do.
 
 To test such a build, give the runner the same names: see [Testing](testing.md#a-reduced-build).
 

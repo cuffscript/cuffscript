@@ -66,7 +66,15 @@ namespace cuff
             double d = v.asNumber();
             if (std::isnan(d) || std::isinf(d))
                 throw ValueError("to_json() cannot serialize " + formatCuffNumber(d) + " (JSON has no NaN or Infinity)", loc);
-            appendCuffNumber(out, d);
+            // A whole number short of 10^15 is written as print writes it; any other as the shortest text that reads
+            // back as the same number, which print's 15 digits are not always.
+            if (std::fabs(d) < 1e15 && d == std::floor(d))
+                appendCuffNumber(out, d);
+            else
+            {
+                char buf[40];
+                out.append(buf, numtext::formatExact(buf, sizeof buf, d));
+            }
             return;
         }
         case ValueType::Str:

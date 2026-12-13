@@ -7,8 +7,9 @@ The documentation is organised by what you are trying to do. If you are new, sta
 
 | Page | Covers |
 | :--- | :--- |
-| [Installation](guide/installation.md) | Building `cuffc` and `cuffsh` on Linux, macOS and Windows |
+| [Installation](guide/installation.md) | The Windows installer, and building `cuffc` and `cuffsh` on Linux, macOS and Windows |
 | [Getting started](guide/getting-started.md) | Running a script, your first program, the shell |
+| [The IDE](guide/ide.md) | The desktop editor: tabs, the explorer, search, problems as you type, running a program |
 | [A tour of the language](guide/language-tour.md) | Every part of the language, with examples that run |
 | [Classes and objects](guide/classes-and-objects.md) | Your own kinds of thing: fields, methods, inheritance, `with`, error objects |
 | [Phenomena](guide/phenomena.md) | Behaviour that follows from how the engine works, such as functions being known before the first line: each with a program that shows it |

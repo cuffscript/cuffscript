@@ -65,9 +65,22 @@ namespace cuff
         return resolveSandboxedPath(fn, expectStr(fn, args, i, loc), opts, loc);
     }
 
-    inline void registerFilesystemDLC(std::unordered_map<std::string, NativeFn> &reg, FilesystemDLCOptions opts)
+    // The functions are plain ones that take the options, bound to one shared copy of them: one kind of callable for the
+    // whole library, where a lambda that captured the options would be a kind of its own for each function.
+    struct FilesystemFn
     {
-        reg["file_exist"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        Value (*fn)(std::vector<Value> &, const SourceLocation &, const FilesystemDLCOptions &);
+        std::shared_ptr<const FilesystemDLCOptions> opts;
+        Value operator()(std::vector<Value> &args, const SourceLocation &loc) const { return fn(args, loc, *opts); }
+    };
+
+    inline void registerFilesystemDLC(std::unordered_map<std::string, NativeFn> &reg, FilesystemDLCOptions options)
+    {
+        const auto shared = std::make_shared<const FilesystemDLCOptions>(std::move(options));
+        auto add = [&](const char *name, Value (*fn)(std::vector<Value> &, const SourceLocation &, const FilesystemDLCOptions &))
+        { reg[name] = FilesystemFn{fn, shared}; };
+
+        add("file_exist", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_exist", args, 1, loc);
             if (!opts.enabled)
@@ -76,9 +89,9 @@ namespace cuff
             std::error_code ec;
             bool exists = std::filesystem::is_regular_file(resolved, ec) && !ec;
             return Value::makeBool(exists);
-        };
+        });
 
-        reg["file_size"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_size", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_size", args, 1, loc);
             if (!opts.enabled)
@@ -89,9 +102,9 @@ namespace cuff
             if (ec)
                 return Value::makeEmpty();
             return Value::makeNumber(static_cast<double>(sz));
-        };
+        });
 
-        reg["file_read"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_read", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_read", args, 1, loc);
             if (!opts.enabled)
@@ -114,9 +127,9 @@ namespace cuff
             if (!in)
                 return Value::makeEmpty();
             return Value::makeStr(std::move(content));
-        };
+        });
 
-        reg["file_readlines"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_readlines", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_readlines", args, 1, loc);
             if (!opts.enabled)
@@ -146,9 +159,9 @@ namespace cuff
             if (!in.eof())
                 return Value::makeEmpty();
             return Value::makeList(list);
-        };
+        });
 
-        reg["file_write"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_write", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_write", args, 2, loc);
             if (!opts.enabled)
@@ -161,9 +174,9 @@ namespace cuff
             out << text;
             out.flush();
             return Value::makeBool(static_cast<bool>(out));
-        };
+        });
 
-        reg["file_add"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_add", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_add", args, 2, loc);
             if (!opts.enabled)
@@ -176,9 +189,9 @@ namespace cuff
             out << text;
             out.flush();
             return Value::makeBool(static_cast<bool>(out));
-        };
+        });
 
-        reg["file_remove"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_remove", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_remove", args, 1, loc);
             if (!opts.enabled)
@@ -190,17 +203,17 @@ namespace cuff
                 return Value::makeBool(false);
             bool removed = std::filesystem::remove(resolved, ec);
             return Value::makeBool(removed && !ec);
-        };
+        });
 
-        reg["file_isdir"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_isdir", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_isdir", args, 1, loc);
             auto resolved = sandboxedArg("file_isdir", args, 0, opts, loc);
             std::error_code ec;
             return Value::makeBool(std::filesystem::is_directory(resolved, ec) && !ec);
-        };
+        });
 
-        reg["file_list"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_list", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_list", args, 1, loc);
             auto resolved = sandboxedArg("file_list", args, 0, opts, loc);
@@ -227,9 +240,9 @@ namespace cuff
             for (std::string &name : names)
                 list->items.push_back(Value::makeStr(std::move(name)));
             return Value::makeList(list);
-        };
+        });
 
-        reg["file_makedir"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_makedir", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_makedir", args, 1, loc);
             auto resolved = sandboxedArg("file_makedir", args, 0, opts, loc);
@@ -237,9 +250,9 @@ namespace cuff
             std::filesystem::create_directories(resolved, ec);
             // create_directories() says false for a folder that was already there, which is a success here.
             return Value::makeBool(std::filesystem::is_directory(resolved, ec));
-        };
+        });
 
-        reg["file_removedir"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_removedir", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_removedir", args, 1, loc);
             auto resolved = sandboxedArg("file_removedir", args, 0, opts, loc);
@@ -248,9 +261,9 @@ namespace cuff
             if (!std::filesystem::is_directory(resolved, ec) || ec || resolved == resolveSandboxedPath("file_removedir", ".", opts, loc))
                 return Value::makeBool(false);
             return Value::makeBool(std::filesystem::remove(resolved, ec) && !ec);
-        };
+        });
 
-        reg["file_copy"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_copy", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_copy", args, 2, loc);
             if (!opts.enabled)
@@ -263,9 +276,9 @@ namespace cuff
             // copy_options::none: an existing destination is an error, not an overwrite.
             bool copied = std::filesystem::copy_file(from, to, std::filesystem::copy_options::none, ec);
             return Value::makeBool(copied && !ec);
-        };
+        });
 
-        reg["file_move"] = [opts](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("file_move", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_move", args, 2, loc);
             if (!opts.enabled)
@@ -281,7 +294,7 @@ namespace cuff
                 return Value::makeBool(false);
             std::filesystem::rename(from, to, ec);
             return Value::makeBool(!ec);
-        };
+        });
     }
 
 }

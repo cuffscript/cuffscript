@@ -31,15 +31,15 @@ Enter runs what you've typed; Shift+Enter (or Alt+Enter) inserts a newline
 (for if/loop/func/class/with and other multi-line code) instead of running it yet.
 
 Usage: cuffsh [options] [file.cuff [arguments...]]
-  file.cuff              run this script in the session before the prompt
-  arguments...           given to the script as args(); everything after the file is one
-                         appears
-  --root <dir>           allow 'use ... from' to load modules anywhere under <dir>
+  file.cuff              run this script in the session before the prompt appears
+  arguments...           given to the script as args(): every word after the file,
+                         even one that starts with -
+  --root <dir>           let 'use ... from' and DLC:filesystem reach anywhere under <dir>
   --max-steps <n>        stop after <n> loop iterations + function calls (0 = unlimited)
   --timeout <ms>         stop after <ms> milliseconds of run time (0 = unlimited)
   --no-network           switch DLC:network off (calls into it raise E5-005)
   --allow-private-network
-                         let DLC:network reach loopback/private/link-local addresses
+                         let DLC:network reach addresses that are not public (loopback, LAN, ...)
   --no-filesystem        switch DLC:filesystem off (calls into it raise E5-005)
   --hardware             give DLC:hardware this computer's battery, temperature and beep
                          (off by default: every hw_ function then raises E4-044)
