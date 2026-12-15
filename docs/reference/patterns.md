@@ -147,8 +147,7 @@ brackets are provided.
 > Negated sets such as `[!num]` also match Hangul. On the other hand, the tokens in
 > the table above and `[str]`/`[word]` below are **English-only**, exactly as
 > defined, so `"안녕" matches p"[let]+"` is false — use `[any]` to accept every character,
-> Hangul included. For the exact boundaries see item 17 in
-> `docs/internals/design-notes.md`.
+> Hangul included. The [design notes](../internals/design-notes.md#values-and-names) say why.
 
 ---
 
@@ -498,8 +497,7 @@ Which symbols have to be escaped to mean themselves:
 | `.`, `:`, `!`, `{`, `}` | No. They are ordinary characters; escaping them is allowed. |
 
 > `.` is an ordinary literal character in CuffScript patterns (it does **not** mean
-> "any character"; that is `[any]`), so `\.` is accepted but not required. See item 2
-> in `docs/internals/design-notes.md`.
+> "any character"; that is `[any]`), so `\.` is accepted but not required. The [design notes](../internals/design-notes.md#patterns) say why.
 
 ---
 

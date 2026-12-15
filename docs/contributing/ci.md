@@ -35,8 +35,8 @@ A shell test that fails only on a CI runner is usually timing; see [When CI fail
 
 ## Documentation Check
 
-Builds `cuffc` and `cuffsh` (the examples in the documentation are run, and the command-line help is embedded) and runs `python3 tools/docs.py check --require-binaries`, which fails when a generated page is stale, a link or heading anchor is broken, a library function is
-undocumented, a limit's value is written outside its generated page, the versions disagree, the engine or `cuffc` includes a file of a tool, or an example's output differs from what the page shows. To fix it locally, run `python3 tools/docs.py generate` and then the check; see [Documentation](documentation.md).
+Builds `cuffc` and `cuffsh`, whose help text and examples the check needs, and runs `python3 tools/docs.py check --require-binaries`. To fix a failure, run
+`python3 tools/docs.py generate` and then the check; [Documentation](documentation.md#what-the-check-covers) lists what it covers.
 
 ## Sanitizers
 
@@ -52,7 +52,7 @@ merges it is expected to resolve them.
 
 ## Update CHANGELOG on Release
 
-When a release is published, the workflow takes the release's tag, date, title and body, puts them at the top of `docs/CHANGELOG.md` under `## <tag> - <date>`, and opens a pull request for it. The values from the release event reach the
+When a release is published, the workflow takes the release's tag, date, title and body, puts them at the top of `docs/CHANGELOG.md` under `## <tag> - <date>`, and opens a pull request for it. A second commit in it empties `.workflowignore` (to its comment line), when the release had listed a workflow there. The values from the release event reach the
 script as environment variables, never as part of the script text, because a tag name can contain characters that a shell would act on. See [Releasing](releasing.md).
 
 ## Skipping a workflow for one commit

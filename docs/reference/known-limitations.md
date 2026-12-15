@@ -38,24 +38,26 @@ cannot do yet. Every item links to the page that defines the behaviour. The [des
 - **`[email]`, `[phone]` and `[url]` are shape checks**, not validation: `[phone]` is the Korean number shape, and `[url]` only knows `http://` and `https://`. See [pattern syntax](patterns.md#19-real-world-format-preset-tokens-email-phone-url).
 - Patterns are bounded by a step, time and recursion budget; a pattern that backtracks badly ends with a catchable error rather than running forever.
 
+## Speed
+
+- **Removing the first item of a long list moves all the others up.** Taking items from the front one at a time costs the square of the length: emptying a list of 240,000 items that way takes more than half a minute. For a queue, keep the position of the next item in a variable and leave the list as it is, or take items from the end.
+
 ## Libraries
 
-- **A network request looks up its host name without waiting the way it waits for the answer.** The lookup holds the program (and its other tasks) up until the system answers; the connection and the answer do not.
-- **`DLC:network` is plain HTTP.** There is no TLS, no custom headers, no cookies and no access to response headers; `https://` is refused. A redirect chain longer than the limit ends with the last redirect response. See [`DLC:network`](dlc/network.md).
-- **`DLC:filesystem` stays inside the sandbox folder and never replaces or deletes by surprise.** It cannot remove a folder that has something in it, copy a folder, or read file times and permissions, and `file_copy` and `file_move` stop at an existing destination. See [`DLC:filesystem`](dlc/filesystem.md).
-- **`DLC:hash` is not an audited cryptographic library.** Its hashes are written for the engine and checked against the published test vectors and against another implementation, but nobody has reviewed them as security code. It makes no random numbers, so a salt or a key must come from elsewhere; only `hash_equal` compares in constant time; SHA-1 and MD5 are there for compatibility, not security. See [`DLC:hash`](dlc/hash.md).
-- **`DLC:pack` lays out fixed fields with an explicit byte order, and nothing else.** A 64-bit field holds only the whole numbers a number holds exactly (up to 2<sup>53</sup>); a larger value is an error when it is read, and can be read as two 32-bit halves. A float that is NaN or infinite cannot be read. There are no fields in the machine's own byte order, no bit fields, no fields of variable length and none of a C compiler's padding rules. See [`DLC:pack`](dlc/pack.md).
-- **`DLC:csv` reads and writes text that is in memory**, and every field it reads is a `str`. It knows nothing of types, sheets or encodings other than UTF-8. See [`DLC:csv`](dlc/csv.md).
-- **`DLC:path` only knows `/`.** A backslash is an ordinary character, so a Windows path written with backslashes is one name. See [`DLC:path`](dlc/path.md).
-- **`DLC:hardware` is only what the host gives.** The engine drives no device itself, so a part works as the host's function for it does; `cuffc --hardware` gives the battery and the temperature on Linux, the battery on Windows, and a beep (on Linux and macOS the terminal's bell, whose pitch and length the terminal decides). Reading a part does not wait the way tasks do: a host function that takes long holds the program up. A serial line is read as what has arrived, without waiting for more. See [`DLC:hardware`](dlc/hardware.md).
-- **`DLC:random` is not secure and not private to a program.** It is one generator for the whole process, and it must not be used for secrets. See [`DLC:random`](dlc/random.md).
-- **`DLC:time` is the wall clock and a sleep** and has no calendar, formatting or timers that call back; the calendar is in `DLC:datetime`. In WebAssembly a sleep keeps the processor busy.
-- **`DLC:datetime` has no time zone names.** A zone is an offset in minutes that the script gives (or `datetime_offset`, which reads the machine's), so it knows nothing about daylight saving rules, month or weekday names, or years outside 1 to 9999. See [`DLC:datetime`](dlc/datetime.md).
-- **`DLC:json` writes and reads UTF-8 text**, rejects what the standard rejects (comments, trailing commas, `NaN`), and cannot write a `match` or a `pattern`. An object is written as its public fields.
+Each library's page ends with what it does not do; these are the ones that surprise people.
+
+- **[`DLC:network`](dlc/network.md) has no TLS:** `https://` is refused, which rules out most public web services.
+- **[`DLC:filesystem`](dlc/filesystem.md) stays inside one folder,** and never replaces a file or deletes a folder that has something in it.
+- **[`DLC:hash`](dlc/hash.md#what-this-library-does-not-do) is not an audited cryptographic library,** and **[`DLC:random`](dlc/random.md) is not for secrets.**
+- **[`DLC:pack`](dlc/pack.md#what-this-library-does-not-do) has only fields of a fixed size.**
+- **[`DLC:csv`](dlc/csv.md) gives every field as a `str`,** and [`DLC:json`](dlc/json.md) rejects what the standard rejects, comments and trailing commas among them.
+- **[`DLC:path`](dlc/path.md) only knows `/`.** A Windows path written with backslashes is one name.
+- **[`DLC:datetime`](dlc/datetime.md) has no names of time zones** and no daylight saving rules; a zone is an offset in minutes.
+- **[`DLC:hardware`](dlc/hardware.md) is only what the host gives,** and nothing unless `cuffc` is started with `--hardware`.
 
 ## Running it
 
-- **There is no execution budget unless one is set.** `cuffc` and an embedding host run a program for as long as it wants unless `--max-steps` or `--timeout` is given, and nothing limits total memory. See [Security](../../SECURITY.md).
+- **There is no execution budget unless one is set.** `cuffc` and an embedding host run a program for as long as it wants unless `--max-steps` or `--timeout` is given, and nothing limits total memory. See [Running untrusted scripts](../guide/untrusted-scripts.md).
 - **A cycle is freed a little later than other values.** Values are counted, and a list, map or object that refers to itself waits for the engine to look for cycles, which it does after it has made a good number of new ones ([memory](../internals/how-it-works.md#memory)). A cycle that a host still holds when its engine is destroyed is not freed.
 - **`--max-steps` counts loop iterations and calls of the program's own functions**, not calls of library functions, so a loop of library calls is bounded by the iterations only.
 - **The WebAssembly binding runs with the default options**: no step or time budget, and no way to switch libraries off. A browser cannot make ordinary network connections. See [Embedding the engine](../guide/embedding.md#webassembly-and-npm).

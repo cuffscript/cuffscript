@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <random>
+#include <new>
 #include <string>
 #include <string_view>
 #include <cstddef>
@@ -209,24 +210,45 @@ namespace cuff
     {
     public:
         explicit StrData(std::string s) : text_(std::move(s)) {}
+        StrData(const StrData &) = delete;
+        StrData &operator=(const StrData &) = delete;
+        ~StrData()
+        {
+            if (indexed_)
+                delete[] index_;
+        }
 
         const std::string &text() const { return text_; }
 
         // Adds `more` at the end. Only for a text that one value alone holds, which nothing else can have seen: the
-        // engine checks that before it calls this (Interpreter::binarySlow). A text that stays ASCII needs nothing
-        // else; otherwise what was remembered about it is forgotten, because bytes that did not end a character can
-        // end one now.
+        // engine checks that before it calls this (Interpreter::binarySlow). The number of characters is carried on, so
+        // a loop that adds to a text and asks for its length does not count it all again each time. Only when the text
+        // ends in the middle of a character, whose missing bytes may come now, is what was remembered forgotten.
         void append(const std::string &more)
         {
+            const size_t before = text_.size();
+            const bool stillAscii = asciiState_ == 1 && isAscii(more.data(), more.size());
+            const bool whole = asciiState_ == 1 || endsWhole();
+            const size_t known = asciiState_ == 1 ? before : cpCount_;
+            const size_t count = whole && !stillAscii && known < kUnknown ? known + utf8::length(more) : kUnknown;
             text_ += more;
             hashKnown_ = false;
-            if (asciiState_ == 1 && isAscii(more.data(), more.size()))
+            if (stillAscii)
                 return;
             if (asciiState_ == 1)
                 asciiState_ = 0;
-            cpCount_ = kUnknown;
-            cursorCp_ = 0;
-            cursorByte_ = 0;
+            cpCount_ = count < kUnknown ? static_cast<uint32_t>(count) : kUnknown;
+            if (indexed_)
+            {
+                uint32_t *const old = index_;
+                const uint32_t cp = old[0], byte = old[1];
+                delete[] old;
+                indexed_ = false;
+                cursor_[0] = cp;
+                cursor_[1] = byte;
+            }
+            if (!whole)
+                cursor_[0] = cursor_[1] = 0;
         }
 
         bool ascii() const
@@ -252,11 +274,26 @@ namespace cuff
         {
             if (ascii())
                 return cp < text_.size() ? cp : text_.size();
+            // From the place found last, or from the start. Going back in a long text (overlapping slices, a loop from the
+            // end) would count from its start every time, so the first such step makes an index of every kStep-th
+            // character, and no place is then more than kStep steps away.
+            if (!indexed_ && cp < cursor_[0] && cp > kStep)
+                makeIndex();
+            uint32_t *const last = indexed_ ? index_ : cursor_;
             size_t idx = 0, off = 0;
-            if (cursorCp_ <= cp)
+            if (last[0] <= cp)
             {
-                idx = cursorCp_;
-                off = cursorByte_;
+                idx = last[0];
+                off = last[1];
+            }
+            if (indexed_)
+            {
+                const size_t mark = (cp < cpCount_ ? cp : cpCount_) / kStep;
+                if (mark * kStep > idx)
+                {
+                    idx = mark * kStep;
+                    off = index_[1 + mark];
+                }
             }
             const size_t n = text_.size();
             while (idx < cp && off < n)
@@ -270,8 +307,8 @@ namespace cuff
             // kMaxStringBytes); a longer one, from a host, is counted again from its start each time.
             if (off < kUnknown)
             {
-                cursorCp_ = static_cast<uint32_t>(idx);
-                cursorByte_ = static_cast<uint32_t>(off);
+                last[0] = static_cast<uint32_t>(idx);
+                last[1] = static_cast<uint32_t>(off);
             }
             return off;
         }
@@ -291,13 +328,55 @@ namespace cuff
     private:
         static constexpr uint32_t kUnknown = static_cast<uint32_t>(-1);
 
+        static constexpr size_t kStep = 64;
+
         std::string text_;
+        // The place offsetOf() found last, as a character and its byte; or, for a text that has an index (`indexed_`),
+        // an array that starts with those two and goes on with the byte of character 64, 128, 192 and so on.
+        union
+        {
+            mutable uint32_t cursor_[2] = {0, 0};
+            mutable uint32_t *index_;
+        };
         mutable uint32_t hash_ = 0;
-        mutable bool hashKnown_ = false;
         mutable uint32_t cpCount_ = kUnknown;
-        mutable uint32_t cursorCp_ = 0;
-        mutable uint32_t cursorByte_ = 0;
+        mutable bool hashKnown_ = false;
+        mutable bool indexed_ = false;
         mutable int8_t asciiState_ = -1;
+
+        // Without memory for an index, or for a text too long for 32 bits, the text is counted through instead.
+        void makeIndex() const
+        {
+            const size_t count = codepoints();
+            if (text_.size() >= kUnknown)
+                return;
+            uint32_t *const made = new (std::nothrow) uint32_t[2 + count / kStep];
+            if (!made)
+                return;
+            made[0] = cursor_[0];
+            made[1] = cursor_[1];
+            size_t off = 0;
+            for (size_t cp = 0; cp < count; ++cp)
+            {
+                if (cp != 0 && cp % kStep == 0)
+                    made[1 + cp / kStep] = static_cast<uint32_t>(off);
+                off += utf8::seqLen(static_cast<unsigned char>(text_[off]));
+            }
+            if (count != 0 && count % kStep == 0)
+                made[1 + count / kStep] = static_cast<uint32_t>(text_.size());
+            index_ = made;
+            indexed_ = true;
+        }
+
+        // False when one of the last bytes starts a character that the text ends inside of.
+        bool endsWhole() const
+        {
+            const size_t n = text_.size();
+            for (size_t back = 1; back <= 3 && back <= n; ++back)
+                if (utf8::seqLen(static_cast<unsigned char>(text_[n - back])) > back)
+                    return false;
+            return true;
+        }
 
         bool scanAscii() const { return isAscii(text_.data(), text_.size()); }
 

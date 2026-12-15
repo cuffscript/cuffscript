@@ -26,11 +26,23 @@ If the same fact is written in two places, one of them goes stale. So every fact
 - **Library functions** are discovered from the engine; the [function index](../reference/functions.md) is generated and each library
   page must cover its functions.
 - **Command-line help** is the program's own `--help`, embedded in [`cuffc`](../reference/cuffc.md) and [`cuffsh`](../reference/cuffsh.md).
+- **The reason for a decision** lives in the [design notes](../internals/design-notes.md).
 - **The language** is defined once, in the [language reference](../reference/language.md); guides teach it and link to it.
 
 A guide, an FAQ or a summary page may state a fact again in a sentence when the reader needs it there to follow the text. What it must not carry is the
 detail: the full rule, a table or a number stays in the home, and the sentence links to it. Before finishing a change to behaviour, search the
 documentation for the words that describe it (`grep -rn` over `docs`, the root pages and the READMEs), so that a restatement is not left saying the old thing.
+
+A figure that someone would have to measure again by hand (the size of a library, the time of a benchmark) does not go into a page: it is stale after
+the next change, and nothing notices. Say how to measure it. A figure that shows why a change was made belongs in the changelog, where it is
+true of its release for ever.
+
+## Design notes and the changelog
+
+- The **changelog** says what changed for someone who uses the project, one or two sentences for each change. What was run to check a release is one sentence.
+- The **design notes** hold a decision that someone will ask about again: what was chosen, what was not, and why, in a few lines. A bug fix rarely needs one.
+  When a decision is replaced, rewrite its entry; do not add a second one beside it.
+- The [archive](../internals/design-notes-archive.md) is closed.
 
 ## Generated parts
 
@@ -49,6 +61,11 @@ python3 tools/docs.py generate
 ```
 
 and commit the result. CI runs `python3 tools/docs.py check`, which fails if a generated part is stale.
+
+## Each page for its reader
+
+A page answers the questions of the person who opens it, and leaves the rest to a link: the security policy is for someone who reports a vulnerability, the installation guide for someone who
+wants to run CuffScript, the README of a package for someone who uses the package. How something is built, or why it was decided, is for contributors and goes under `docs/contributing/` or `docs/internals/`.
 
 ## Runnable examples
 
@@ -73,8 +90,20 @@ Link to a page, not to a line. When you rename or move a file, `tools/docs.py ch
 - Plain, present-tense English, addressed to the reader ("you"), with short sentences.
 - Say what something is for before how it works. Put the commonest case first.
 - Examples that run beat examples that look right. Use the real output.
-- Describe behaviour, not history. History belongs in the [changelog](../CHANGELOG.md) and in the [design notes](../internals/design-notes.md).
+- Describe behaviour, not history. History belongs in the [changelog](../CHANGELOG.md).
 - Do not copy a table from the code or from another page. Generate it, or link to it.
+
+## What the check covers
+
+`python3 tools/docs.py check` fails when
+
+- a generated part is stale, or a limit's value is written outside its generated page;
+- a library function is undocumented, or a page documents one that does not exist;
+- a relative link or a heading anchor does not resolve;
+- an example does not do what the page shows;
+- the version differs between `cli/Version.h`, `npm/package.json` and the changelog;
+- the list of libraries that a build can leave out (`engine/dlc/libraries.txt`) disagrees with the engine, or a build file has a list of its own;
+- `engine/`, `main.cpp` or `wasm/` includes a file of `cuffsh` or the IDE.
 
 ## When you change something
 

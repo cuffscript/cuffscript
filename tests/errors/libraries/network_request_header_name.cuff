@@ -1,0 +1,3 @@
+note: E4-025: a header name is made of letters, digits and a few signs
+use DLC:network
+network_request("GET", "http://example.com/", {"X-Note: a\r\nX-Injected": "1"})

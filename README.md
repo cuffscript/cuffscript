@@ -59,7 +59,7 @@ On Windows with MinGW:
 mingw32-make -f Makefile.win
 ```
 
-The executable is `cuffc` on Linux/macOS and `cuffc.exe` on Windows. The interactive shell is built separately with `./cli/build.sh` (`cli\build.bat` on Windows). `android/` builds both for Android, and `make EXCLUDE_DLC="network hardware"` leaves libraries a device has no use for out of the binary ([Building](docs/contributing/building.md#leaving-libraries-out)).
+The executable is `cuffc` on Linux/macOS and `cuffc.exe` on Windows. The interactive shell is built separately with `./cli/build.sh` (`cli\build.bat` on Windows). [Building](docs/contributing/building.md) has every other target and option.
 
 ### Run a Script
 
@@ -141,7 +141,7 @@ Everything is under [`docs/`](docs/README.md), organised by what you are trying 
 | Learn the language                 | [A tour of the language](docs/guide/language-tour.md), [classes and objects](docs/guide/classes-and-objects.md), [the cookbook](docs/guide/cookbook.md), [the FAQ](docs/guide/faq.md)                                                                                                   |
 | Look something up                  | [Language reference](docs/reference/language.md), [classes](docs/reference/classes.md), [grammar](docs/reference/grammar.md), [libraries](docs/reference/dlc/README.md), [patterns](docs/reference/patterns.md), [errors](docs/reference/errors.md), [limits](docs/reference/limits.md) |
 | Use the shell or the runner        | [`cuffsh`](docs/reference/cuffsh.md), [`cuffc`](docs/reference/cuffc.md)                                                                                                                                                                                                                |
-| Embed the engine in a C++ program  | [Embedding the engine](docs/guide/embedding.md), [C++ API](docs/reference/cpp-api.md), [security policy](SECURITY.md)                                                                                                                                                                   |
+| Embed the engine in a C++ program  | [Embedding the engine](docs/guide/embedding.md), [C++ API](docs/reference/cpp-api.md), [running untrusted scripts](docs/guide/untrusted-scripts.md)                                                                                                                                                         |
 | Understand how it works            | [Architecture](docs/internals/architecture.md), [source map](docs/internals/source-map.md)                                                                                                                                                                                              |
 | Contribute                         | [Contributing](CONTRIBUTING.md)                                                                                                                                                                                                                                                         |
 
@@ -169,11 +169,11 @@ Questions, bug reports and proposals are welcome: see [Getting help](SUPPORT.md)
 ## Tests
 
 ```sh
-make
-bash tests/run.sh
+bash run_all_tests.sh                  # Linux, macOS
+powershell -File run_all_tests.ps1     # Windows
 ```
 
-On Windows, use `mingw32-make -f Makefile.win` followed by `powershell -File tests\run.ps1`. The shell, the documentation and the sanitizer builds have their own checks; see [Testing](docs/contributing/testing.md).
+It builds everything and runs every suite; a suite whose Python packages are missing is skipped and says so. See [Testing](docs/contributing/testing.md).
 
 ## License
 

@@ -57,6 +57,8 @@ _This table is generated from the engine's library tables by `tools/docs.py`. Ch
 | [`hash_sha256`](dlc/hash.md) | `DLC:hash` |  |
 | [`hash_sha512`](dlc/hash.md) | `DLC:hash` |  |
 | [`hash_to_bytes`](dlc/hash.md) | `DLC:hash` |  |
+| [`hash_url_decode`](dlc/hash.md) | `DLC:hash` |  |
+| [`hash_url_encode`](dlc/hash.md) | `DLC:hash` |  |
 | [`hw_analog`](dlc/hardware.md) | `DLC:hardware` |  |
 | [`hw_battery`](dlc/hardware.md) | `DLC:hardware` |  |
 | [`hw_beep`](dlc/hardware.md) | `DLC:hardware` |  |
@@ -121,6 +123,7 @@ _This table is generated from the engine's library tables by `tools/docs.py`. Ch
 | [`math_trunc`](dlc/math.md) | `DLC:math` | `trunc` |
 | [`network_get`](dlc/network.md) | `DLC:network` |  |
 | [`network_post`](dlc/network.md) | `DLC:network` |  |
+| [`network_request`](dlc/network.md) | `DLC:network` |  |
 | [`pack_decode`](dlc/pack.md) | `DLC:pack` |  |
 | [`pack_encode`](dlc/pack.md) | `DLC:pack` |  |
 | [`pack_length`](dlc/pack.md) | `DLC:pack` |  |

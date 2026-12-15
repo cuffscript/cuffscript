@@ -1,0 +1,3 @@
+note: E4-025: the case of a header name does not matter, so these are one header
+use DLC:network
+network_request("GET", "http://example.com/", {"Accept": "text/csv", "accept": "text/html"})

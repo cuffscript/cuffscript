@@ -65,7 +65,7 @@ or a malformed value. The engine options (`--root`, `--max-steps`, `--timeout`, 
 `parseEngineOption` ([C++ API](cpp-api.md#command-line-options)).
 
 A host that runs scripts it did not write should always give `--max-steps` and `--timeout`, because the engine has no budget unless one is set.
-[Security](../../SECURITY.md) explains the rest.
+[Running untrusted scripts](../guide/untrusted-scripts.md) explains the rest.
 
 ## Output streams
 

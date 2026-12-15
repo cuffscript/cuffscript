@@ -69,6 +69,8 @@ E4-044 hw_led() is not supported on this device
 
 (This is what a program prints where the host gives no hardware, as `cuffc` without `--hardware`.)
 
+A call into the host does not wait the way a task does: a host function that takes long holds the whole program up.
+
 ## What `--hardware` gives
 
 | Part | Linux | Windows | macOS |

@@ -2,8 +2,7 @@
 
 ## Before you tag
 
-1. Run everything: `bash tests/run.sh`, `cli/tests/run_tests.sh`, and `python3 tools/docs.py check --require-binaries`. On
-   Windows, `tests\run.ps1` and `cli\tests\run_tests.ps1`.
+1. Run everything: `bash run_all_tests.sh`, and on Windows `run_all_tests.ps1` ([Testing](testing.md#everything-at-once)). Nothing may be skipped.
 2. Build with the strict flags on each compiler family you support (see [Building](building.md#checking-a-build-the-way-ci-does)).
 3. Set the version with `python3 sync-version.py 1.2.3`, run from the repository root (with no number it shows the version each
    file holds). It writes the number into the two places it is kept, which the documentation check requires to agree with each
@@ -13,7 +12,7 @@
 
    The changelog is not one of them: its entry is written when the release is published (see below). Until that entry is merged,
    the documentation check fails on the version, so the commit that sets it also lists `docs-check.yaml` in `.workflowignore`
-   ([Continuous integration](ci.md#skipping-a-workflow-for-one-commit)), and the changelog pull request takes that line out again.
+   ([Continuous integration](ci.md#skipping-a-workflow-for-one-commit)), and the changelog pull request takes that line out again in a commit of its own.
 4. Regenerate the docs if anything they are generated from changed: `python3 tools/docs.py generate`.
 
 ### A release that breaks programs
@@ -53,7 +52,7 @@ the style of the existing entries:
 - **Added: ...** / **Changed: ...** for the rest. Name behaviour changes plainly ("**Behavior change:** ...").
 ```
 
-Describe what a user will see, not which files changed. Group related changes in one bullet. If you add the entry by hand
+End with one sentence that says what the release was checked with. Describe what a user will see, not which files changed. Group related changes in one bullet. If you add the entry by hand
 instead of through the release, do not also publish a release with the same body, or the workflow will add it a second time.
 
 ## npm

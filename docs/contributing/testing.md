@@ -10,6 +10,29 @@ There are three test suites, one tool test and one documentation check. All of t
 
 Build first: `make` for the first two, plus `cli/build.sh` for the shell tests.
 
+## Everything at once
+
+```sh
+bash run_all_tests.sh               # Linux, macOS
+```
+
+```powershell
+powershell -File run_all_tests.ps1  # Windows
+```
+
+It builds `cuffc` and `cuffsh`, runs each suite of this page in turn and ends with a table of the results. The names of suites run only those: `bash run_all_tests.sh engine docs`.
+
+| Suite | Runs |
+| :--- | :--- |
+| `engine` | [The engine and language suite](#the-engine-and-language-suite) |
+| `coverage` | [What the tests leave out](#what-the-tests-leave-out) |
+| `shell` | [The shell suite](#the-shell-suite) |
+| `docs` | [The documentation checks](#documentation-checks) |
+| `macos` | [The macOS compile check](#macos-without-a-mac) |
+
+A suite whose Python packages are missing is **skipped**, not passed: the table says so, and how to install them. The Python of a `.venv` in the project root is used when there is one, or
+the one that `PYTHON` names.
+
 ## The engine and language suite
 
 `bash tests/run.sh` (Windows: `powershell -File tests\run.ps1`; the two print the same sections and summary) runs, in order:
@@ -59,19 +82,21 @@ checker before sending a change. `--list` also prints the first tests that cover
 
 | File | Protects |
 | :--- | :--- |
-| `regex_test.cpp` | The pattern engine on its own, without the language around it. |
-| `syntax_test.cpp` | The grammar, production by production: what the parser accepts, what it rejects, and the hint it gives for a spelling it recognises but does not accept. The programs are parsed, never run. |
-| `classes_test.cpp` | The object model: that each interpreter owns its classes, what an `Engine` keeps between entries, the order in which an object is made, how `with` looks a name up, private access, and how errors become objects. |
-| `builtins_test.cpp` | The built-in functions that touch the process's streams or shared state: `input()` and `DLC:random`. |
-| `error_snippet_test.cpp` | The error report: caret placement, which line an error is on, which text it is drawn from (a module, an earlier entry of an `Engine`, for every way a function can fail), and that a reported line and column always agree with the offset. |
-| `phenomena_test.cpp` | What has been printed when an error ends a run: a syntax error stops everything, a runtime error keeps the earlier lines, a task that has not run is dropped. The rest of [Phenomena](../guide/phenomena.md) is in `tests/cases/phenomena/`. |
-| `limits_test.cpp` | The limits and how they relate: long chains, the call depth, what does and does not use native stack, the stack plan, how the stack that is left is measured and kept (per thread, and anew when the stack limit changes), a small real thread stack, and the limits on classes, members and inheritance depth. |
-| `dlc_guards_test.cpp` | The network and filesystem guards: which addresses a request may reach, how a URL is read and where a redirect leads, a request made while the process has more than 1024 files open, and what the filesystem functions may touch. |
-| `locale_test.cpp` | That a script means the same whatever locale the host process has set: numbers read and written with `.` under a locale that writes `,`, and letter case under one in which the upper case of `i` is not `I`. Each half runs where the machine has such a locale and says when it was skipped. |
-| `threads_test.cpp` | Several threads, each with its own `Engine`, parsing and running at the same time, including programs that declare classes and make objects. It exercises the locked structures the engines share: the identifier table, the generator behind `DLC:random` and the table that numbers the engines' records of their values. Built with `-fsanitize=thread` it reports a data race in any of them. |
-| `embedding_test.cpp` | What a host does with an `Engine` besides handing it text: `call`, `get` and `set`, host functions and their errors, `reset`, re-entry refused, the 5.x names, and freeing cycles (what the program and the host still hold stays). |
-| `tasks_test.cpp` | Tasks from the host's side: the step and time budgets while tasks wait, an engine used again after tasks failed in every way, host calls that start and await tasks, and 40 network requests that overlap against a server in the test. |
-| `hardware_test.cpp` | `DLC:hardware` from the host's side: what each function passes to the host and gives back, what reaches the script when the host throws or gives a value out of range, a host that gives nothing or one direction of a part, and what `--hardware` reads from a `/sys` of the test's own. |
+| `regex_test.cpp` | The pattern engine on its own. |
+| `syntax_test.cpp` | The grammar, production by production, and the hints for spellings that are refused. |
+| `classes_test.cpp` | The object model, and how errors become objects. |
+| `builtins_test.cpp` | `input()` and `DLC:random`. |
+| `error_snippet_test.cpp` | The error report: the line, the caret and the text it is drawn from. |
+| `phenomena_test.cpp` | What has been printed when an error ends a run. |
+| `limits_test.cpp` | The limits, how they relate, and the native stack. |
+| `dlc_guards_test.cpp` | Which addresses a request may reach, how a URL is read, and the filesystem sandbox. |
+| `locale_test.cpp` | That a script means the same in every locale. |
+| `threads_test.cpp` | One `Engine` on each of several threads; build it with `-fsanitize=thread`. |
+| `embedding_test.cpp` | What a host does with an `Engine`. |
+| `network_test.cpp` | `DLC:network` against a server in the test. |
+| `text_test.cpp` | Finding and counting characters, `list_unique`, and that their time grows with the size and not its square. |
+| `tasks_test.cpp` | Budgets, failures and host calls while tasks wait, and requests that overlap. |
+| `hardware_test.cpp` | `DLC:hardware` from the host's side. |
 
 ## The shell suite
 
@@ -118,11 +143,7 @@ checks and the manual checklist it prints at the end cover the shell. CI runs th
 
 ## Documentation checks
 
-`python3 tools/docs.py check` verifies that the generated pages are current, that every library function is documented and
-nothing documented is missing from the code, that every relative link and heading anchor resolves, that no limit's value is
-written outside the generated page, that the version is the same everywhere, that the list of libraries a build can leave out (`engine/dlc/libraries.txt`) agrees with the engine and is the only one, that nothing in
-`engine/`, `main.cpp` or `wasm/` includes a file of `cuffsh` (`cli/`) or the IDE (`ide/`), and that every runnable example in the docs
-produces the output shown. See [Documentation](documentation.md).
+`python3 tools/docs.py check` verifies the documentation against the code and runs its examples. [Documentation](documentation.md#what-the-check-covers) lists what it looks at.
 
 ## Sanitizers
 
@@ -201,6 +222,20 @@ A test that stops because one of them is unknown (`use DLC:network` is `E5-004`,
 left out, and every other test must pass exactly as in the full build. A unit test that names one of the libraries is not built.
 The runner first checks that the binary really is without them, so a binary built without `EXCLUDE_DLC` cannot pass for one.
 `Build and test` runs this on Linux with every library that can be left out left out.
+
+## macOS without a Mac
+
+`tests/macos/compile.py` compiles and links `cuffc`, `cuffsh`, the embedding example and every unit test for macOS, for Apple silicon and
+for Intel, on Windows or Linux. It uses [Zig](https://ziglang.org), whose C++ compiler is Clang with the macOS headers and libc++:
+
+```sh
+python3 -m pip install -r tests/macos/requirements.txt    # once, about 400 MB; or install Zig itself
+python3 tests/macos/compile.py
+```
+
+It finds what a build on Linux cannot: an error in the `__APPLE__` code, a call or a header that only Linux has, an `#include` that only
+libc++ needs, a function that macOS does not have. The first run takes several minutes, and needs the network only for installing Zig. Nothing is run, so it does not replace the
+macOS runner of `Build and Test`, which runs the whole suite. Run it before a change to code that depends on the platform.
 
 ## Android without a device
 

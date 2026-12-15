@@ -1,0 +1,3 @@
+note: E4-005: a header is text
+use DLC:network
+network_request("GET", "http://example.com/", {"X-Count": 3})

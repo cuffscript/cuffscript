@@ -39,3 +39,14 @@ note: a signature is checked with hash_equal, which does not stop at the first d
 str mac = hash_hmac_sha256("secret", "payload")
 print(hash_equal(mac, hash_hmac_sha256("secret", "payload")), hash_equal(mac, hash_hmac_sha256("secret", "payload!")), hash_equal("a", "ab"))
 print(hash_base64_encode(hash_hex_decode(hash_sha256("abc"))))
+
+note: percent-encoding: the unreserved characters of RFC 3986 stay, every other byte is %XX
+print(hash_url_encode("AZaz09-._~"), hash_url_encode(" !\"#$%&'()*+,/:;<=>?@[\\]^`{|}"))
+print(hash_url_encode("커프 a"), hash_url_encode([0, 10, 127, 255]), length(hash_url_encode("")))
+print(hash_url_decode("%EC%BB%A4%ED%94%84%20a"), hash_url_decode("%ec%bb%a4+b c"), hash_url_decode("%2525"))
+print(hash_to_bytes(hash_url_decode(hash_url_encode(noise))) is noise)
+loop each str bad in ["%", "%4", "ab%zz", "%4g"] do:
+    print(hash_url_decode(bad)) or_else as Error e do:
+        print(e.code, e.message)
+    end
+end

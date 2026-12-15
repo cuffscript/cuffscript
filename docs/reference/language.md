@@ -14,7 +14,7 @@ program may contain, what each construct means, and what a script can rely on wh
   generated from, or checked against, the engine itself.
 - [Design notes](../internals/design-notes.md): how this engine behaves where the language leaves room,
   why, and how that changed over time.
-- [Security policy](../../SECURITY.md): what a host that runs untrusted scripts must configure.
+- [Running untrusted scripts](../guide/untrusted-scripts.md): what a host that runs untrusted scripts must configure.
 - [Extending the engine](../contributing/extending.md): how to add features.
 
 **Contents**
@@ -1001,7 +1001,7 @@ Each library has its own page in the [library reference](dlc/README.md), and
 
 A host can switch `DLC:network` and `DLC:filesystem` off, and nothing a library does can leave the sandbox described in
 [section 9.2](#92-your-own-modules-use--from-). Both act on the outside world and are described together with their
-risks in [the security policy](../../SECURITY.md); [the rules for libraries](dlc/README.md#libraries-that-reach-outside-the-program) say what a switched-off library does.
+risks in [Running untrusted scripts](../guide/untrusted-scripts.md); [the rules for libraries](dlc/README.md#libraries-that-reach-outside-the-program) say what a switched-off library does.
 
 ---
 

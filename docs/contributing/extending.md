@@ -334,5 +334,5 @@ the language defines a module-load command as one line (`language.md`, section 9
 Comments in `engine/` record only "what the code alone cannot tell you", in a line
 or two — lifetime/ordering invariants, platform quirks, stack-safety limits, and the
 reason for a non-obvious check. Let names and code say "what it does", and put long
-explanations in this document or in `design-notes.md` (see section 39).
+explanations in this document or in the [design notes](../internals/design-notes.md).
 When you change a feature, fix the document entry that explains it as well.

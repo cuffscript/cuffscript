@@ -167,14 +167,14 @@ print(total)
 
 **How do I read a file?** `use DLC:filesystem`, then `file_read` or `file_readlines`. Files must be inside the script's folder. See [`DLC:filesystem`](../reference/dlc/filesystem.md).
 
-**How do I make an HTTP request?** `use DLC:network`, then `network_get` or `network_post`. It is plain HTTP only: there is no TLS, so `https://` addresses are refused. See [`DLC:network`](../reference/dlc/network.md).
+**How do I make an HTTP request?** `use DLC:network`, then `network_get`, `network_post`, or `network_request` for other methods (`PUT`, `DELETE`) and for headers. It is plain HTTP only: there is no TLS, so `https://` addresses are refused. See [`DLC:network`](../reference/dlc/network.md).
 
 **Is the random generator suitable for passwords?** No. See [`DLC:random`](../reference/dlc/random.md).
 
 ## Running other people's scripts
 
 **Is it safe to run a script I did not write?** The engine is built so that a script can fail but not crash the host, and file and network access are confined or can be switched off. It does **not** stop a script from running forever unless you tell it to. Give `--max-steps` and `--timeout`, switch off what the script does not need with
-`--no-network` and `--no-filesystem`, and read [Security](../../SECURITY.md).
+`--no-network` and `--no-filesystem`, and read [Running untrusted scripts](untrusted-scripts.md).
 
 **My script hangs.** A loop that never ends. Run it with `--timeout 2000` and it ends with an error that shows where it was.
 

@@ -18,6 +18,7 @@ The documentation is organised by what you are trying to do. If you are new, sta
 | [Errors and debugging](guide/errors-and-debugging.md) | Reading an error report, `or_else`, the common errors, finding a bug |
 | [Modules](guide/modules.md) | Splitting a program into files, and the sandbox |
 | [Embedding the engine](guide/embedding.md) | Using CuffScript from a C++ program, and in the browser |
+| [Running untrusted scripts](guide/untrusted-scripts.md) | What to switch off and what to limit for scripts you did not write |
 | [FAQ](guide/faq.md) | The questions beginners ask first |
 
 ## Reference: look it up
@@ -49,7 +50,7 @@ The documentation is organised by what you are trying to do. If you are new, sta
 | [The error model](internals/error-model.md) | What an error is, and who catches it |
 | [Resource limits](internals/resource-limits.md) | Stack, recursion and memory safety |
 | [The shell's architecture](internals/shell-architecture.md) | How `cuffsh` is built |
-| [Design notes](internals/design-notes.md) | The history of individual decisions |
+| [Design notes](internals/design-notes.md) | Why the language and the engine are the way they are, with an [archive](internals/design-notes-archive.md) of how each decision was made |
 
 ## Contributing
 

@@ -36,6 +36,7 @@ hexadecimal text. A wrong type is `E4-005`, a list item that is not a byte is `E
 | `hash_hex_encode(data)`, `hash_hex_decode(text)` | Base16: two lowercase digits per byte; decoding takes either case and an even number of digits (`E4-025` otherwise). |
 | `hash_base64_encode(data)`, `hash_base64_decode(text)` | Base64 (RFC 4648, section 4), with `=` padding. Decoding accepts the text with or without its padding, and is `E4-025` for a character outside the alphabet, padding in the wrong place, or a length that Base64 cannot have. |
 | `hash_base64url_encode(data)`, `hash_base64url_decode(text)` | The URL-safe Base64 (section 5): `-` and `_` in place of `+` and `/`, written without padding, as JSON Web Tokens and URLs use it. |
+| `hash_url_encode(data)`, `hash_url_decode(text)` | [Percent-encoding](#percent-encoding) (RFC 3986), for text inside a URL. Not to be confused with the URL-safe Base64 above. |
 | `hash_to_bytes(text)` | The bytes of a `str`, as a list of numbers. |
 | `hash_from_bytes(bytes)` | A `str` made of those bytes. |
 
@@ -63,6 +64,30 @@ aGVsbG8= hello 6869
 
 A hash of raw bytes rather than of their hexadecimal text, as many web APIs want, is `hash_hex_decode` of it:
 `hash_base64_encode(hash_hex_decode(hash_sha256(data)))`.
+
+## Percent-encoding
+
+A URL gives some characters a meaning (`/`, `?`, `&`, `=`, `#`, `%`) and leaves others out altogether (a space, letters that are not ASCII). To
+put any text into one, `hash_url_encode` keeps the letters and digits of ASCII and `-`, `.`, `_` and `~`, and writes every other byte as
+`%` and two hexadecimal digits. `hash_url_decode` turns each `%XX`, in either case, back into its byte.
+
+```cuff
+use DLC:hash
+str query = "q=" + hash_url_encode("salt & pepper") + "&city=" + hash_url_encode("서울")
+print(query)
+print(hash_url_decode("salt%20%26%20pepper"), hash_url_decode("100%25"))
+```
+
+```output
+q=salt%20%26%20pepper&city=%EC%84%9C%EC%9A%B8
+salt & pepper 100%
+```
+
+- **Encode each value, not the whole URL.** `hash_url_encode("http://example.com/")` is `http%3A%2F%2Fexample.com%2F`, which is right for an
+  address that is itself a value in a query and wrong for one to be requested. For a path, encode each part and join them with `/`.
+- **`+` stands for itself.** An HTML form writes a space in a query as `+`. Encoding never writes one, since `%20` is understood everywhere, and
+  decoding leaves a `+` as it is; for text that came from a form, use `hash_url_decode(text.replace_all(p"\+", " "))`.
+- A `%` that two hexadecimal digits do not follow is `E4-025`. Any other character is taken as it is, even one that a URL should not contain.
 
 ## What this library does not do
 

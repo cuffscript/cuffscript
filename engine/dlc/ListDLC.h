@@ -7,6 +7,68 @@
 namespace cuff
 {
 
+    // A hash for list_unique: equal values have equal hashes. All of a list or a map is looked at, but only some of what is
+    // inside its elements, so that the work stays in proportion to the value; values that differ only further down share a
+    // hash and are told apart by comparing them.
+    inline uint64_t valueHash(const Value &v, int depth = 0)
+    {
+        constexpr size_t kInside = 8;
+        constexpr int kDepth = 3;
+        const texthash::Key &key = texthash::key();
+        uint64_t h = texthash::mix64(key.k0 ^ static_cast<uint64_t>(v.type()));
+        auto add = [&h](uint64_t x) { h = texthash::mix64(h * 31 + x); };
+        switch (v.type())
+        {
+        case ValueType::Number:
+        {
+            const double d = v.asNumber() == 0 ? 0 : v.asNumber(); // -0 is equal to 0
+            uint64_t bits;
+            std::memcpy(&bits, &d, sizeof bits);
+            add(bits);
+            break;
+        }
+        case ValueType::Boolean:
+            add(v.asBool() ? 1 : 2);
+            break;
+        case ValueType::Str:
+            add(v.asStrData().hash());
+            break;
+        case ValueType::List:
+        {
+            const auto &items = v.asList()->items;
+            add(items.size());
+            if (depth < kDepth)
+                for (size_t k = 0; k < items.size() && (depth == 0 || k < kInside); ++k)
+                    add(valueHash(items[k], depth + 1));
+            break;
+        }
+        case ValueType::Map:
+        {
+            const ValueMap &map = *v.asMap();
+            const auto &keys = map.keys();
+            const auto &values = map.values();
+            uint64_t sum = keys.size(); // a sum, since two equal maps may hold their keys in different orders
+            if (depth < kDepth && (depth == 0 || keys.size() <= kInside))
+                for (size_t k = 0; k < keys.size(); ++k)
+                    sum += texthash::mix64(texthash::of(keys[k]) * 31ULL + valueHash(values[k], depth + 1));
+            add(sum);
+            break;
+        }
+        case ValueType::Match:
+            add(texthash::of(v.asMatch()->wholeMatch));
+            break;
+        case ValueType::Pattern:
+            add(texthash::of(v.asPattern()->source));
+            break;
+        case ValueType::Object:
+            add(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(v.asObject().get())));
+            break;
+        default:
+            break;
+        }
+        return h;
+    }
+
     inline void registerListDLC(std::unordered_map<std::string, NativeFn> &reg)
     {
         reg["list_sort"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
@@ -86,11 +148,13 @@ namespace cuff
 
             // Values of two types are never equal, so each type is kept apart: numbers and strings in hash sets (a str's
             // hash is keyed per process, so text from outside cannot crowd one place), booleans and `empty` by a flag,
-            // and only lists, maps and the rest are compared one by one, with the others of their kind.
+            // and lists, maps and the rest by a hash of what they hold. One list that stands in many places is looked
+            // at once.
             std::unordered_set<double> numbers;
             std::unordered_set<std::string_view, texthash::Hasher> strings;
             bool seenTrue = false, seenFalse = false, seenEmpty = false;
-            std::vector<const Value *> others;
+            std::unordered_multimap<uint64_t, const Value *> others;
+            std::unordered_set<const void *> met;
             for (const auto &v : src)
             {
                 bool fresh;
@@ -111,11 +175,21 @@ namespace cuff
                     seenEmpty = true;
                     break;
                 default:
-                    fresh = std::none_of(others.begin(), others.end(), [&](const Value *existing)
-                                         { return valuesEqual(*existing, v, loc); });
+                {
+                    const void *where = v.isList() ? static_cast<const void *>(v.asList().get())
+                                        : v.isMap() ? static_cast<const void *>(v.asMap().get())
+                                                    : nullptr;
+                    fresh = !where || met.insert(where).second;
+                    if (!fresh)
+                        break;
+                    const uint64_t h = valueHash(v);
+                    const auto alike = others.equal_range(h);
+                    fresh = std::none_of(alike.first, alike.second, [&](const auto &known)
+                                         { return valuesEqual(*known.second, v, loc); });
                     if (fresh)
-                        others.push_back(&v);
+                        others.emplace(h, &v);
                     break;
+                }
                 }
                 if (fresh)
                     out->items.push_back(v);

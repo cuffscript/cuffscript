@@ -142,4 +142,4 @@ A host can switch the library off with `--no-filesystem`; every call then raises
 [all libraries](README.md#libraries-that-reach-outside-the-program).
 
 What the library can reach, and what it deliberately does not protect against, is described in the
-[security policy](../../../SECURITY.md).
+guide to [running untrusted scripts](../../guide/untrusted-scripts.md#files).

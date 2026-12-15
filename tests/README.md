@@ -1,18 +1,15 @@
 # `tests/`
 
-The engine and language test suite. It is run by `tests/run.sh` (Linux, macOS) and `tests/run.ps1` (Windows, and PowerShell 7 anywhere), which print the same sections and the same summary.
-
-| Directory | Contents | A test is |
-| :--- | :--- | :--- |
-| `unit/` | C++ unit tests | A `.cpp` file with a `main()`. It is compiled and run; a non-zero exit fails it, and the last line of its output is shown. |
-| `cases/<area>/` | Programs with their exact output | `name.cuff` and `name.expected`; the output must match exactly. |
-| `errors/<area>/` | Programs that must fail | `name.cuff` and, optionally, `name.expected_code` with the error code it must fail with. A file `name.args` holds command-line options for the run (for example `--no-network`). |
+The engine and language test suite. Run it with `bash tests/run.sh` (Linux, macOS) or `powershell -File tests\run.ps1` (Windows), after building `cuffc`; `run_all_tests` in the
+project root runs this suite and all the others. [Testing](../docs/contributing/testing.md) says what each section does, how to add a test and what each unit test protects.
 
 A folder called `fixtures/` holds files that a test loads (modules, for instance) and is never run on its own.
 
 The runners also run the numbered programs in `examples/` (every one whose name starts with a digit), with their `.expected` output, and the programs in `examples/error_cases/`, with the codes in their `.expected_code` files.
 
 `fuzz.py` is not part of a run of the suite: it compares two builds of `cuffc` on random programs ([Testing](../docs/contributing/testing.md#the-machines-other-routes)).
+
+Nor is `macos/`, which compiles everything for macOS on a machine that is not a Mac ([Testing](../docs/contributing/testing.md#macos-without-a-mac)).
 
 ## Areas
 
@@ -44,13 +41,3 @@ python3 tests/coverage.py --list   # and, for the rest, the first tests that do
 ```
 
 The checker asks the engine what it contains and reports an error code that no test expects, a library function that no program calls, a built-in method that is never called as `.name(`, and a grammar production that belongs to no area. A gap that cannot be closed is written in `coverage_exceptions.txt` with its reason. A change that adds an error code, a function or a production is not finished until this passes.
-
-```sh
-make                                   # build cuffc first
-bash tests/run.sh                      # Linux, macOS
-powershell -File tests\run.ps1         # Windows
-```
-
-A passing run ends with a summary line of the form `N passed, 0 failed`. Set `CUFFC` to test another binary (a sanitizer build, for example) and `UNIT_FLAGS` to change how the unit tests are compiled.
-
-How the suites work, how to add a test, what each unit test protects, sanitizers and what CI runs are in [Testing](../docs/contributing/testing.md). The interactive shell has its own tests in `cli/tests/`.

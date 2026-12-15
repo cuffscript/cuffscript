@@ -57,20 +57,11 @@ One logical change per pull request makes it faster to review and easier to undo
 ### Checks to run
 
 ```sh
-make && bash tests/run.sh                    # the engine and language suite
-python3 tools/docs.py check                   # the documentation is still true
-python3 tests/coverage.py                     # every error code, function, method and grammar production has a test
+bash run_all_tests.sh engine coverage docs     # on Windows: powershell -File run_all_tests.ps1 engine coverage docs
 ```
 
-If you touched `cli/` (the shell), also:
-
-```sh
-./cli/build.sh
-python3 -m venv .venv && .venv/bin/pip install -r cli/tests/requirements.txt     # once
-PYTHON=.venv/bin/python cli/tests/run_tests.sh
-```
-
-On Windows, use `tests\run.ps1` in place of `tests/run.sh`; see [Testing](docs/contributing/testing.md) for every runner and what it covers. The same checks run in continuous integration on every pull request (see [Continuous integration](docs/contributing/ci.md)), so a
+Add `shell` if you touched `cli/`, and `macos` if you touched code that depends on the platform. [Testing](docs/contributing/testing.md) says what each suite covers and how to run
+one by itself. The same checks run in continuous integration on every pull request (see [Continuous integration](docs/contributing/ci.md)), so a
 change that passes them locally is expected to pass there.
 
 If your change affects what a user can see (the language, a library, an option, an error), update the page that describes it. Limits, error codes, library function lists and command-line help are generated: run

@@ -702,6 +702,57 @@ namespace cuff
         add("hash_base64url_decode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
         { return hashdlc::base64DecodeCall("hash_base64url_decode", args, true, loc); });
 
+        // Percent-encoding (RFC 3986, section 2): every byte but the unreserved characters of section 2.3 as %XX, so the
+        // text stands for itself anywhere in a URL.
+        add("hash_url_encode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        {
+            expectArgCount("hash_url_encode", args, 1, loc);
+            const BytesArg arg("hash_url_encode", args, 0, loc);
+            const std::string &bytes = arg;
+            const auto plain = [](unsigned char c) { return ascii::isLetterOrDigit(c) || c == '-' || c == '.' || c == '_' || c == '~'; };
+            const size_t kept = static_cast<size_t>(std::count_if(bytes.begin(), bytes.end(), plain));
+            const unsigned long long size = kept + 3ULL * (bytes.size() - kept);
+            ensureStringSize(size, loc);
+            std::string out;
+            out.reserve(static_cast<size_t>(size));
+            for (unsigned char c : bytes)
+            {
+                if (plain(c))
+                {
+                    out += static_cast<char>(c);
+                    continue;
+                }
+                out += '%';
+                out += "0123456789ABCDEF"[c >> 4];
+                out += "0123456789ABCDEF"[c & 15];
+            }
+            return Value::makeStr(std::move(out));
+        });
+        add("hash_url_decode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        {
+            expectArgCount("hash_url_decode", args, 1, loc);
+            const std::string &text = expectStr("hash_url_decode", args, 0, loc);
+            std::string out;
+            out.reserve(text.size());
+            for (size_t k = 0; k < text.size(); ++k)
+            {
+                if (text[k] != '%')
+                {
+                    out += text[k];
+                    continue;
+                }
+                const int hi = k + 2 < text.size() ? hexValue(text[k + 1]) : -1;
+                const int lo = k + 2 < text.size() ? hexValue(text[k + 2]) : -1;
+                if (hi < 0 || lo < 0)
+                    throw ValueError("hash_url_decode() expects two hexadecimal digits after each '%'; the one at byte " + std::to_string(k + 1) +
+                                         " is not followed by them",
+                                     loc);
+                out += static_cast<char>(hi << 4 | lo);
+                k += 2;
+            }
+            return Value::makeStr(std::move(out));
+        });
+
         add("hash_to_bytes", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_to_bytes", args, 1, loc);

@@ -67,29 +67,8 @@ that is not there is not read.
 | Android | `android/build.sh EXCLUDE_DLC="network hardware"`, or `-DCUFF_EXCLUDE_DLC="network;hardware"` for CMake |
 | A host's own build | `-DCUFF_EXCLUDE_DLC_NETWORK -DCUFF_EXCLUDE_DLC_HARDWARE` on its compiler's command line |
 
-What each library adds to `cuffc` on Linux, measured as the code and data that leaving it out takes away (GCC 15, `-O3 -flto`,
-stripped; the file itself shrinks in whole 4 KB pages):
-
-| Library | Code and data | Share of `cuffc` |
-| :--- | ---: | ---: |
-| `math` | 37.5 KB | 3.1% |
-| `string` | 17.4 KB | 1.4% |
-| `time` | 3.2 KB | 0.3% |
-| `datetime` | 19.6 KB | 1.6% |
-| `random` | 6.8 KB | 0.6% |
-| `list` | 25.5 KB | 2.1% |
-| `map` | 6.2 KB | 0.5% |
-| `json` | 30.3 KB | 2.5% |
-| `network` | 39.2 KB | 3.2% |
-| `filesystem` | 22.7 KB | 1.8% |
-| `csv` | 24.5 KB | 2.0% |
-| `hash` | 48.7 KB | 4.0% |
-| `pack` | 29.5 KB | 2.4% |
-| `path` | 18.0 KB | 1.5% |
-| `hardware` | 39.1 KB | 3.2% |
-
-Leaving all fifteen out takes 381 KB of code and data, 31% of the binary (879,016 bytes instead of 1,264,048). That is more than
-the fifteen numbers add up to (368 KB), because a helper that two libraries share goes only when both do.
+Most libraries are a few per cent of `cuffc` or less; `hash`, `network`, `hardware` and `math` are the largest, and all of those that can be
+left out make up about a third of it. `size cuffc`, on a build with a library and on one without it, says what that library costs with your compiler.
 
 To test such a build, give the runner the same names: see [Testing](testing.md#a-reduced-build).
 
@@ -136,7 +115,7 @@ clang++ -std=c++23 -Wall -Wextra -Werror -fsyntax-only main.cpp                 
 Header-only code that compiles with libstdc++ can still miss an `#include` that libc++ needs, which is the usual way a build
 that passes on Linux fails on macOS. The engine is written in C++17, and a host that includes it may be built as C++20 or C++23,
 where `std::filesystem::u8path` is deprecated and `path::u8string()` is a `std::u8string`: a path made from UTF-8 text, or turned
-into it, goes through `pathOfUtf8` and `utf8OfPath` (`engine/common/PathSandbox.h`). For Windows without a Windows machine, a MinGW-w64 cross compiler
+into it, goes through `pathOfUtf8` and `utf8OfPath` (`engine/common/PathSandbox.h`). For macOS without a Mac, [`tests/macos/compile.py`](testing.md#macos-without-a-mac) compiles everything with Zig. For Windows without a Windows machine, a MinGW-w64 cross compiler
 (`x86_64-w64-mingw32-g++`) catches errors in the `#ifdef _WIN32` code, and the result can be run under Wine.
 
 Sanitizer builds are described in [Testing](testing.md#sanitizers).

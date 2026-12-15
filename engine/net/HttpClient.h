@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -51,10 +52,24 @@ namespace cuff::net
         std::string userAgent = "CuffScript (+DLC:network)";
     };
 
+    using HttpHeaders = std::vector<std::pair<std::string, std::string>>;
+
+    // What to ask for. The caller answers for the method and the headers being fit to send: they are written as they are.
+    // Host, Connection and Content-Length are the client's own; a User-Agent, Accept or Content-Type given here takes the
+    // place of the client's.
+    struct HttpRequest
+    {
+        std::string method;
+        std::string url;
+        HttpHeaders headers;
+        std::string body;
+    };
+
     struct HttpResponse
     {
         bool ok = false;
         int status = 0;
+        HttpHeaders headers; // in the order they arrived, the names in lowercase
         std::string body;
         std::string finalUrl;
         std::string errorMessage;
@@ -174,7 +189,7 @@ namespace cuff::net
             return left <= 0 ? 0 : (left > 0x7FFFFFFF ? 0x7FFFFFFF : static_cast<int>(left));
         }
 
-        inline std::string toLower(std::string s)
+        CUFF_COLD inline std::string toLower(std::string s)
         {
             for (char &c : s)
                 c = ascii::lower(c);
@@ -197,7 +212,7 @@ namespace cuff::net
 
         // Deliberately minimal: plain http://host[:port][/path][?query] only (no percent-decoding or userinfo). A
         // fragment (#...) belongs to the client and is not sent.
-        inline bool parseUrl(const std::string &url, ParsedUrl &out, std::string &err)
+        CUFF_COLD inline bool parseUrl(const std::string &url, ParsedUrl &out, std::string &err)
         {
             for (size_t i = 0; i < url.size(); ++i)
                 if (unsafeInRequest(static_cast<unsigned char>(url[i])))
@@ -290,7 +305,7 @@ namespace cuff::net
         }
 
         // RFC 3986, section 5.2.4: a path with its "." and ".." segments worked out.
-        inline std::string removeDotSegments(std::string in)
+        CUFF_COLD inline std::string removeDotSegments(std::string in)
         {
             std::string out;
             while (!in.empty())
@@ -325,7 +340,7 @@ namespace cuff::net
         // Where a `Location` points, resolved against the address that was requested as RFC 3986 (section 5.2)
         // resolves a reference: "b" next to "/a/c" is "/a/b", "../b" goes up, "?q" keeps the path, "//host/x"
         // keeps the scheme, and a reference with a scheme of its own stands alone.
-        inline std::string resolveReference(const std::string &base, const std::string &reference)
+        CUFF_COLD inline std::string resolveReference(const std::string &base, const std::string &reference)
         {
             std::string ref = reference.substr(0, reference.find('#'));
             size_t colon = 0;
@@ -433,7 +448,7 @@ namespace cuff::net
         struct RawResponse
         {
             int status = 0;
-            std::vector<std::pair<std::string, std::string>> headers;
+            HttpHeaders headers;
             std::string body;
         };
 
@@ -484,7 +499,8 @@ namespace cuff::net
                 Failed
             };
 
-            explicit ResponseReader(size_t maxBytes) : maxBytes_(maxBytes) {}
+            // `head`: the response answers a HEAD request, so it has no body, whatever its headers say.
+            explicit ResponseReader(size_t maxBytes, bool head = false) : maxBytes_(maxBytes), head_(head) {}
 
             RawResponse response;
             std::string error;
@@ -527,6 +543,7 @@ namespace cuff::net
 
             State state_ = State::StatusLine;
             size_t maxBytes_;
+            bool head_;
             std::string buffer_;
             size_t pos_ = 0; // what is before this has been used
             size_t want_ = 0;
@@ -587,8 +604,12 @@ namespace cuff::net
                 return true;
             }
 
+            // Drops what has been used once it is half of the buffer: dropping it after each of many small chunks would
+            // move the rest of the buffer every time.
             void forgetUsed()
             {
+                if (pos_ * 2 < buffer_.size())
+                    return;
                 buffer_.erase(0, pos_);
                 pos_ = 0;
             }
@@ -622,16 +643,28 @@ namespace cuff::net
                         return progressed_ = false, lineProblem(l);
                     if (!text.empty())
                     {
-                        const size_t colon = text.find(':');
-                        if (colon != std::string::npos)
-                        {
-                            size_t value = colon + 1;
-                            while (value < text.size() && text[value] == ' ')
-                                ++value;
-                            response.headers.emplace_back(toLower(text.substr(0, colon)), text.substr(value));
-                        }
+                        // A line that starts with a blank goes on with the header before it (an old form, RFC 9112
+                        // section 5.2).
+                        const bool folded = text[0] == ' ' || text[0] == '\t';
+                        const size_t colon = folded ? 0 : text.find(':');
+                        const size_t from = colon == std::string::npos ? colon : text.find_first_not_of(" \t", folded ? 0 : colon + 1);
+                        const std::string value =
+                            from == std::string::npos ? std::string() : text.substr(from, text.find_last_not_of(" \t") - from + 1);
+                        if (folded && !response.headers.empty())
+                            response.headers.back().second += " " + value;
+                        else if (!folded && colon != std::string::npos && colon > 0)
+                            response.headers.emplace_back(toLower(text.substr(0, colon)), value);
                         return Result::More;
                     }
+                    // 1xx says that the answer is still to come; 101 would end HTTP, and the client never asks for it.
+                    if (response.status >= 100 && response.status < 200 && response.status != 101)
+                    {
+                        response.headers.clear();
+                        state_ = State::StatusLine;
+                        return Result::More;
+                    }
+                    if (head_ || response.status == 204 || response.status == 304)
+                        return Result::Complete;
                     const std::string *encoding = findHeader(response, "transfer-encoding");
                     const std::string *length = findHeader(response, "content-length");
                     if (encoding && toLower(*encoding).find("chunked") != std::string::npos)
@@ -726,6 +759,9 @@ namespace cuff::net
 
     }
 
+    // The steps that happen once for a request are CUFF_COLD, compiled for size: what they cost is nothing next to the
+    // network's own time.
+    //
     // One request, carried out without ever waiting on the network: advance() does what can be done now and says
     // whether the request is over. Between calls the caller waits for socket() to become ready, or for wakeAt().
     // Finding the address of a host name is the one step that can hold the caller up.
@@ -734,10 +770,8 @@ namespace cuff::net
     public:
         using Clock = std::chrono::steady_clock;
 
-        Request(const std::string &method, const std::string &url, const std::string &body, const std::string &contentType,
-                const HttpOptions &opts)
-            : opts_(opts), method_(method), url_(url), body_(body), contentType_(contentType), redirectsLeft_(opts.maxRedirects),
-              reader_(opts.maxResponseBytes)
+        Request(HttpRequest request, const HttpOptions &opts)
+            : opts_(opts), ask_(std::move(request)), redirectsLeft_(opts.maxRedirects), reader_(opts.maxResponseBytes)
         {
         }
 
@@ -847,8 +881,9 @@ namespace cuff::net
                     {
                         result.ok = true;
                         result.status = reader_.response.status;
+                        result.headers = std::move(reader_.response.headers);
                         result.body = std::move(reader_.response.body);
-                        result.finalUrl = url_;
+                        result.finalUrl = ask_.url;
                         return finish();
                     }
                     break;
@@ -872,8 +907,8 @@ namespace cuff::net
         };
 
         const HttpOptions opts_;
-        std::string method_, url_, body_;
-        const std::string contentType_;
+        HttpRequest ask_;
+        std::string origin_; // the host and port asked first or last
         int redirectsLeft_;
         Phase phase_ = Phase::Start;
         Clock::time_point deadline_, connectDeadline_;
@@ -917,15 +952,21 @@ namespace cuff::net
             return finish();
         }
 
-        bool resolve()
+        CUFF_COLD bool resolve()
         {
             std::string err;
             parsed_ = detail::ParsedUrl();
-            if (!detail::parseUrl(url_, parsed_, err))
+            if (!detail::parseUrl(ask_.url, parsed_, err))
             {
                 result.errorMessage = err;
                 return false;
             }
+            // What the caller wrote for one server (a token, a cookie, a key in a header of any name) is not for the one
+            // a redirect leads to: only headers that describe the request itself go along.
+            const std::string origin = detail::toLower(parsed_.host) + ":" + std::to_string(parsed_.port);
+            if (!origin_.empty() && origin != origin_)
+                dropHeaders(false);
+            origin_ = origin;
             addrinfo hints{};
             hints.ai_family = AF_UNSPEC;
             hints.ai_socktype = SOCK_STREAM;
@@ -941,7 +982,7 @@ namespace cuff::net
         }
 
         // Starts a connection to the next address the name stands for. False when there is none left.
-        bool connectNext()
+        CUFF_COLD bool connectNext()
         {
             using namespace detail;
             for (; next_; next_ = next_->ai_next)
@@ -980,7 +1021,7 @@ namespace cuff::net
             return false;
         }
 
-        void connected()
+        CUFF_COLD void connected()
         {
             freeaddrinfo(resolved_);
             resolved_ = next_ = nullptr;
@@ -989,26 +1030,49 @@ namespace cuff::net
             if (parsed_.port != 80)
                 host += ":" + port_;
             request_.clear();
-            request_.reserve(256 + body_.size());
-            request_ += method_ + " " + parsed_.target + " HTTP/1.1\r\n";
+            request_.reserve(256 + ask_.body.size());
+            request_ += ask_.method + " " + parsed_.target + " HTTP/1.1\r\n";
             request_ += "Host: " + host + "\r\n";
-            request_ += "User-Agent: " + opts_.userAgent + "\r\n";
-            request_ += "Accept: */*\r\n";
+            if (!gives("user-agent"))
+                request_ += "User-Agent: " + opts_.userAgent + "\r\n";
+            if (!gives("accept"))
+                request_ += "Accept: */*\r\n";
             request_ += "Connection: close\r\n";
-            if (!body_.empty() || method_ == "POST")
+            for (const auto &header : ask_.headers)
+                request_ += header.first + ": " + header.second + "\r\n";
+            if (!ask_.body.empty() || ask_.method == "POST" || ask_.method == "PUT" || ask_.method == "PATCH")
             {
-                request_ += "Content-Type: " + (contentType_.empty() ? std::string("text/plain; charset=utf-8") : contentType_) + "\r\n";
-                request_ += "Content-Length: " + std::to_string(body_.size()) + "\r\n";
+                if (!gives("content-type"))
+                    request_ += "Content-Type: text/plain; charset=utf-8\r\n";
+                request_ += "Content-Length: " + std::to_string(ask_.body.size()) + "\r\n";
             }
             request_ += "\r\n";
-            request_ += body_;
+            request_ += ask_.body;
             sent_ = 0;
-            reader_ = detail::ResponseReader(opts_.maxResponseBytes);
+            reader_ = detail::ResponseReader(opts_.maxResponseBytes, ask_.method == "HEAD");
             phase_ = Phase::Sending;
         }
 
+        CUFF_COLD bool gives(const char *name) const
+        {
+            return std::any_of(ask_.headers.begin(), ask_.headers.end(), [name](const auto &header)
+                               { return detail::toLower(header.first) == name; });
+        }
+
+        // Leaves out the headers about the body, or, for another server, all but the ones that describe the request.
+        CUFF_COLD void dropHeaders(bool aboutBody)
+        {
+            ask_.headers.erase(std::remove_if(ask_.headers.begin(), ask_.headers.end(), [aboutBody](const auto &header)
+                                              {
+                                                  const std::string name = detail::toLower(header.first);
+                                                  const bool content = name.compare(0, 8, "content-") == 0;
+                                                  return aboutBody ? content : !content && name.compare(0, 6, "accept") != 0 && name != "user-agent";
+                                              }),
+                               ask_.headers.end());
+        }
+
         // True when the response sends the client on to another address, which the request then goes to.
-        bool followRedirect()
+        CUFF_COLD bool followRedirect()
         {
             const int status = reader_.response.status;
             const bool redirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
@@ -1024,7 +1088,7 @@ namespace cuff::net
             // A browser sends a space or another byte that cannot stand in a request as %XX; so does this client, for an
             // address that comes from a server (a script's own URL with one is refused instead).
             std::string next;
-            for (const char ch : detail::resolveReference(url_, *location))
+            for (const char ch : detail::resolveReference(ask_.url, *location))
             {
                 const auto c = static_cast<unsigned char>(ch);
                 if (detail::unsafeInRequest(c))
@@ -1037,23 +1101,25 @@ namespace cuff::net
                 else
                     next += ch;
             }
-            // 303 always becomes a GET, and 301 and 302 turn a POST into one; 307 and 308 keep the method and the body.
-            if (status == 303 || ((status == 301 || status == 302) && method_ == "POST"))
+            // 303 becomes a GET (a HEAD stays one), and 301 and 302 turn a POST into one; in every other case the method
+            // and the body are kept.
+            if (status == 303 || ((status == 301 || status == 302) && ask_.method == "POST"))
             {
-                method_ = "GET";
-                body_.clear();
+                if (ask_.method != "HEAD")
+                    ask_.method = "GET";
+                ask_.body.clear();
+                dropHeaders(true);
             }
-            url_ = next;
+            ask_.url = next;
             phase_ = Phase::Resolve;
             return true;
         }
     };
 
     // Carries a request out and waits for it.
-    inline HttpResponse performRequest(const std::string &method, const std::string &url, const std::string &body,
-                                       const std::string &contentType, const HttpOptions &opts)
+    inline HttpResponse performRequest(HttpRequest ask, const HttpOptions &opts)
     {
-        Request request(method, url, body, contentType, opts);
+        Request request(std::move(ask), opts);
         while (!request.advance())
         {
             SocketWait wait{static_cast<long long>(request.socket()), request.wantsWrite(), false};

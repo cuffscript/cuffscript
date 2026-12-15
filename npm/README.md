@@ -5,10 +5,8 @@ language engine (tokenizer → parser → bytecode compiler → machine), compil
 [Emscripten](https://emscripten.org) from `engine/` and `wasm/bindings.cpp` in
 the main repository.
 
-This package ships **build output only** — `cuffscript.mjs` (ES module glue)
-and `cuffscript.wasm` (the compiled engine). There is no JavaScript/TypeScript
-wrapper here; that lives in the site that consumes this package (see the
-`cuffscript-web-ide` repository's `src/engine/`).
+It contains `cuffscript.mjs` (an ES module) and `cuffscript.wasm` (the compiled
+engine), with TypeScript types.
 
 ## Install
 
@@ -54,20 +52,9 @@ The module configuration takes `print` (called once per line a program prints), 
 The module runs a program with the engine's default options: no step or time budget, and every library enabled. A browser cannot make ordinary network connections, so `DLC:network` is not usable there. Memory is capped by the build flags in the repository's `Makefile`.
 A page that runs code it did not write should run the module in a Web Worker that it can terminate. [Embedding the engine](https://github.com/cuffscript/cuffscript/blob/main/docs/guide/embedding.md#webassembly-and-npm) says more.
 
-## Rebuilding
-
-This package is not meant to build from source on install. To regenerate
-`dist/cuffscript.mjs` and `dist/cuffscript.wasm`, install the
-[Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html)
-and, from the repository root:
-
-```bash
-make wasm
-```
-
-This writes straight into `npm/dist/`. The version in `package.json` is kept in
-step with the engine's own: `python3 sync-version.py <version>` at the repository
-root sets both. Then run `npm publish` from this directory.
+The package is built from the [main repository](https://github.com/cuffscript/cuffscript), which says how to
+[build](https://github.com/cuffscript/cuffscript/blob/main/docs/contributing/building.md) and
+[release](https://github.com/cuffscript/cuffscript/blob/main/docs/contributing/releasing.md#npm) it.
 
 ## License
 

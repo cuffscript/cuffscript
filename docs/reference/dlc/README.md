@@ -37,10 +37,10 @@ _This table is generated from the engine's library tables by `tools/docs.py`. Ch
 | map | `use DLC:map` | 5 | [map](map.md) |
 | convert | `use DLC:convert` | 3 | [convert](convert.md) |
 | json | `use DLC:json` | 2 | [json](json.md) |
-| network | `use DLC:network` | 2 | [network](network.md) |
+| network | `use DLC:network` | 3 | [network](network.md) |
 | filesystem | `use DLC:filesystem` | 13 | [filesystem](filesystem.md) |
 | csv | `use DLC:csv` | 4 | [csv](csv.md) |
-| hash | `use DLC:hash` | 17 | [hash](hash.md) |
+| hash | `use DLC:hash` | 19 | [hash](hash.md) |
 | pack | `use DLC:pack` | 4 | [pack](pack.md) |
 | path | `use DLC:path` | 10 | [path](path.md) |
 | hardware | `use DLC:hardware` | 11 | [hardware](hardware.md) |
@@ -61,7 +61,7 @@ All functions are also listed together in the [function index](../functions.md).
 ## Libraries that reach outside the program
 
 [`DLC:network`](network.md) and [`DLC:filesystem`](filesystem.md) touch the real world, so a host that runs
-scripts it did not write should confine them or switch them off. The [security policy](../../../SECURITY.md) explains what each
+scripts it did not write should confine them or switch them off. [Running untrusted scripts](../../guide/untrusted-scripts.md) explains what each
 one can do and what protects it.
 
 [`DLC:hardware`](hardware.md) reaches the device itself, and works the other way round: it reaches nothing unless the host

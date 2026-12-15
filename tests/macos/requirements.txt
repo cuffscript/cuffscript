@@ -1,0 +1,3 @@
+# What tests/macos/compile.py needs: Zig, whose C++ compiler carries the macOS headers and libc++. Install with:
+#     python3 -m pip install -r tests/macos/requirements.txt
+ziglang>=0.17,<0.18

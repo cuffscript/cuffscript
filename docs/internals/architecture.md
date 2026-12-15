@@ -105,4 +105,4 @@ runs with the value as its first argument. A user function or class method with 
 - [Source locations and error reports](source-locations.md) for how an error finds its line.
 - [The error model](error-model.md) for what an error is and who may catch it.
 - [Resource limits](resource-limits.md) for how the engine stays inside the stack and memory it has.
-- [Design notes](design-notes.md) for the history of individual decisions.
+- [Design notes](design-notes.md) for the reasons behind the decisions in force, and their [archive](design-notes-archive.md).

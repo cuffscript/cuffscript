@@ -29,7 +29,7 @@
 - Keep documentation consistent with changes made to other project files.
 - Write accurately, professionally, and in considerable detail. Integrate new content naturally, as though it had been part of the project from the beginning.
 - Avoid historical expressions such as "now" and "previously" in the main documentation. Record changes in the CHANGELOG and design rationale in `design-notes.md`.
-- Avoid repeating the same information across multiple documents. A small amount of repetition is acceptable when useful in explanatory prose, but do not reduce everything to a single explanation with links everywhere else.
+- Explain each fact in detail in one document only. Other documents carry a one-line summary and a link. Do not write figures that have to be measured again by hand.
 - Organize the project systematically using appropriate directories and file structures.
 - Correct inaccuracies and fill gaps in documentation with sufficient detail.
 - Keep the project version consistent across all three locations:

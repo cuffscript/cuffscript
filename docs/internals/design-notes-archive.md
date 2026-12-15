@@ -1,0 +1,2456 @@
+# Design notes: the archive
+
+The record of the decisions from 1.x to 6.8.0, one numbered item at a time, as each was written. It is closed: nothing is added to it and it
+is not kept up to date, so it names files, functions and spellings that no longer exist. What holds today is in the
+[design notes](design-notes.md), which point here by item number for the measurements and the alternatives.
+
+Items 1 to 45 were written for the 3.x language. Where they show code with `set func`, `returnable`, `find ... from`,
+`IS`, `&&` or `||`, that is the spelling of the time and the code no longer runs; the engine's behaviour that each item
+describes (the order of `async` calls, limits, error locations, and so on) holds unless a later item says otherwise.
+Items 46 to 61 record the decisions of 4.0.0 and 4.0.1. Items 62 to 64 record 5.0.0, which are the language as it is now; where
+they disagree with items 4, 6, 28, 36, 46 and 53 (the spellings `set`, `change` and `to`, the soft keywords, the type check at
+declaration only, the removal of a number as a position, the optional parameter types) they win. Items 67 to 70 record 5.2.0,
+in which the engine became a bytecode machine. The items before them that describe how the engine runs a program (`execStatement`,
+`evalExpr`, `Environment`, `ExecOutcome`, the stack a call uses: items 13, 21, 22, 24, 29, 30 and 45 among them) describe the
+tree-walking evaluator of their time; what a program observes is unchanged unless items 67 to 69 say so. Items 71 to 78 record
+6.0.0: item 71 replaces item 1 (the queue of `async` calls became tasks), item 74 replaces the part of item 11 that says a
+cycle is never freed, and item 78 replaces the parts of items 59 and 64 that let a shell entry declare a name again. Item 79
+records 6.1.0, items 80 and 81 record 6.2.0, item 82 records 6.3.0, item 83 records 6.4.0, item 85 records 6.5.0,
+items 86 and 87 record 6.7.0, item 88 records 6.7.1, and item 89 records 6.8.0.
+
+## 1. The `async` / `await` execution model
+
+*Up to 5.x. Since 6.0.0 a call that is not awaited is a task, which runs when the program waits: see item 71.*
+
+`language.md` (section 6.5) states the model; this item records how the engine implemented it and why.
+
+- When an `async` function is **called with `await`**, it runs to completion right there,
+  synchronously, with no event loop or thread, and the value comes back immediately.
+- When an `async` function is **called without `await`**, it does not run now. The call goes
+  into an internal queue and runs, in the order queued (FIFO), **after all of the top-level
+  script's synchronous code has finished**. The return value of a queued call cannot be
+  observed (you did not use `await`, so there is no way to receive the value) — `empty` is
+  always returned immediately.
+    - The queue is drained exactly once, when the whole script finishes. Draining midway (for
+      example at the end of each top-level statement) was considered, but then "the async job
+      finished before the line right after the one that queued it even ran", which felt no
+      different from immediate execution. The rule "it runs after the synchronous code is
+      all done" is far easier to understand and actually shows that it runs "later".
+      (See `examples/09_async.cuff`.)
+    - No real threads or parallelism are used at all — the interpreter's shared state
+      (`Environment`, the function table, the regex cache, etc.) is not thread-safe, so
+      introducing true concurrency would be a big job that means wrapping all of it in
+      mutexes. Putting stability first, only "cooperative deferred execution" was implemented.
+- Using `await` on a function that is not `async` raises an `AwaitOnNonAsync` runtime error —
+  this way `await` still works as documentation saying "this function is asynchronous".
+- `async` and `returnable` are separate modifiers, so they can be used together
+  (`set async returnable func ...`), as `language.md` section 6.4 specifies for all modifiers.
+
+## 2. What `.` (the period) means in regex
+
+The escapable-symbol list in `docs/reference/patterns.md` includes `.`, which can make it read as if `.`
+had a special meaning ("any one character", as in other regex languages). But CuffScript
+already provides an explicit `[any]` token for that role, and "eliminating the complicated
+special symbols entirely" is the language's core design philosophy. Therefore:
+
+- **`.` is a literal character by default** (it is treated like any other character). This
+  choice keeps behavior from changing unexpectedly when you compare ordinary strings in which
+  periods commonly appear — emails, file names, version strings — with `is`.
+- `\.` also produces a literal period in exactly the same way (allowed but not required).
+
+## 3. Quotes inside an f-string
+
+An f-string is wrapped in outer double quotes (`"`). If you need a string literal inside a
+`{...}` expression (for example to access a key of a map/match result), you **must use single
+quotes (`'...'`).** If you use double quotes inside, the tokenizer takes the f-string to end at
+that point. This is why the `f"Year: {res['year']}"` example in `docs/reference/patterns.md` section 23
+deliberately uses single quotes — this engine actually enforces that convention.
+
+`{{` and `}}` print as a literal `{` and `}` respectively.
+
+## 4. Type checking at declaration time
+
+`set <type> <name> to <value>` checks that the value's runtime type matches the declared type
+**only at the moment of declaration**. `change` can later reassign a value of any type (the
+type is not re-checked) — this matches the language's overall "dynamic typing style"
+philosophy. The one exception: an `empty` value is always allowed regardless of the declared
+type. This is so that the `empty` returned when `find`/`match` fails can be stored as is in a
+variable of the type you want, and then handled with `or_else` or an `is empty` check.
+
+## 5. When constant names are checked
+
+Both "a constant name that is not all uppercase" and "a `change` on a constant" are checked
+**at runtime, when that statement executes** (not at parse time). A constant declaration
+inside code that only runs conditionally is not verified until that branch actually executes.
+
+## 6. How the target of a collection `remove` is decided
+
+For `remove <value> from <collection>` on a list: if the value is a **number**, it is treated
+as a 1-based index; for any other value, the engine looks for the **value itself** in the list
+and removes it (if it is not there, `ElementNotFoundError`, which `or_else` can catch). On a
+map it removes by string key, and deleting a key that does not exist quietly does nothing
+(the same as the conventional map-delete behavior of other languages).
+
+## 7. `loop match` removed
+
+There was once a third loop form, `loop match <target> is/IS <state> do: ... end`. `LoopStmt::LoopKind` had three values
+(`Repeat`, `While`, `Match`), but the interpreter implemented `Match` with exactly the code of `While`, re-checking a
+boolean condition on every iteration, and `LoopParser` parsed its condition the same way as `while`'s. It was a complete
+duplicate with no functional difference, nobody used it, and it only caused confusion, so it was removed outright
+rather than kept as sugar.
+
+`LoopKind` now has only `Repeat` and `While`, `loop match ... do:` is a plain syntax error (`expected 'repeat' or
+'while' after 'loop'`), and the debug dump (`ASTPrinter`) was simplified to match. `loop while [condition] do: ... end` covers
+the same case.
+
+## 8. Module merging (`use ... from ...`)
+
+- A module file is resolved at the path `running script's directory / <path> / <name>.cuff`.
+- A module's top-level functions are registered in the interpreter's global function table and
+  become visible automatically.
+- A module's top-level variables are copied, after it runs, into the scope that called `use`.
+  Since a function is not given a view of global variables on its own (see item 40), a module
+  function that reads one of its module's top-level variables must bridge it with
+  `change name to global` first; the bridge resolves against the importing script's globals,
+  where the module's variables were copied.
+- If the same module is loaded more than once (including diamond or circular imports), the
+  second and later loads quietly do nothing — this prevents infinite loops while handling the
+  common cases safely.
+
+## 9. The `DLC:*` built-in libraries
+
+`language.md` (sections 9 and 10) names the libraries and what they offer. This table is the complete
+list of functions this engine registers for each.
+
+| Library           | Functions provided                                                                                                                                                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DLC:math`        | `math_sqrt`, `math_abs`, `math_pow`, `math_round`, `math_floor`, `math_ceil`, `math_trunc`, `math_sign`, `math_min`, `math_max`, `math_clamp`, `math_mod`, `math_log`, `math_log2`, `math_log10`, `math_exp`, `math_sin`, `math_cos`, `math_tan`, `math_asin`, `math_acos`, `math_atan`, `math_atan2`, `math_pi`, `math_e` |
+| `DLC:string`      | `str_upper`, `str_lower`, `str_trim`, `str_trim_start`, `str_trim_end`, `length`, `contains`, `index_of`, `str_starts_with`, `str_ends_with`, `str_repeat`, `str_pad_left`, `str_pad_right`, `str_char_code`, `str_from_char_code`                                          |
+| `DLC:time`        | `time_now`, `time_timestamp`                                                                                                                                                                                                                                                   |
+| `DLC:random`      | `random_float`, `random_int`, `random_seed`, `random_choice`, `random_shuffle`                                                                                                                                                                                                 |
+| `DLC:list`        | `list_sort`, `list_reverse`, `list_join`, `list_unique`, `list_sum`, `list_average`, `list_flatten`, `list_range`, `length`, `contains`, `index_of` — all return a new value without changing the original                                                                    |
+| `DLC:map`         | `map_keys`, `map_values`, `map_has_key`, `map_entries`, `map_merge`, `length`, `contains` — see items 22–24                                                                                                                                                                    |
+| `DLC:convert`     | `to_number`, `to_str`, `to_boolean` — explicit type conversion (also core built-ins, so they are always usable without `use`)                                                                                                                                                  |
+| `DLC:json`        | `to_json`, `from_json` — see item 19 below                                                                                                                                                                                                                                      |
+| `DLC:network`     | `network_get`, `network_post`, `network_request` — a real HTTP/1.1 client. See the "DLC:network" entry in `SECURITY.md`                                                                                                                                                                            |
+| `DLC:filesystem`  | `file_exist`, `file_size`, `file_read`, `file_readlines`, `file_write`, `file_add`, `file_remove` — see item 30 below and the "DLC:filesystem" entry in `SECURITY.md`                                                                                                           |
+
+Only `length`/`contains`/`index_of` are exceptions with no prefix — they are deliberately
+designed to share the same polymorphic implementation (`nativeLength`/`nativeContains`/
+`nativeIndexOf`) across the str/list/map types, and splitting them into `str_length`/
+`list_length`/`map_length` would instead lose the advantage of these functions that "accept
+any value". `to_json`/`from_json`/`to_number`/`to_str`/`to_boolean` were also left as they are,
+because their names already show their direction/domain. All other function names were
+unified to the `library_verb` form (for example `math_sqrt`, `str_upper`, `list_sort`) —
+in earlier versions they had no prefix at all, like `sqrt`, `upper`, `sort`, so you could not
+tell which library a function belonged to from the name alone, and there was also a risk of
+(unintended) collisions when several libraries registered the same name. **This is a
+backward-incompatible change** — existing scripts have to rename every function to the new
+names.
+
+What was found while adding `DLC:list`/`DLC:convert`: when a library name overlapped with a
+language reserved word such as `list`, `count` or `find`, there was a bug where `use DLC:list`
+did not even parse (because `ImportParser` accepted only `IDENTIFIER` tokens as names). It is
+now fixed so that any "token made of letters", whether IDENTIFIER or reserved word, is
+accepted as a name — so the problem will not recur no matter which DLC/module names are added
+in the future. It later turned out that the same problem existed across variable/function/
+parameter/loop-variable name declarations in general (`add`, `count`, `find`, `split`,
+`replace`, `match`, `in`, `by`, `not` and `global` could not be used in that position), which
+item 28 covers as a whole.
+
+## 10. Safety nets for regex matching
+
+The "maximum match step count (Step Limit) and time limit (Timeout)" that `docs/reference/patterns.md`
+requires are implemented directly (`engine/regex/RegexMatcher.h`): the defaults are 200,000
+steps, 500 ms, and a recursion depth of 3,000. If any of the three is exceeded, matching
+stops and a recoverable `RegexRuntimeError` is thrown (the script does not hang, and can
+handle it with `or_else`).
+
+## 11. Lists and maps are reference types
+
+Lists and maps are implemented with `shared_ptr`, so when assigned to a variable or passed as
+a function argument the value is not copied and the same storage is shared (the same as
+Python/JS). Numbers, strings, booleans and `empty` are copied by value.
+
+*Since 6.0.0 cycles are freed (item 74); the rest of this item holds.*
+
+Because they are reference-counted, a list or map that contains itself (`add a to a`) is never
+freed: the reference cycle keeps it alive until the process exits. Printing and comparing such
+structures is safe (see `tests/cases/values/value_semantics.cuff`), and a one-shot `cuffc` run is
+unaffected, but a long-lived host that runs many scripts in one process should be aware that a
+script which builds cycles leaks that memory.
+
+## 12. Functions are not values
+
+Since the spec explicitly says that closures and nested functions are not supported, a function
+is not a kind of `Value`; it is managed in a separate name table inside the interpreter
+(`userFunctions_`). A function declaration that is not at the top level (nested inside another
+function) throws a `NestedFunctionNotSupported` error.
+
+(Release 3.0.0 once lifted this restriction and introduced closures treated as values, but the capture was implemented as "by value, once at definition time" — the
+only approach that could be implemented safely without the far bigger change of turning the
+stack-based `Environment` into a heap-based one — and as a result a closure that captured a
+scalar such as a number or string did not accumulate state between calls. The counter
+pattern, the "classic example" of closures, did not work; a half-finished feature like that
+did not fit the direction of this language (for beginners, easy and light), so release 3.1.0 removed the feature
+and this item was restored.)
+
+## 13. `return`/`stop` are not C++ exceptions (performance + correctness)
+
+In v0.1.x, `return`/`stop` were implemented as C++ exceptions (`ReturnSignal`/`StopSignal`)
+and caught with `catch` at function-call/loop boundaries. That had **two problems**.
+
+- **Performance**: throwing and catching a C++ exception costs microseconds. Because that cost
+  was paid every time a function `return`ed, recursion-heavy scripts spent most of their run
+  time on it. Measured: for `fib(27)` (about 630,000 calls) it **improved from 2.75 s to
+  0.26 s** (about 10.7×).
+- **Correctness**: the `catch` that caught `stop` existed only around loop bodies, so using
+  `stop` inside a function (without a loop of its own in that function) passed straight through
+  the function-call boundary and had a bug that **cut off the loop of whoever called that
+  function**. On top of that, using `stop` or `return` at the top level with no loop/function
+  let an exception that nobody could catch escape out of `main()`, and **the process died**
+  (`std::terminate`, SIGABRT).
+
+Now `execStatement`/`execBlock`/`execIf`/`execLoop` all return an ordinary value called
+`ExecOutcome` (`Normal`/`Return`/`Stop` + value + location) and pass it upward
+(`engine/interpreter/Signals.h`). `catch` is used only for real `CuffError`s (actual errors).
+As a result:
+
+- `stop` is explicitly consumed by `execLoop` and never leaks out to whoever called the
+  function. Using `stop` without a loop inside a function is now a clean `StopOutsideLoop`
+  runtime error (not a crash).
+- Using `return`/`stop` at the top level is handled cleanly as a `ReturnOutsideFunction`/
+  `StopOutsideLoop` error (again, not a crash).
+
+When you add new control flow (for example `continue`, `break with label`), add a new case to
+`ExecOutcome` and handle that signal explicitly at the point that should "consume" it (a loop?
+a function?) — do not bring exceptions back, or the performance problem eliminated this time
+comes right back.
+
+## 14. String indexing/slicing is by UTF-8 code point
+
+`str[i]`, `str[i~j]` and `length()` (DLC:string) work by **UTF-8 code point**, not by byte
+(`engine/common/Utf8.h`). A precomposed Hangul syllable is a single code point, so
+`"안녕하세요"[1]` correctly returns "안" — previously it was byte-based, so indexing/slicing a
+Hangul string cut through the middle of a multi-byte sequence and produced broken bytes.
+
+Grapheme clusters (jamo composition, emoji ZWJ sequences, etc.) are not handled — code points
+suffice because, as long as Hangul is typed as precomposed (NFC) rather than composed jamo,
+each character is already a single code point. `contains`/`starts_with`/`ends_with`/`+`
+(concatenation) were left byte-based as they always were — UTF-8 is a self-synchronizing
+encoding, so byte-wise search/concatenation never crosses a code point boundary and already
+works safely.
+
+The regex engine also works per code point — see item 17 below.
+
+## 15. Type conversion (`to_number`/`to_str`/`to_boolean`) is built in by default
+
+They can be used right away without `use DLC:convert` (`registerBuiltins` calls
+`registerConvertDLC` internally). They still work if you write `use DLC:convert` — it only
+registers the same functions once more, which is harmless. The other DLC functions
+(`math`/`string`/`list`/`random`/`time`) still need `use` — converting a string received from
+`input()` into a number is a very common pattern, so it was moved into the defaults, but making
+everything else built in as well would leave `use` itself meaningless, so that was not done.
+
+## 16. Regression tests (`tests/`)
+
+`bash tests/run.sh` runs all of `tests/cases/` (success cases, output diff), `tests/errors/`
+(failure cases, error code check), `examples/` and `examples/error_cases/`. When you add a
+feature or fix a bug, add the related case to `tests/` as well (see `tests/README.md`). It runs
+automatically on every push/PR from `.github/workflows/build-and-test.yaml`.
+
+Two real bugs were found and fixed while building these tests:
+
+**The regex recursion depth limit was too high, causing a real stack overflow (SIGSEGV).**
+Matching a pattern that recurses deeply and linearly, such as `[any]+`, against a 25,000
+character string killed the process — `depthLimit` had been set to 20,000, but on measurement
+the real crash with an 8 MB stack already happened near ~19,500, so the real stack blew before
+the safety net I had built (throwing an exception) could even trigger. `depthLimit` was
+lowered to 3000 (more than 6× headroom against the observed crash point), and it was
+confirmed that everything from 100 characters up to 1,000,000 characters either terminates
+normally without a crash or cleanly throws `RegexRecursionLimitExceeded` (E3-103). Lesson: even
+a number you thought was "conservative enough" cannot be trusted without measuring.
+
+**The range of cases where a reserved word cannot be used as an identifier was wider than
+expected (recorded here when found; fixed later — see item 28).** `set number add to 5` and
+`set returnable func add(...) do:` both produced parse errors — common words used as syntax
+keywords, such as `add`/`count`/`find`/`split`/`replace`/`match`/`in`/`by`/`not`/`global`,
+could not be used as variable or function names at all. It has the same cause as the DLC-name
+problem in `ImportParser` (a strict check of only `TokenType::IDENTIFIER`), but this time it was
+spread across every point that declares a name, such as `DeclarationParser`/`FunctionParser`, so
+the scope was larger. `tests/errors/functions/argument_count_mismatch.cuff` had originally tried to use
+the function name `add`, ran into this problem, and worked around it with `combine`.
+
+## 17. Regex matching is codepoint-based (not byte-based)
+
+_(Notes from here on are written in English.)_
+
+The matcher walks the subject string one **UTF-8 codepoint** at a time, not one byte.
+Positions are still stored as byte offsets internally — that keeps `substr()` on captures
+free and avoids building an index table per match — but every place that _advances_ a
+position now consumes a whole codepoint (`engine/common/Utf8.h`).
+
+What this changes, concretely:
+
+- `[any]` matches one codepoint. `"안녕하세요" is "[any]5"` is now true (it was false
+  before, because the string is 15 bytes).
+- A literal non-ASCII character written directly in a pattern (`"안녕"`) is compiled into a
+  single multi-byte literal node and compared as one unit, instead of byte-by-byte.
+- Negated sets (`[!num]`, `[!a-z]`) match a non-ASCII codepoint. This is the one case where
+  a named class _can_ apply to multi-byte text, and it's handled by testing the whole
+  codepoint rather than each byte.
+- `search()` only ever starts an attempt at a codepoint boundary, and `[one:...]`
+  alternatives must also _end_ on one — otherwise a match could span a partial character
+  and `substr()` would produce mojibake.
+- `[edge]` treats any non-ASCII codepoint as a word character, so `[edge]안녕[edge]` works.
+  This follows the spec's own definition (patterns.md section 17: the boundary between a word
+  and whitespace/punctuation/string-start/end).
+
+What deliberately stays ASCII-only, per the spec's explicit wording:
+
+- `[let]` (English alphabet), `[low]`, `[up]`, `[str]` (English letters + digits),
+  `[word]` (English letters + digits + underscore — an _identifier_ class), `[num]`, `[hex]`, and the
+  `[int]`/`[float]`/`[email]`/`[phone]`/`[url]` presets. `"안녕" is "[let]+"` is false.
+- `[any]` is the token for "any character in any language" — patterns.md describes it as
+  "every letter and symbol in the world except a line feed".
+
+So `[word]` excluding Korean while `[edge]` includes it is not an inconsistency: `[word]` is
+documented as an identifier class, `[edge]` as text segmentation. They serve different jobs.
+
+Case-insensitive matching (`IS`, flag `i`) remains ASCII-only folding — correct Unicode case
+folding needs a real Unicode table, and it is a no-op for scripts without case (Hangul, CJK,
+Thai, ...), which is the common case here. Grapheme clusters (combining jamo, emoji ZWJ
+sequences) are likewise out of scope, same reasoning as section 14.
+
+## 18. Indices and range bounds must be whole numbers
+
+`list[i]`, `str[i]`, `x[i~j]`, and `loop repeat i to A ~ B` all reject a fractional value
+with `FractionalIndex` (E4-024) instead of silently rounding it, which is what the engine
+used to do. A computed index that lands on `2.5` almost always means the _calculation_ is
+wrong; rounding it hides the bug and produces a plausible-looking wrong answer.
+
+Whole-valued doubles still work, since CuffScript has a single `number` type and `6 / 2`
+legitimately produces `3.0` — only genuinely fractional values are rejected. Round
+explicitly (`round`/`floor`/`ceil` from `DLC:math`) when that's what you mean.
+
+## 19. `DLC:json`
+
+JSON maps onto the value model almost exactly, so the mapping is the obvious one:
+object ↔ `map`, array ↔ `list`, string ↔ `str`, number ↔ `number`, `true`/`false` ↔
+`boolean`, `null` ↔ `empty`. `to_json(value)` produces compact output;
+`to_json(value, indent)` pretty-prints with `indent` spaces (0-10).
+
+Parsing is deliberately **strict** (RFC 8259): trailing commas, single-quoted strings,
+unquoted keys, leading zeros, `NaN`/`Infinity`, and trailing content after the value are all
+rejected. Being lenient here is how malformed data gets into a system unnoticed — a parse
+error at the boundary is much cheaper than a wrong value deep inside a program. `\uXXXX`
+escapes are decoded, including surrogate pairs, so `"\ud83d\ude00"` round-trips to a real
+emoji rather than two broken halves. Output leaves UTF-8 bytes unescaped, keeping Korean and
+emoji readable instead of `\uXXXX` soup.
+
+Serializing a `match` result, `NaN`, or `Infinity` fails rather than inventing a
+representation JSON doesn't have. Nesting is capped at 200 levels so a hostile input can't
+overflow the stack during parsing.
+
+## 20. Error-code hygiene
+
+Two conventions, both checked during a full audit of every throw site:
+
+- **Message capitalization is uniform**: every error message starts lowercase, because it's
+  always rendered after a `...at line N, column M: ` prefix. (Parser messages used to start
+  uppercase while runtime messages started lowercase.)
+- **`ArgumentError` means the wrong _number_ of arguments; `ValueError`
+  (`InvalidArgumentValue`, E4-025) means the right number but a value the function can't
+  use** — `sqrt(-1)`, `to_number("abc")`, malformed `from_json` input, `random_int(5, 1)`.
+  These previously all reported as E4-010 `ArgumentCountMismatch`, which was simply the wrong
+  code for them.
+
+When adding a builtin, pick the code by what actually went wrong, and keep the message
+lowercase. Add a hint only when there's a concrete next action for the reader — a hint that
+just restates the message is noise.
+
+**Tag format.** Codes are printed as `E<category>-<number>` with a 3-digit zero-padded number
+(`errorCodeTag()`, `ErrorCodes.h`): `4005` → `E4-005`, `2001` → `E2-001`. The enum values
+themselves (`ErrorCode::DivisionByZero = 4006`, ...) are unchanged — only the printed tag is
+split into category and number, so the 4005-style value in C++ and the `E4-005` seen by users
+are the same code. The dash is what keeps the tag unambiguous when a category number needs
+more than one digit (a 10th category would print as `E10-001`, where the old style would have
+printed `E10001`). Capacity within a category is still 999 numbers. Every `.expected_code`
+file, `note: E####` header comment, and doc example was converted; `tests/run.sh`/`run.ps1`
+match the bracketed tag as a plain substring, so they needed no change.
+
+## 21. Interpreter performance work
+
+Two structural changes, both driven by `gprof` profiles of a recursion-heavy benchmark
+rather than guesswork. The lesson from both: the bottleneck was not where it seemed.
+
+**Operators are enums, not strings.** `BinaryOp`/`UnaryOp` used to store the operator as a
+`std::string` (`"+"`, `"is"`, ...) and `evalBinaryOp` dispatched with an
+`if (op == "is") ... else if (op == "+")` chain. The profile showed **16.2 million string
+comparisons** for a 635k-call benchmark — roughly 25 per call, by far the single largest
+cost in the engine. The chain is now a `switch` over `BinOp`/`UnOp` enums assigned at parse
+time. Measured on `fib(27)`: 0.241s → 0.149s (38% faster).
+
+**Variable and function names are interned to integer IDs** (`engine/common/NameInterner.h`).
+The parser assigns each identifier a dense `uint32_t`; `Environment` stores and compares
+those instead of strings, so a scope lookup is an int compare over a contiguous vector. A
+benchmark with 400 globals went from 0.059s to 0.027s. Names are still kept alongside the
+IDs for error messages, and a string-taking `declare` overload remains for the cold module-
+merge path.
+
+Where it stands now, versus before any of this session's work:
+
+| benchmark                       | before |  after |
+| :------------------------------ | -----: | -----: |
+| `fib(27)` (635k calls)          | 0.241s | 0.140s |
+| 2M-iteration loop with `change` | 0.287s | 0.173s |
+| 400 globals, 200k lookups       | 0.059s | 0.027s |
+| 3-argument call overhead        |  252ns | ~145ns |
+
+**What would come next, and why it hasn't been done.** The profile is now dominated by
+`evalExpr` itself — AST node dispatch and `Value` copies — which is the intrinsic cost of a
+tree-walking interpreter. Getting substantially past this means compiling to bytecode and
+running a stack VM, which is a rewrite of the execution core rather than a refactor of it.
+That is a reasonable next step if a real workload demands it; it is not worth the risk on
+speculation, and the current engine is in the same performance range as CPython on
+call-heavy code.
+
+## 22. Recursion safety and resource limits
+
+Every native-stack recursion in the engine is bounded, so no script can crash the
+process; hostile or accidental input ends in an ordinary error code instead. All numeric
+limits live in one file, `engine/common/Limits.h`, and the values are on the generated page
+[limits](../reference/limits.md); this item records the design, not the numbers.
+
+**Parser.** `ParseDepthScope` (in `ParserCore.h`) counts native recursion across all parsers,
+including the nested parser used for f-string expressions, and fails with `E2-008` beyond
+the nesting limit (parentheses, lists, maps, unary chains or blocks). Chains that the parser
+builds iteratively (`1+1+1+...`, `a[1][1]...`) are bounded by `Expr::height`, computed when
+each node is constructed (`E2-008` beyond the expression limit). Source larger than the size
+limit is rejected (`E2-009`).
+
+**Evaluator.** A depth counter alone cannot bound stack use: a function body with many
+nested blocks uses far more stack per call than a flat one. So `evalExpr` and `execStatement`
+compare the real stack pointer with a budget derived from the actual stack size (on Linux,
+`pthread_getattr_np`; elsewhere a fixed default, `Interpreter::Config::stackBudgetBytes` to
+override). Exceeding it raises the catchable `E4-017`, the same code as the call-depth limit.
+Regex matching checks a hard floor below that budget, so it fails with `E3-103` rather than
+overflowing when the interpreter is already deep. Items 43 and the [resource
+limits](resource-limits.md) page describe what changed later: long chains are evaluated and
+freed iteratively, and a configured budget is clamped to the stack that exists.
+
+**Values.** Nested lists/maps are destroyed iteratively (`dismantleValues`), and `is` compares
+iteratively, so depth never matters; circular structures of the same shape compare equal.
+Printing marks cycles (`[...]`, `{...}`) and stops at a nesting depth. `to_json`/`from_json`
+stop at their own, lower depth.
+
+**Sizes.** Strings and lists/maps are capped (`E4-026`), enforced where they can grow: `+`,
+f-strings, `join`, `repeat_str`, padding, `range`, `flatten`, `merge`, regex
+`replace`/`find`/`split` results and the async task queue. Running out of memory anyway is
+reported as `E6-003` instead of terminating the process.
+
+**Execution budget (opt-in).** `--max-steps N` and `--timeout MS` (or `CuffEngine::Options`)
+bound loop iterations plus function calls, and wall-clock time. Both are off by default. They
+raise `E6-001`/`E6-002`, which live in the 6000 range and are deliberately **not** catchable by
+`or_else`, so a script cannot swallow its own kill switch.
+
+**Regex.** Group nesting, quantifier counts and pattern size are capped. Each
+find/replace/split/count also has an overall time allowance (5 s plus 2 s per MiB of input) on
+top of the existing per-attempt limits, and the compile cache is bounded.
+
+Tuning: the numbers were chosen so that ordinary programs never notice them (10M-element
+lists, 2M regex matches and deep recursion with rich bodies all still work). Raise them in
+`Limits.h` if a workload needs more, and run `python3 tools/docs.py generate`.
+
+## 23. Module sandbox
+
+`use name from path` may only load files inside a root directory: the running script's
+directory by default, or `--root <dir>` / `CuffEngine::Options::rootDir`. Absolute paths and
+paths that resolve outside the root (`..`, or a symlink pointing out, checked on the
+canonicalized path) fail with `E5-006`. A module must be a regular file no larger than the source
+limit, and imports may nest 64 levels (`E5-007`). Errors show the path as written in the script
+rather than the host's absolute path. A failed import no longer marks the module as loaded,
+and its AST is kept alive even if its body fails, so functions it registered can never dangle.
+
+## 24. Built-in functions and performance
+
+**Added.** `type_of` (always available); `DLC:math` `mod` (floored), `clamp`, `sign`, `trunc`,
+`log`, `log2`, `log10`, `exp`, trig functions, `pi`, `e`, `round(x, digits)`; `DLC:string`
+`trim_start`, `trim_end`, `index_of`, `repeat_str`, `pad_left`, `pad_right`, `char_code`,
+`from_char_code`; `DLC:list` `sum`, `average`, `flatten`, `range`; `DLC:random` `random_seed`,
+`choice`, `shuffle`; and a new `DLC:map` with `keys`, `values`, `has_key`, `entries`, `merge`.
+`length`, `contains` and `index_of` work on strings, lists and maps and are available from
+whichever of `DLC:string`/`DLC:list`/`DLC:map` is imported. `min`/`max` also accept a list.
+
+**Hardened.** `sort`, `min`, `max` and `clamp` reject NaN instead of misordering (sorting NaN
+was undefined behavior). `pow`, `log`, `asin`, `acos`, `mod` reject domain errors and results that
+are not finite. `to_number` accepts only plain decimal text (no `nan`, `inf`, hex floats or
+trailing garbage). Whole-number arguments are range-checked to +/-2^53 (`random_int` used a
+32-bit `long` under WebAssembly). `unique` is O(n) for numbers and strings. `upper`/`lower`
+map Latin, Greek and Cyrillic letters, not just ASCII. Number formatting no longer builds an
+`ostringstream` per value.
+
+**Performance.** Strings are immutable and shared (`StrData`): reading a variable or passing a
+string never copies its text, literals are built once at parse time, and ASCII-ness, codepoint
+count and a codepoint cursor are cached, so indexing and `length` are O(1) for ASCII text and
+amortized O(1) for sequential access on other text (a 1 MB string read 20,000 times went from
+19.7 s to 6 ms; a 20,000-character index loop from 0.55 s to 12 ms). Environments keep their
+name index up to date incrementally (20,000 globals: 3.8 s to 0.05 s). Native and user
+functions are looked up by interned id; cold error paths are out of line, which shrinks the
+hot recursion frames and the stack used per call by about a quarter. Tokens are moved rather
+than copied between pipeline stages.
+
+## 25. v2.0.0: nesting ceiling, tuples, `pure`, `func`, and DLC:network
+
+**Nesting depth raised to 512.** `limits::kMaxParseDepth` (256 -> 512) governs source-level
+nesting: parentheses, list/map literals, and `if`/`loop`/`or_else` blocks. Raising the counter
+alone would have been unsafe on a small native stack (the parser recurses on the real C++
+stack with no bytecode to unwind into) — measured empirically, 512 levels of nested
+parentheses can need over 1 MiB of native stack, more than Windows' 1 MiB default thread
+stack. The parser now also primes a stack-pointer floor at the start of every `Parser::parse()`
+call (`ParseStackFloorScope`/`parseStackFloor()` in `ParserCore.h`), sized from the real
+available stack (`availableStackBytes()`, extended below) and checked by every
+`ParseDepthScope`, mirroring the interpreter's own stack guard. Other depth-like limits
+(`kMaxRegexNesting`, `kMaxImportDepth`, `kMaxValueDepth`) were left as they were — this change
+is scoped to source nesting only, not the size/collection/regex limits from v1.6.0.
+
+**`availableStackBytes()` is now cross-platform** (`engine/common/Attributes.h`): Linux via
+`pthread_getattr_np`, macOS via `pthread_get_stackaddr_np`/`pthread_get_stacksize_np`, Windows
+via `GetCurrentThreadStackLimits`, and Emscripten via `emscripten_stack_get_free()`. Previously
+Linux-only; both the parser's and the interpreter's stack guards now adapt to the real stack
+everywhere instead of guessing on three of the four shipped targets.
+
+**`constant list` (tuple).** `constant` now works on `list` as well as scalars, giving a
+Python-tuple-style read-only list — no new value type: `ValueList` gained one field,
+`isConstant`, checked at every mutation site (`add`/`remove`, and the final container in
+`resolveContainerSlot`, which is also what `change x[i] to v` and CollectionOp's `Replace` go
+through). Declaring one (`execDeclaration`'s `freezeList`) always copies the initializer into a
+fresh `ValueList` before freezing it, specifically so `set constant list T to existing_var`
+can't reach back and silently freeze `existing_var`'s own list — `List` is a reference type
+(`engine/interpreter/Value.h`), so without a defensive copy the two names would share one
+backing object. The immutability travels with that object, not with any one variable name: an
+alias or a function argument bound to the same frozen list is blocked too (`execChange`'s
+existing name-based constant check was narrowed to whole-variable reassignment only; an
+indexed write now falls through to the value-level check, which is what makes both the alias
+case and shallow nesting — mutating a plain list found _inside_ a frozen tuple is allowed, only
+the tuple's own slots are frozen — work correctly). `constant map` was not added; the ALL-CAPS
+naming rule is unchanged and applies to constants of every type as before.
+
+**`function` renamed to `func`.** A straight keyword replacement (`lexer/KeywordClassifier.h`),
+not an alias — existing scripts using `function` need a one-word find-and-replace. Every
+example, test fixture, and doc code sample was updated.
+
+**`pure` functions.** A new independent modifier (`async`/`returnable`/`pure` combine in any
+order): `set pure func f() do: ... end`. Enforcement lives entirely in `Interpreter`, not
+`Environment` — `FrameGuard` now also carries `isPure`, and the three places that resolve a
+name against an `Environment` (`evalExpr`'s identifier case, `execChange`, `execCollectionOp`)
+each check `currentFunctionPure_ && look.owner == &globalEnv_` and raise the new
+`PureFunctionGlobalAccess` (E4-027) before the read/write happens; `change x to global` is
+rejected at the bridge itself, before it can even register. The restriction is on that
+function's own body, not the whole call graph: a pure function calling a non-pure one is fine,
+and the callee's own purity (or lack of it) governs its own body, exactly as `returnable` and
+`async` already worked per-call via the same `FrameGuard`. Removing `pure` is a complete,
+literal escape hatch, by construction — there's no separate override flag to keep in sync.
+_(Update, item 26: the restriction to a function's own body was tightened; a pure function may now call
+only other pure user-defined functions (library functions are exempt). Update, item 40: the three per-site checks described above were replaced by the single
+failure path `throwUnresolved()`, which raises the same `PureFunctionGlobalAccess` error.)_
+
+**`DLC:network`.** A dependency-free HTTP/1.1 client, `engine/net/HttpClient.h`: POSIX sockets
+on Linux/macOS, Winsock2 on Windows (the one file in the engine with `#ifdef _WIN32` socket
+code). Plain HTTP only — no TLS, so `https://` fails with a clear error rather than silently
+talking plaintext to an HTTPS port. `get(url)` and `post(url, body[, content_type])` return
+`{"status", "ok", "body"}`; connection/DNS/timeout failures raise `NetworkRequestFailed` (E4-028),
+catchable via `or_else` like any other runtime error. Handles chunked transfer-encoding,
+`Content-Length` framing, and 301/302/303/307/308 redirects (303, and 301/302 for an original
+POST, downgrade to GET per common client behavior; 307/308 preserve method and body), each
+capped (`limits::kHttpMaxRedirects`). Every resolved address is checked against loopback/
+private/link-local ranges (`net::isPrivateOrLoopback`, IPv4 and IPv6, checked on the concrete
+`sockaddr` right before connecting, not the hostname text) and rejected unless
+`CuffEngine::Options::allowPrivateNetworkTargets` opts in — the same "safe by default, widen
+explicitly" shape as the module sandbox's `rootDir`. `networkEnabled` (default true) lets an
+embedder turn `DLC:network` off entirely for untrusted scripts. Both are also CLI flags
+(`--allow-private-network`, `--no-network`). See `SECURITY.md` for the reasoning.
+
+**Windows build fix.** Cross-compiling with `x86_64-w64-mingw32-g++` surfaced a real bug:
+`<windows.h>` (pulled in by `Attributes.h` for `GetCurrentThreadStackLimits`) `#define`s `TRUE`,
+`FALSE` and `IN` as bare macros, silently mangling `TokenType::TRUE`/`FALSE`/`IN` wherever
+`Attributes.h` was included first (`TokenType::TRUE` would macro-expand to `TokenType::1`,
+failing to compile). Fixed with `WIN32_LEAN_AND_MEAN`/`NOMINMAX` plus targeted `#undef`s right
+after the `windows.h` include. The Windows build was not previously exercised with a real
+toolchain; it now compiles cleanly under mingw-w64 (`x86_64-w64-mingw32-g++`, `-lws2_32`).
+Actually running the cross-compiled binary could not be verified in this environment (no
+working Windows/Wine runtime available) — only compilation was confirmed.
+
+**Performance.** Two changes, both measured, both kept because neither regresses anything:
+`std::get<T>` calls in the `evalExpr`/`execStatement` dispatch were replaced with
+`std::get_if<T>` (avoids the exception-handling path `std::get` carries even though the kind
+check already guarantees the right alternative), and `evalCall`/`invokeAwaited`/
+`callUserFunction` now recycle their argument vector and the callee `Environment`'s variable
+storage across calls (`Interpreter::argsPool_`/`envVarsPool_`, capped, RAII-returned on every
+exit path including exceptions) instead of allocating fresh each call. Two other ideas were
+tried and measured to have no real benefit on this toolchain (glibc 2.39), so were **not**
+adopted as load-bearing optimizations: replacing `shared_ptr`'s atomic refcounting with a
+non-atomic one (glibc's `__libc_single_threaded` fast path already makes single-threaded
+`shared_ptr` copies non-atomic in practice) and a broader allocation-pooling scheme beyond the
+call path above (glibc's per-thread tcache already caches same-size small allocations about as
+well as a hand-rolled pool would). Net effect: recursive/call-heavy code (`fib(30)`) is
+modestly faster (~7%); pure arithmetic loops, which make no allocations to begin with, are
+unchanged — a tree-walking evaluator's per-node cost was already close to its practical floor
+after v1.6.0's work, and closing that gap further would mean the bytecode VM this project is
+deliberately deferring, not a tuning pass.
+
+---
+
+## 26. Pure-function hardening: call-graph propagation
+
+`pure` originally only checked a function's own body (see item 25). That left a trivial
+escape hatch: `set pure func f() do: g() end` where `g` touches globals — `f` never
+touches a global *directly*, so the old check passed, but calling `f` still reached a
+global through `g`. `checkPureCallAllowed()` (`Interpreter.h`) now runs at every call
+site (`evalCall`, `invokeAwaited`) and rejects a pure caller invoking a non-pure
+*user-defined* function, with a new error, `PureFunctionImpureCall` (E4-029).
+Native/DLC functions are still exempt — they never touch a CuffScript `Environment` at
+all, so they can't reach a global through this route regardless. Recursion and
+pure-calling-pure remain unrestricted, since `decl.isPure` is checked per callee, not
+per call depth. This is a **behavior change**: `tests/cases/functions/pure_functions.cuff`'s old
+"pure calling non-pure is fine" example no longer holds and was rewritten; the same
+scenario now lives in `tests/errors/functions/pure_func_call_impure.cuff` as an E4-029 case.
+
+
+## 27. Global-bridge bug: `Environment::resolve()` checked the bridge before the local
+
+`change x to global` (item 25, and the earlier feature it hardens) had a real, reproducible
+bug: `resolve()` checked whether a name was in the current function scope's
+`globalDeclared_` list *before* checking for an actual local (`findLocal`) at each level.
+Once a name was bridged, any later *local* redeclaration of the same name in that same
+call — most visibly a `loop repeat x to 1 ~ 3` reusing a bridged `x` as its loop
+variable — became permanently invisible to reads for the rest of that call: every read
+saw the stale global instead of the loop's own counter, silently, with no error. The fix
+is a one-line reordering: check `findLocal` first at every level (including the function
+scope itself), and only fall back to `globalDeclared_`/true-global when no local exists
+— restoring the same "innermost declaration always wins" rule the rest of the language
+already follows. This also incidentally fixes the same class of misattribution in the
+`pure` global-access check (`currentFunctionPure_ && look.owner == &globalEnv_`), which
+could previously misreport an ordinary shadowed local as forbidden global access.
+Regression test: `tests/cases/functions/global_bridge_shadowing.cuff` (loop-variable shadowing and
+the `or_else` declaration-recovery placeholder, which hits the identical bug from a
+different angle).
+
+_(Update, item 40: the "fall back to the true global when no local exists" step described above
+was itself the cause of a second bug — a function could read and write globals without any
+bridge — and was removed. A function now resolves only locals plus the names it bridged.)_
+
+## 28. Reserved words as identifiers
+
+`add`, `count`, `find`, `split`, `replace`, `match`, `in`, `by`, `not`, and `global`
+could not be used as a variable, function, parameter, or `loop repeat` variable name —
+every name-declaring/-referencing spot checked `TokenType::IDENTIFIER` specifically,
+which a reserved word never is, even though the exact same problem for DLC/module names
+was already fixed by relaxing that check to `isWordLikeToken()` (item 9). The fix does the
+same thing everywhere else names are declared: `DeclarationParser` (`set` variable name,
+`change` target), `FunctionParser` (function name, parameter names), `CollectionOpParser`
+(the collection name in `add`/`replace`/`remove`), `LoopParser` (the `repeat` loop
+variable), and `RegexExprParser::looksLikeCollectionReplace` (the 2-token lookahead that
+tells the statement and expression forms of `replace` apart) all now accept any
+word-shaped token via the shared `isWordLikeToken()` (moved from `ImportParser.h` to the
+more central `ParserCore.h`).
+
+Reading one of these names back in an *expression* needed separate handling in
+`LiteralParser::parsePrimary` (`ExpressionParser.h`), since that's the one place a
+keyword's token type is dispatched on to decide what to parse:
+- `add`, `to`, `in`, `by`, `global`, `not`, `from` have no meaning anywhere in expression
+  grammar — every existing use of each is consumed via an explicit `p.consume(...)` at a
+  fixed grammar point, never checked as "does an expression start here". They're always
+  safe as a bare identifier reference (`isBareIdentifierKeyword()`).
+- `match`/`find`/`replace`/`split`/`count` are different: each already has its own
+  primary-position construct (`match X from Y`, `count "p" in y`, ...). Disambiguating
+  "the construct" from "a bare name of the same word" uses one token of lookahead
+  (`canStartExpressionToken()`/`looksLikeConstructContinuation()`): if what follows can't
+  plausibly start that construct's required sub-expression, it's a name instead. `(` and
+  `[` are deliberately excluded from that lookahead even though they can start an
+  expression, because `split(...)`/`count[0]` need to mean "call/index the
+  variable/function named split/count" (handled by ordinary postfix parsing after
+  `parsePrimary` returns a plain identifier) — including them would make it impossible to
+  ever call or index something with one of these five names again.
+
+This is necessarily a judgment call about which collisions are safe to resolve
+mechanically, not a complete lifting of every keyword restriction — see the note on
+`language.md` section 1.5 (Names and reserved words) for exactly which words are covered. `not`'s only other grammar role is the
+`is not` comparison (`parseComparison`'s own `p.check(TokenType::NOT)`, unrelated to
+`parsePrimary`), so there's no interaction between using `not` as a variable and using it
+in an `is not` comparison. Regression test: `tests/cases/values/reserved_words_as_identifiers.cuff`.
+
+## 29. Caret (`^`) marker in error messages
+
+Errors now show the offending source line with a `^` under the exact column, e.g.:
+
+```
+[E2-001] Syntax Error at line 4, column 10: unexpected token ')' in expression
+    print(x +)
+             ^
+```
+
+`CuffError`/`SourceLocation` themselves are unchanged — a raw `CuffError::what()` still
+renders message+hint only, with no source access. The snippet is built one layer up, in
+`CuffEngine::execute()`/`run()`, exactly where the original source text is still in scope
+when a `CuffError` is caught: `buildCaretSnippet()` finds the line via `loc.offset` (a
+byte offset already kept in sync with the tokenizer's `line`/`column`, see
+`ScanState.h`), and `renderErrorWithSnippet()` reconstructs the full message from the
+error's own public fields with the snippet spliced in between message and hint, rather
+than parsing `what()`'s already-flattened string. The caret's horizontal offset was
+counted in **codepoints**, not bytes, because `column` was then byte-based (one UTF-8
+continuation byte = one column) and a Korean/emoji/etc. string literal earlier on the
+same line would otherwise push the caret roughly 3x too far right. (Superseded in v3.4.0:
+`column` now counts characters and the caret is placed by display width; see item 42. And in v4.0.1 the report is drawn
+as item 61 describes, with `buildSnippet()` in place of `buildCaretSnippet()`.) Regression test:
+`tests/unit/error_snippet_test.cpp` (ASCII, UTF-8-alignment, and a runtime-error case).
+
+An error inside an f-string's `{...}` used to report line 1 of the *fragment* (the
+expression text is tokenized on its own, so its positions start over at 1:1), which the
+snippet then rendered as the wrong source line. `LiteralParser::parseEmbeddedExpression`
+now pins every token location in the fragment, and any `CuffError` thrown while tokenizing or
+parsing it, to the f-string literal's own location, so the snippet shows the line the
+f-string is on (the caret sits at the literal's start, not at the exact column inside the
+braces — the fragment has no reliable mapping back once escapes have been decoded).
+Two extra cases in `error_snippet_test.cpp` cover this.
+
+## 30. `DLC:filesystem`
+
+Real local file access: `file_exist`, `file_size`, `file_read`, `file_readlines`,
+`file_write`, `file_add`, `file_remove` (`registerFilesystemDLC`, `engine/dlc/FilesystemDLC.h`).
+Every path is resolved relative to, and confined inside, the exact same sandbox root
+`use ... from` module imports already use (`Interpreter::moduleRoot_`, i.e.
+`CuffEngine::Options::rootDir` or the script's own directory) — there's no separate,
+filesystem-specific root to configure. `isInsideRoot()` (the containment check module
+loading already had) moved from a private `Interpreter` method to a shared
+`engine/common/PathSandbox.h` so both features use the identical check rather than two
+copies that could drift. An absolute path, or a relative path that escapes the root
+(`../../etc/passwd`), is rejected with a new error, `FilesystemAccessDenied` (E5-008),
+*before* touching the filesystem — a script trying to reach outside its sandbox is worth
+surfacing loudly. An ordinary OS-level failure once a path clears that check (file
+doesn't exist, permission denied) is reported the quiet way each function's own contract
+promises (`empty`/`false`), not by throwing — `file_exist()` is how a script is expected
+to check first. `file_read`/`file_readlines` check the file's stat'd size against the
+engine's normal string-size ceiling *before* allocating or reading anything (rather than
+slurping the whole file first and rejecting after), so an oversized file on the sandboxed
+filesystem can't force an oversized allocation just to get rejected. New host controls,
+mirroring `DLC:network`'s existing shape exactly: `CuffEngine::Options::filesystemEnabled`
+(default true) / `--no-filesystem`. See `SECURITY.md`'s "DLC:filesystem" section for the
+full trust-boundary discussion. Regression tests: `tests/cases/libraries/dlc_filesystem.cuff`
+(success paths, self-cleaning), `tests/errors/libraries/dlc_filesystem_disabled.cuff` (E5-005),
+`tests/errors/libraries/filesystem_sandbox_escape.cuff` (E5-008).
+
+## 31. DLC function naming convention (`library_verb`)
+
+Every DLC function name (except the ones noted below) now carries its library as a
+prefix — `sqrt` → `math_sqrt`, `upper` → `str_upper`, `sort` → `list_sort`, `now` →
+`time_now`, `random` → `random_float`, `choice` → `random_choice`, `keys` → `map_keys`,
+`get`/`post` → `network_get`/`network_post`, and so on (see the table in item 9 for the
+complete mapping) — matching the `file_*` shape `DLC:filesystem` (item 30) introduced.
+Reasoning: before this, a script reading `sort(x)` or `get(url)` had no way to tell which
+`use`d library it came from without cross-referencing every `use` line, and two libraries
+registering the same bare name (all of them share one flat `natives_` map) could silently
+shadow each other with no warning. Three exceptions, deliberately not renamed:
+`length`/`contains`/`index_of`, which are intentionally polymorphic across str/list/map
+(registered identically under all three — see item 11) and would lose that "works on
+anything" property if split into `str_length`/`list_length`/`map_length`; and
+`to_json`/`from_json`/`to_number`/`to_str`/`to_boolean`, whose names already encode
+their domain and direction without a prefix. **This is a breaking rename** — every
+example, test, and doc snippet using the old bare names was updated in this repository,
+but any script outside it needs the same mechanical find-and-replace per function.
+
+## 32. `loop match` removed (see item 7)
+
+This item described the same removal as [item 7](#7-loop-match-removed). It is kept so that the numbers of the other items,
+which other documents cite, do not change.
+
+## 33. Async: reasoned decision not to add OS threads, plus a light pass
+
+The brief for this release asked for "real" async concurrency and left the choice between
+non-blocking I/O and multithreading — and the resulting thread-safety work — to be
+decided here. The two honestly available options, given this is a recursive tree-walking
+evaluator with no coroutine/continuation support (no way to suspend a call mid-statement
+and resume it later on the same native call stack):
+
+1. **OS threads**, with a GIL-style lock serializing all interpreter execution and
+   released only around a queued task's raw blocking socket I/O — the only way to get
+   genuine wall-clock overlap between multiple queued tasks' network calls without a
+   deeper rewrite. This was fully designed (thread-local per-call-stack frame state to
+   stop concurrently-running tasks from corrupting each other's `pure`/`returnable`/
+   call-depth bookkeeping; a FIFO-preserving spawn order so scripts with no I/O keep
+   today's exact sequential output; exception propagation across worker threads).
+2. **Leave the current cooperative model as-is** and be transparent about its actual
+   shape rather than overselling it as concurrency it doesn't have.
+
+**Decision: option 2.** Real, safe concurrent execution fundamentally needs either OS
+threads or turning the evaluator into a resumable state machine; the latter is a rewrite
+far beyond this change's scope, and the former is a permanent complexity and correctness
+tax on every future change to `Interpreter.h` — every field on that class becomes a
+question of "is this per-call-stack state that now needs to be thread-local", for a
+feature (overlapping *network* I/O specifically, since that's the only thing in this
+engine slow enough for overlap to matter) that most scripts written in this language will
+never exercise. That tradeoff cuts directly against this language's own stated design
+goals — simple, lightweight, easy to reason about — more than any other single change in
+this release; see the more general version of this argument given directly to the user
+alongside it. **What "async" means here remains unchanged and is now documented as such
+rather than implied otherwise**: `f()` on an `async` function queues it; the queue drains,
+strictly in FIFO order, once the top-level script's synchronous code finishes (self-queued
+tasks included, see `examples/09_async.cuff`); `await f()` runs it immediately,
+synchronously, and returns its value. This is cooperative scheduling, not concurrency —
+useful for controlling *when* code runs relative to the rest of the script, not for
+making two things run at the same wall-clock time.
+
+A later, smaller pass over this same area (after the architectural question above was
+already settled) found two real, if minor, bugs and locked in two behaviors that were
+already correct but untested:
+- Two error hints quoted the wrong keyword — `'set async function NAME(...) do:'` and
+  `'set returnable function'` — when the actual declaration keyword is `func`, not
+  `function` (`throwAwaitOnNonAsync`, `throwReturnInVoidFunction`). Fixed; these are the
+  only two spots that quoted the syntax literally rather than using "function" as the
+  English word for it.
+- An error thrown by a queued task now has a regression test confirming it stops the
+  drain the same way an error mid-script stops synchronous execution — tasks queued after
+  the failing one don't run (`tests/errors/functions/async_error_stops_queue.cuff`) — this was
+  already the behavior (an uncaught exception simply unwinds out of `drainTaskQueue`), just
+  previously unverified by a test.
+- Self-queuing chains (a queued task queuing another queued task queuing another, `A` →
+  `B` → `C`) already drained correctly in the documented FIFO order; now has a permanent
+  regression test (`tests/cases/functions/async_self_queue_chain.cuff`).
+
+## 34. `NativeFunctions.h` split into `engine/dlc/`
+
+Every DLC's implementation used to live together in one 1,748-line
+`engine/interpreter/NativeFunctions.h`. Split into `engine/dlc/`, one file per
+library (`MathDLC.h`, `StringDLC.h`, `TimeDLC.h`, `RandomDLC.h`, `ListDLC.h`, `MapDLC.h`,
+`ConvertDLC.h`, `NetworkDLC.h`, `FilesystemDLC.h`, `JsonDLC.h`), plus `DLCCommon.h` for
+what several of them share: the `expectArgCount`/`expectNumber`/`expectStr`/`expectList`/
+`expectMap`/`expectWhole` argument-checking helpers, `ensureStringSize`/`ensureItemCount`,
+and the `textutil` UTF-8 namespace (used by both `StringDLC.h` and `JsonDLC.h`).
+`NativeFunctions.h` itself is now ~100 lines: the always-on core builtins
+(`registerBuiltins` — `print`/`input`/`type_of`, no `use` needed) and `registerDLC()`,
+the single dispatcher every `use DLC:name` calls into, which now just `#include`s all
+eleven files. `nativeLength`/`nativeContains`/`nativeIndexOf` (the three polymorphic
+functions shared across str/list/map, see items 9 and 31) live in `DLCCommon.h` rather than
+being duplicated per file, for the same reason they were never split by library to begin
+with. Every new file compiles standalone (checked by hand, one `#include "X.h"` +
+empty `main()` per file) rather than silently depending on include order from whatever
+happened to be pulled in first — the kind of hidden coupling splitting a file is supposed
+to remove, not just relocate. Purely a file-organization change: no declaration moved
+namespace, gained a new name, or changed behavior, and the full suite (unit tests,
+`tests/cases`, `tests/errors`, `examples`) passes unchanged before and after.
+
+## 35. `use DLC:a, DLC:b` — several libraries in one statement
+
+`use DLC:math, DLC:string, DLC:convert` loads all three; one `use` per line still works and
+gives the same result. `UseStmt` now carries `dlcs` (a list of `{name, loc}`) for the DLC form —
+each name keeps its own location so an unknown library in the middle of the list (`E5-004`) is
+pointed at directly — and `name`/`path` only for the `use X from path` form. `ImportParser`
+requires every item to repeat the `DLC:` prefix (`use DLC:math, string` is a syntax error, since a
+bare `string` is indistinguishable from a module name), and gives a specific message for a
+dangling comma and for a forgotten comma (`use DLC:math DLC:string`; without that check the
+second `DLC` would parse as the start of a new statement and fail with a confusing `unexpected
+token ':'`). `language.md` section 9.1 requires a `use` statement to stay on a single line, so a list cannot be
+continued onto the next line — separate `use` lines are the multi-line form.
+Tests: `tests/cases/libraries/use_multiple_dlcs.cuff`, `tests/errors/modules/use_multiple_*.cuff`.
+
+## 36. Typed function parameters
+
+`set func add_num(number n1, number n2) do:` — each parameter is `name` or `type name` with
+`number`/`str`/`boolean`/`list`/`map`/`match`; typed and untyped can be mixed. `FunctionDecl` gets
+`paramTypes` (parallel to `params`, `ParamType::Any` = untyped) and `hasTypedParams`; the call
+path only does any checking when `hasTypedParams` is true, so untyped functions pay one
+predictable branch. `Interpreter::checkParamTypes` runs in `evalCall`/`invokeAwaited` *before*
+dispatch — for an `async` function that is before queueing, so the error points at the call
+rather than surfacing later when the queue drains. A mismatch is `ParameterTypeMismatch`
+(`E4-030`), reported in the caller at the argument that does not fit (item 84; before, at the call's name). `empty` passes every type, matching `set`'s rule, since a
+failed `find`/`file_read` returning `empty` should be something a function can receive and
+handle. A type keyword counts as a type only when a name follows it, so `(number)` and
+`(number, x)` stay legal untyped parameters named `number`. Arity is still checked separately,
+by `callUserFunction`. Tests: `tests/cases/functions/typed_parameters.cuff`,
+`tests/errors/functions/parameter_type_mismatch*.cuff`.
+
+## 37. Performance pass: measured, mostly nothing to change
+
+Benchmarks (`fib(30)`, a 3M-iteration loop, 1M user-function calls, string/list/map work,
+f-strings, a 66k-line script) against the original codebase: this release's engine is at parity
+(fib 449→429 ms, everything else within noise), so none of the semantic changes above cost
+speed. Then looked for real wins: no profiler beyond `gprof` was available and its profile was
+flat (`evalExpr`, `evalBinaryOp`, scope lookup), consistent with the earlier notes (21, 24) that
+the tree-walker is near its floor. Tried and **not adopted**: profile-guided optimization
+(0–4%, inside run-to-run noise, and it needs a two-step build), `-O2` instead of `-O3` (same),
+static `libstdc++` (startup 2.2→1.7 ms, but the binary grows 2.4×, against "light as a
+feather"), dropping `-fstack-protector`/`_FORTIFY_SOURCE` (≈0–8%, not worth weakening a
+sandboxing interpreter). A broad micro-suite (200k-element sort, unique, split of 150k
+parts, replace/find/count over 850 KB, 50k-object JSON round trip, 50k-key map) found no
+quadratic outlier. **Adopted:** stripping the release binary (`-s`, 1.18 MB → 670 KB, no speed
+change; skipped on macOS where Apple's linker ignores it with a warning).
+
+## 38. `tests/run.ps1` fixes
+
+The first `run.ps1` used `ProcessStartInfo.ArgumentList`, which does not exist on .NET
+Framework, so on Windows PowerShell 5.1 (the default on Windows) every test died with a
+null-method error. Rewritten to build the argument string itself (CommandLineToArgvW quoting),
+and fixed along the way: output is decoded as UTF-8 (the OEM code page garbled Korean output,
+failing every diff); `\r\n` is normalized before comparing; stdin is closed so `input()` sees
+EOF instead of waiting for the timeout; g++ is run through the same helper instead of `& g++ 2>`
+(under `$ErrorActionPreference='Stop'`, 5.1 turned any compiler warning on stderr into a
+terminating error), with a 600 s build timeout instead of 10 s; the unit tests link with
+`-lws2_32` and an 8 MiB stack on Windows, as `Makefile.win` does (without them
+`limits_test.cpp` could not link, or overflowed Windows' 1 MiB default stack); and the binary
+name is `cuffc.exe` on Windows, `./cuffc` elsewhere, so it also runs under PowerShell 7 on
+Linux/macOS. Still not executed on a real Windows machine — none was available here.
+
+## 39. Comment cleanup in `engine/`
+
+Of the 657 comment blocks in `engine/` (1,534 comment lines out of 12,529), about 90 short
+ones remain (92 lines out of 11,247). What stays is what the code can't say itself:
+lifetime and ordering invariants (`Environment` is stack-local and referenced by raw pointer; the
+module AST must outlive its functions), platform quirks (`windef.h` macros, Emscripten's shadow
+stack, `SIGPIPE` handling, `pthread_get_stackaddr_np`), stack-safety limits, the reasoning behind
+non-obvious checks (zero-width regex guard, codepoint-boundary matching, ASCII-only case
+folding, "a local binding always wins over a `global` bridge"), and the public option fields in
+`CuffEngine::Options`. Longer explanations that used to live in comments are in this file and in
+`language.md`. The cleanup was mechanical and checked mechanically: a string/char-literal-aware
+scanner located comments, the preprocessed output of `main.cpp` was compared before and after
+(identical once whitespace is ignored, so only comments and blank lines changed), every string and
+char literal was compared byte-for-byte, and the build plus the full suite pass unchanged.
+`main.cpp`, `wasm/bindings.cpp` and `tests/` were left as they were.
+
+## 40. A function no longer sees globals without a `change x to global` bridge
+
+**The bug.** `Environment::resolve()` walked the scope chain up to the function scope and then,
+when nothing was found, fell back to the real global scope. So a function could *read* any
+global, and — worse — `change g to 99` inside a function silently overwrote the global with no
+`global` declaration at all, which made `change g to global` pointless (`language.md`, section 7 "Scope",
+says that is how you reach a global from a function).
+
+**The rule now.** A function scope resolves only its own locals (and the block scopes inside it)
+plus the names it bridged with `change x to global`; everything else is unresolved. This
+applies to reads, to `change`, and to collection statements (`add`/`remove`/`change x[i]`), and
+to constants as much as to variables — there is no read-only exemption for `constant` globals.
+A local declared with `set` still always wins over a bridge of the same name (item 27). Top-level
+code and the block scopes inside it are unaffected, since they live in the global scope itself.
+
+**Errors.** `Interpreter::throwUnresolved()` is the one place that reports an unresolved name.
+If the name exists as a global and the running function has not bridged it, the message says so
+and hints at `change <name> to global`, instead of a bare "undefined variable"
+(`UndefinedVariable`, E4-001, still recoverable with `or_else`). Inside a `pure` function the
+same situation raises `PureFunctionGlobalAccess` (E4-027) exactly as before — a pure function
+cannot bridge, so it can never reach a global — which is why the three
+`look.owner == &globalEnv_` checks from item 25 are gone: they could no longer fire.
+
+**Knock-on changes.** `examples/lib/greetings.cuff` reads a
+module-level constant, so it begins with `change <NAME> to global` (`global <NAME>` in 4.0.0). Module functions follow
+the same rule as any function (item 8).
+
+**Tests.** `tests/cases/functions/global_bridge_required.cuff` (read/write/collection op blocked without a
+bridge, allowed with one, local shadowing, the global untouched afterwards) and
+`tests/errors/functions/global_read_without_bridge.cuff` / `global_write_without_bridge.cuff` (E4-001).
+
+### Other fixes in the same pass
+
+- **HTTP chunked bodies could exceed the response cap.** The chunk-size check added the declared
+  size to the bytes received so far, so a hostile `ffffffffffffffff` chunk size wrapped around and
+  passed; the client then buffered everything the server sent until the 15 s deadline (measured:
+  642 MiB against an 8 MiB cap). It now compares against the remaining budget, so the response is
+  rejected immediately. (No automated test: it needs a live hostile server.)
+- **`http://[::]/` bypassed the private-address block.** On Linux the IPv6 unspecified address
+  connects to the local host, but `isPrivateOrLoopback()` only blocked `::1`. `::` is now blocked
+  too (`tests/unit/dlc_guards_test.cpp`).
+- **`file_remove` also deleted empty directories** (`std::filesystem::remove` does both). It now
+  removes regular files only, matching `file_exist()` and the language reference.
+- **`[int]` could match a bare `+` or `-`.** Its backtracking tried lengths down to 1, which is
+  just the sign, so `"+5" is "[int][one:5]"` was true. It now always keeps at least one digit.
+- **An error at the very first character of a file lost the first character of the quoted source
+  line** and put the caret at the end of the line. `buildCaretSnippet()` computed the line start as
+  `0 + 1` when the offset was 0 (`tests/unit/error_snippet_test.cpp`).
+- **An unexpected non-ASCII character was reported as its first byte alone**, which is not valid
+  UTF-8, so a diagnostic about a Hangul identifier came out garbled. The whole character is shown now.
+- `list_join()`'s error told users to call `convert:to_str()`, a form that no longer exists; it says
+  `to_str()`.
+- Dead code removed: the unused `KeywordClassifier` class (its `keywords_` member was declared but
+  never defined; `KeywordClassifierImpl` is now simply `KeywordClassifier`), an f-string brace
+  counter in `StringScanner` that nothing read, and a stale comment. `cuffsh` gained the
+  `--no-filesystem` flag that `cuffc` already had.
+
+### Performance check
+
+Re-measured against the previous build (`fib(30)`, a 3M-iteration loop, string/list/map work,
+regex in a loop): everything is at parity, and calling a function that bridges a global got about
+35% faster, because a lookup no longer falls through to the global scope. One outlier turned up:
+`remove <key> from <map>` re-hashed every later key after each removal (about 3 ms per removal on
+a 60,000-key map). It now shifts the stored positions by walking the index when many keys move,
+and still re-indexes only the tail when few do, so removing the last key stays O(1) — roughly
+2× faster for removals near the front. It is still O(n) per removal, because a map keeps its keys
+and values in dense, insertion-ordered vectors that a dozen call sites read directly; making
+removal O(1) would mean tombstones and touching all of them (`tests/cases/collections/map_remove_reindex.cuff`
+pins the ordering behavior either way).
+
+### Regex: a digit run after a literal is text, not a count
+
+`applyQuantifier()` used to read a run of digits after *any* atom as an exact repeat count, so
+`"v2"` meant `v` twice, `"abc123" is "abc123"` was false, and `"010-[num]4-[num]4"` — the
+phone-number example in `language.md` and `patterns.md` — began with `0` repeated ten times and could
+never match a real number. A digit run is now a count only after an atom that consumes characters:
+a bracket token or set, `[one:...]`, a group or a named capture. After a plain or escaped literal
+(`RNode::isLiteral`) or a zero-width anchor (`[start]`, `[end]`, `[edge]`) it is ordinary text.
+`+`, `*`, `?` and `~M` still apply after literals, exactly as before. The price is that a literal
+digit straight after a token reads as part of the count, so four digits then a `5` is
+`[num]4[one:5]`. A pattern that relied on a literal followed by a count (`ab2` for `abb`)
+changes meaning; that form was never documented. Tests: `tests/unit/regex_test.cpp` and
+`tests/cases/text/regex_literal_digits.cuff`.
+
+### Verifying with sanitizers
+
+```bash
+SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+g++ -std=c++17 -O1 -g $SAN -o cuffc-asan main.cpp
+ASAN_OPTIONS=detect_leaks=0 CUFFC=./cuffc-asan UNIT_FLAGS="-O1 -g $SAN" bash tests/run.sh
+```
+
+With leak detection off the whole suite is clean under ASan + UBSan (no memory errors, no
+undefined behavior). With leak detection on, the only reports are the deliberate reference cycles
+in `tests/cases/values/value_semantics.cuff` and `tests/unit/limits_test.cpp` (item 11), which is why
+the command above sets `detect_leaks=0`.
+
+## 41. Extension points and portability
+
+**One row per DLC.** `dlcTable()` in `engine/interpreter/NativeFunctions.h` is the only list of
+`use DLC:<name>` libraries. `registerDLC()` walks it, and the "unknown library" hint is built from
+it, so adding a library means writing its header, including it there and adding one row — no
+`if` chain and no second list of names to keep in sync. Host settings that a library reads when it
+loads travel in `DLCOptions` (one member per library that has any).
+
+**How a host flag reaches a library.** `CuffEngine::Options` (the public, flat API that `cuffc`,
+`cuffsh` and the WASM bindings fill in) → `Interpreter::Config` → `DLCOptions`, built in
+`Interpreter::execUse()` → the library's own options struct. The first two stay flat on purpose:
+they are what the CLI and the bindings already set, and nesting them would break those callers.
+A new host-controlled library therefore needs its own options struct, a `DLCOptions` member, a
+`Config` field, one line in `execUse()`, and a `CuffEngine::Options` field with its copy line —
+six small edits in four files, all compiler-checked.
+
+**Leaving out the socket client.** Building with `-DCUFF_DISABLE_NETWORK`
+(`make EXTRA_CXXFLAGS=-DCUFF_DISABLE_NETWORK`, or the same variable for `make wasm`) drops
+`engine/net/HttpClient.h` and its platform headers (`getaddrinfo` is no longer imported). `use
+DLC:network` still loads, and `network_get`/`network_post` fail with `DLCFeatureUnavailable`
+(E5-005), the same error as when a host turns the library off at run time. The four
+`tests/errors/libraries/network_*.cuff` cases test the client itself, so they are expected to fail in such a
+build; everything else passes. The default builds, WASM included, are unchanged. `DLC:filesystem`
+has no such switch: it needs only `std::filesystem`, which module loading uses anyway.
+
+**UTF-8 paths.** A path that comes from a script (`use ... from <path>`, `<name>.cuff`, and the
+argument of every `file_*` function) is converted with `std::filesystem::u8path()`. Plain
+construction would read the string in the ANSI code page on Windows and garble non-ASCII names,
+Hangul included. Strings the host passes in (`scriptDir`, `rootDir`) are used as given — encoding
+them is the host's job. `u8path` is deprecated from C++20 on, so keep `-std=c++17` (the Makefiles
+do) or replace it with the `char8_t` constructor when the project moves up.
+
+**Considered and left alone**, because each one reaches into every library or every statement
+kind: giving native functions a context parameter so `print`/`input` could use host-supplied
+streams (the WASM host gets them through Emscripten's `print`/`stdin` callbacks instead), generating the token enum, its names and
+the keyword table from one macro list, and a visitor over the AST in place of the per-kind switches
+in the parser, `ASTPrinter` and interpreter. `docs/contributing/extending.md` lists exactly which files each
+kind of addition touches.
+
+## 42. v3.4.0: error locations, source attribution and the front ends
+
+Five defects shared one cause, that an error's location is only meaningful together with the
+text it points into and a rule for where it sits.
+
+- **A statement that stopped early was reported on the line after it.** `NEWLINE` was
+  located at the start of the next statement. It is now located at the end of the statement
+  it finishes (`Tokenizer::tokenize`, `endOfStatement`), and the closing `DEDENT`/`EOF`
+  tokens sit at the end of the last statement instead of on an empty line past it. A missing
+  `end` says where the block opened (`ParserCore::consumeEnd`).
+- **An error in an imported file was drawn from the importing file.** `SourceRef`
+  (`common/SourceText.h`) names the text a location points into. The parser stamps every
+  function with it; an error that leaves a function body or a module's top-level code is
+  given it (`CuffError::attachSource`); `Session::run` gives the entry's own to the rest.
+  The same mechanism fixes a function from an earlier shell entry failing during a later
+  one, and gives `E5-002` the module's own position and line (`CuffError::related`).
+- **`column` counted bytes.** It now counts characters, so the headline agrees with the
+  caret on any line. `offset` stays a byte offset. A unit test checks that line, column and
+  offset agree for every error over a corpus and its mutations.
+- **The caret ignored tabs and wide characters.** `buildCaretSnippet` copies tabs into the
+  padding and uses display widths; the width tables moved from `cli/Width.h` to
+  `engine/common/Width.h`.
+- **A UTF-8 byte order mark was rejected** by `cuffc` (the shell stripped it itself). The
+  tokenizer now skips it, and the shell's own `stripBom` is gone.
+
+- **An error inside an f-string's braces was reported at the start of the f-string.** The expression is
+  parsed from a fragment and every token was pinned to the literal's location, so a failing call in
+  `f"... {fib(10)}"` put the caret under the `f`. Positions are now mapped back to the program through a table
+  of where each decoded character came from (item 42's `SourceRef` mechanism supplies the text); see
+  [source locations](source-locations.md).
+
+Also found on the way: text left over inside an f-string's braces (`{n 2}`) was silently
+ignored, and is now `E2-001`; `cuffc` accepted unknown options as file names; a file was read
+in text mode on Windows, which translates line endings and stops at a Ctrl+Z byte.
+
+**The shell follows the engine.** `cuffsh` used to parse, run and format errors itself,
+duplicating `CuffEngine`, so every change to the report had to be made twice (the caret, in
+fact, was added to one and not the other). The pipeline is now `parseProgram()`, a `Session`
+runs pieces of source and returns finished reports, `CuffEngine::Options` is the interpreter's
+own `Config`, and the engine's command-line flags are parsed in one place
+(`EngineOptionsCli.h`). `CuffEngine::execute` no longer returns the syntax tree it ran; nothing
+used it. `docs/internals/architecture.md` describes the result.
+
+## 43. v3.4.0: limits that contradicted each other
+
+Measuring the limits against each other, three promises turned out not to hold:
+
+- **The expression limit was larger than the evaluator could honour.** The parser accepted
+  chains up to the limit, but evaluating one by recursion used about 800 bytes of stack per
+  term, so a chain just under the limit failed with `E4-017`, and which length failed depended
+  on the platform's stack. Chains of binary operators, indexing and slicing are now evaluated
+  iteratively above a small height (`Interpreter::evalSpine`), so the limit no longer depends
+  on the stack. Raising or lowering a number would have left the problem in place.
+- **A deep tree could crash a small thread when it was merely freed.** The default destructor
+  recursed once per node; a chain at the limit overflowed a 256 KiB stack after parsing
+  succeeded. `Expr::~Expr` now takes a tall tree apart iteratively.
+- **A configured stack budget was trusted.** `Config::stackBudgetBytes` larger than the thread's
+  real stack turned runaway recursion into a segmentation fault. `Interpreter::planStack`
+  now clamps any budget to what exists.
+
+Related: `NameInterner` was an unsynchronised process-wide table, so the documented "one Session per
+thread" was a data race (ThreadSanitizer reproduces it); it is now locked. `Interpreter::run` now
+empties the `async` queue when an error leaves it, which a one-shot `cuffc` never noticed but a shell
+(or any host that keeps a `Session`) did: calls queued after the failing one ran at the next entry.
+
+The relationships that matter are now `static_assert`s at the end of `Limits.h`, the limits page is
+generated from the comments above each constant, and `tests/unit/limits_test.cpp` covers long chains
+under a tiny budget, the stack plan, and a real small thread.
+
+## 44. v3.5.0: `and`, `or`, `%` and `**`
+
+The language had no way to combine conditions except nesting `if`, and no remainder or power operator. The additions
+follow the common spelling of other languages, and where the language already had a rule for the same thing they use it
+rather than a second one.
+
+- **`and` / `or` are binary operators on the existing `BinaryOp` node** (`BinOp::And`, `BinOp::Or`), with `&&` and `||`
+  scanned to the same two tokens, so the parser and the evaluator have one form of each. They sit below `!` in the
+  precedence chain (`or` < `and` < `!` < comparison), the order Python uses, so the meaning of `!x is 3` did not change.
+- **The result is a `boolean`, not one of the operands.** `!`, `is` and the comparisons already produce booleans, and a
+  declaration such as `set boolean ok to a and b` has to hold whatever the operands were. Choosing a default value is the
+  job of `or_else`, which keeps `or` from reading as a second, different error-recovery feature.
+- **The right operand is evaluated only when needed.** `evalLogical` is called from both `evalBinaryOp` and the iterative
+  `evalSpine`, so a chain of hundreds of `and`s stops at the first decision exactly as a short one does, on a small stack
+  too (`tests/unit/limits_test.cpp`).
+- **`%` takes the sign of the divisor, like `math_mod`.** C, Java and JavaScript give the remainder the sign of the
+  dividend; Python and `math_mod` (older than the operator) give it the sign of the divisor. Having `-7 % 3` and
+  `math_mod(-7, 3)` differ would be the worse inconsistency, and a non-negative result suits the 1-based, wrap-around
+  index arithmetic the language is used for. The two agree for non-negative operands, which is most programs.
+- **`**` is `math_pow`.** Both call the same function (`common/Arithmetic.h`: `floorMod` and `power`), so results and
+  refusals cannot drift apart: zero to a negative power is `E4-006`, a negative base with a fractional exponent or a result
+  too large to represent is `E4-025`. `**` binds tighter than a unary `-` on its left (`-2 ** 2` is `-4`), takes a unary
+  operand on its right (`2 ** -1`), and groups to the right. A long right-leaning chain is bounded by the parser's depth
+  guard (`E2-008`) like a long run of `!`.
+- **The expression parser did not get deeper per nesting level.** Every level of nesting passes through each function of
+  the expression chain, and the parser's stack budget (`kParseStackBytesPerLevel`) was sized against the sanitizer builds,
+  where 512 nested parentheses used all of it. Giving `or`, `and` and `**` a function each cost about 1 KiB per level there
+  and `limits_test` (`480 nested parens`) failed. So they are parsed by functions that are on the stack only when the
+  operator occurs (`parseLogicalRest`, `parsePowerRest`), and nodes are built by two small functions (`binary`, `unary`)
+  that keep their temporaries out of the chain. The chain now takes less stack per level than before (4.3 KiB instead of
+  4.6 KiB under `-fsanitize=address,undefined`). A new level in this chain has to be measured the same way
+  (`-fstack-usage`).
+- **`==` and `!=` are still absent.** `is` already means equality, with a pattern test when a string literal stands on the
+  right (`language.md` section 4.4). A second equality operator would either repeat that special case or silently differ
+  from it, and `is` / `is not` read the same in every context.
+
+`and` and `or` are reserved words and, unlike `not` or `count`, are never usable as names, which is what `if` and `is`
+already are. A program that used either as a variable name has to rename it. A lone `&` or `|` is a syntax error that
+names the doubled spelling, as `=` names `to`.
+
+## 45. v3.5.0: exceptions through frames that have a frame pointer, on Windows
+
+On Windows with GCC (MinGW-w64, `x86_64-w64-mingw32`) a program built with `-O2 -flto` or `-O3 -flto` crashed with an
+access violation whenever an error was thrown inside a user function and caught further out: every `or_else` around a
+failing call, and every error report from inside a function. The same program was correct on Linux and macOS, and on
+Windows at `-O1`, which is why nothing but the Windows job noticed.
+
+The cause is not in the interpreter's logic. `stackPointer()` used `__builtin_frame_address(0)`, which makes GCC give each
+function that inlines it (`execStatement`, `evalExpr`) a frame pointer. For such a frame GCC saves `xmm6`-`xmm15` with
+`movups %xmm6, -N(%rbp)` and describes the slot to the SEH unwinder relative to the stack pointer after the frame was
+allocated, while the unwinder, which has a frame register, reads it relative to the frame register. So an exception passing
+through the frame returned `xmm6`-`xmm15` with whatever was on the stack. Those registers are callee-saved, and the
+compiler had kept a constant 0 in `xmm6` across the call in `callUserFunction`; the cleanup after the throw used it to
+empty the function's variable list, and the destructor then walked a vector of garbage. A 20-line program reproduces it
+(a function using `__builtin_frame_address(0)` and `xmm6`, a caller that checks `xmm6` after a `catch`) with GCC 13 as well
+as 16, so it is a toolchain defect that the engine's code merely triggered.
+
+`stackPointer()` now takes the address of a local variable on Windows, which needs no frame pointer; the other platforms
+keep `__builtin_frame_address`. No build flag was changed. The fix was found by building the Windows binary with a MinGW
+cross compiler and running it under Wine (the method `docs/contributing/testing.md` recommends), and the failing set is
+exactly the tests that throw inside a function. Engine code that can sit between a `throw` and its `catch` should not
+force a frame pointer on Windows by other means either (`alloca`, variable-length arrays, over-aligned locals,
+`-fno-omit-frame-pointer`).
+
+
+## 46. v4.0.0: one kind of target for `change`, `add` and `remove`
+
+3.x had three ways to write into a collection (`change x[i] to v`, `replace x[i] to v`, and `add v to x` that could only name
+a plain variable), and a field of an object would have been a fourth. 4.0.0 has one rule: the target is a *place*, a name,
+`self` or a `.name` of a `with` block followed by any number of `[expression]` and `.name`. `change`, `add` and `remove` all
+take one, and `add 5 to grid[1]` appends to the inner list as `change grid[1][2] to 0` changes an item.
+
+`replace NAME[i] to value` is removed, because `replace` is now a text function and the statement was a second spelling of
+`change`. The one silent change is `add X to NAME[i]` and `remove X from NAME[i]`: in 3.x the target ended at the name and
+the `[i]` that followed was read as a list by itself, which was never useful; now they apply to the element `NAME[i]`. A
+program that has the old form usually fails with `E4-005` (the element is not a list), so the mistake shows up at the first run.
+
+A function reaches variables of the program with `global x`, a statement before the names are used, instead of
+`change x to global`, which read as an assignment and could not name several variables. `global` stays a word that may also
+be a name, like `add`, `to`, `in`, `not` and `from` (the soft keywords, item 53).
+
+## 47. v4.0.0: classes are declared at the top level and are hoisted
+
+A class is a declaration, not a statement: it appears only at the top level of a program or a module, and every class and
+function of a file is known before its first line runs. A class can therefore be used above its declaration and two classes
+can refer to each other, which is the same rule functions already had. A class inside a block or a function is `E4-036`,
+raised by the parser (it is a question of where the text stands). The mistakes in the shape of a class (`E4-032`, `E4-037`,
+`E4-038`, `E4-039`, a constant field with a lower-case name `E4-004`, and the limits of item 57) are raised when the classes of
+a file are registered, before any statement runs, so a mistake in a class shows up even if the code that uses it never runs.
+The errors about use (`E4-031`, `E4-033`, `E4-034`, `E4-035`, `E4-040`, `E4-041`) are raised where the use is.
+
+Class names start with an uppercase letter (`E4-039`) so that a type name in `set Point p to Point(1, 2)` and a call of a
+class cannot be confused with a variable or a function, and so the type position can accept any word that starts with a
+capital as a class without reserving every class name as a keyword. A class may not be named like a function, another class
+or a built-in (`E4-038`). Declaring a class twice in one run is `E4-038` as well; a `cuffsh` session is the exception (item
+59).
+
+The table of classes belongs to the `Interpreter` object, not to the process. Two interpreters on two threads can declare a
+class with the same name without seeing each other, and the threads test now defines classes and makes objects on every
+thread. The engine gains no static state of its own for classes.
+
+## 48. v4.0.0: fields, and why a constant field is writable only in `init`
+
+A field is declared with a type and a starting value, `set number count to 0`, in the class body. The starting value is
+evaluated for each new object, in the order of the declarations, before `init` runs, so `set list items to []` gives every
+object its own list. The type of a field is checked once, against its starting value when the object is made (`E4-020`),
+as `set` checks a variable once; a later `change` of the field does not re-check it, as a later `change` of a variable does
+not. Pinning the type of a variable or a field for its whole life is a possible later step, and would apply to both.
+
+A `set constant` field must be written in capitals, as a constant variable must (`E4-004`, checked when the class is
+registered; a lower-case constant field was accepted at first and the rule was added when the tests showed it). Its value is
+fixed once the object is built: it can be written by `init` while the object is being constructed and by nothing after
+that (`E4-003`). The alternative, a constant that is set at its declaration and never again, would make the usual case, a
+constant that depends on an argument of the constructor, impossible; the alternative of allowing writes from any method
+would make `constant` mean nothing.
+
+## 49. v4.0.0: what `pure` means for a class
+
+`pure` on a function meant "reaches no global variable and calls only pure functions" (`E4-027`, `E4-029`). A method has one
+more thing to reach, the object, so `pure` on a method means: it may read fields and call pure functions and methods, and it
+may not write a field (`E4-041`) or call anything that is not pure. A pure function can build an object only if the class's
+`init` is pure (or the class has none), because building runs `init`; otherwise it is `E4-029` at the call of the class.
+
+Allowing a pure method to read fields is deliberate. A "pure" method that could not look at `self` would be a function in
+disguise, and the point of `pure` is that a call with the same fields and arguments gives the same answer and changes
+nothing else, which reading permits and writing does not.
+
+## 50. v4.0.0: `private`
+
+`private` before a field or a method makes it usable only by the methods of the class that declares it. It is checked at the
+use (`E4-034`) and is by class, not by object: one `Account` method can read another `Account`'s private field. A child
+class does not get access to its parent's private members, which is stricter than a protected level would be and which
+keeps the rule to one sentence. `private` is about who may name a member in the program, not about secrecy: `to_json` leaves
+private fields out, the display of an object shows only the class name, and `copy()` copies every field, private ones
+included, because it is the engine's own operation on the object.
+
+## 51. v4.0.0: names inside a `with` block
+
+`with obj do:` makes the members of `obj` reachable by their plain names and `.name`. The lookup for a plain name inside the
+block goes, for each enclosing scope from the innermost out: the local variables of that scope, then the members of that
+scope's `with` object, then the next scope out. A member is therefore found before a variable of an outer scope with the
+same name, and a variable declared inside the block hides a member. The alternative, looking at all variables first and
+members last, would mean a new global variable called `name` silently changed what a long-standing `with` block did.
+
+`.name` always means a member of the innermost `with` object, so it is how a block says "the member, whatever variables
+exist". A name that is neither a variable nor a member keeps its old error (`E4-001`), a method called by its plain name is
+looked up the same way, and a `with` on a value that is not an object is `E4-035`. Unlike `if` and a loop, a `with` block
+does open a scope: a variable made with `set` inside it is gone after `end`, so a name that meant a member inside the block
+does not turn into a variable of the program afterwards.
+
+## 52. v4.0.0: `Error` is a class written in CuffScript, and `fail` raises it
+
+Errors the engine raises and errors a program raises used to be two things, only the first of which could be caught. Now
+`or_else as err` binds an `Error` object in both cases, and `fail` raises one. `Error` has the fields `message`, `code`
+(`"E7-001"` unless the engine filled it in), `line`, `column` and `hint`, an `init` that takes the message, and a `to_str`
+that shows `[code] message`. It is not built into the evaluator: the engine registers a small class from a CuffScript
+source string when an interpreter starts, so it can be extended (`class NotFound extends Error do: ...`), constructed and
+displayed like any class, and the evaluator needs nothing special beyond `fail` and `or_else as`. It does not count against
+the limit on classes (item 57).
+
+`fail` takes a `str` (which becomes `Error(text)`) or an `Error`; anything else is `E4-005`. An error that was caught and is
+raised again with `fail err`, with its message, hint and code unchanged, is raised as the original error: the same code, the
+same line, the same snippet, and so an outer `or_else` or the command line sees what the first handler saw. If a handler
+changed a field, the error that is raised carries the changed fields and the line of the `fail`. A subclass shows its class
+name before the message, so `fail NotFound("x")` reports `NotFound: x`.
+
+A raised program error is `E7-001`, a new category that `or_else` can catch like the runtime errors (`E4`, `E5`, `E3-1xx`).
+The errors that cannot be caught stay so: the front end (`E1`, `E2`, `E3-0xx`), the resource limits (`E6`) and the engine's
+own faults (`E9`).
+
+## 53. v4.0.0: which words are reserved
+
+4.0.0 reserves `class each extends fail isa matches private self skip super with` and keeps `and`, `or` and the old
+words, 44 in all, and removes `returnable`. Everything the language can do without a word of its own stays a plain name:
+the names of the types (`number`, `str`, `list`, `map`, `boolean`, `match`, `pattern`, `object`) are types only where a type
+may stand and ordinary names everywhere else, which is why `set list list to [1]` and a parameter called `list` still work.
+`add to in global not from` stay soft keywords, words that are keywords in their own position and names elsewhere,
+because they were names in 3.x programs and making them reserved would break working code for little gain.
+
+A member name after a `.` is read as a name whatever the word is, so `x.end` on an object without such a member reports
+`E4-033` (the class has no field `end`) and not a syntax error in the middle of an expression. A field or a method of a class
+cannot be *declared* with a reserved word, because there the parser expects a name.
+
+## 54. v4.0.0: text functions, patterns as values, and `is`
+
+The statements `find ... from`, `match ... from`, `replace ... in ... to`, `split ... by` and `count ... in` were five
+statement forms with five orderings of the same three parts. They are now the functions `find(text, p"...")`,
+`find_all`, `match`, `replace`, `replace_all`, `split` and `count`, always with the text first, like the functions of
+`DLC:string`, so a program can pass the result to another function, use it in an expression and call it as a method
+(`text.find(p"...")`, item 55). `find_all` and `replace_all` are the old `g` flag, which is gone because a flag that changes
+what the function returns is a second function (a `g` after a pattern literal is `E2-001` with a hint that names them).
+
+A pattern is a value with its own type, written `p"..."` with the flags `i` and `m` after the closing quote. The literal is
+raw: its text goes to the pattern parser as written, so `\d`-style backslashes and the brackets of a pattern need no
+doubling, and the only escape the literal interprets is `\"`. `pattern(text, flags)` builds one from a string at run time;
+the optional second argument is the flags (`"i"`, `"m"`, `"im"`), which is an addition to the minimum the design asked for,
+because without it a pattern built from user input could not ignore case.
+
+`is` compares values and nothing else. In 3.x `text is "[num]4"` quietly became a pattern test when the right side held
+pattern characters, so `name is "[x]"` meant two different things depending on what the string held. `matches` is the
+pattern test: the left side must be a `str` and the right side a `pattern` (`E4-005` otherwise), and it tests the whole
+text, as the old form did. Two patterns are `is` equal when their source and flags are the same, and objects are `is` equal
+only when they are the same object. `IS` (case-insensitive) is gone; `matches p"..."i` says it.
+
+`&&` and `||` are removed because `and` and `or` do the same, and two spellings of one operator only invite the question of
+which one the project prefers.
+
+## 55. v4.0.0: one table of methods for built-in values, and `copy`
+
+`text.upper()` and `str_upper(text)` are the same call. Every library function whose first argument is the value it acts on
+has an entry in one table (`engine/dlc/MethodTable.h`: the method name, the function it calls, the type of the receiver),
+and the evaluator, `tools/introspect.cpp` (which fills the method column of the library pages) and the arity messages all
+read it. The function form stays: it works without a method table, can be passed the result of an expression with no
+receiver in front, and is what existing programs use. A method on a built-in value is allowed only when the library of the
+function is loaded, so the method syntax cannot reach a function the program did not ask for.
+
+An unknown method on a built-in value is `E4-033`, with a hint that says where methods come from (`add 'use DLC:string'`
+when the library is not loaded). A call with the wrong number of arguments is reported by the library function behind the
+method and counts the receiver: `s.upper(1)` says that `str_upper()` expects 1 argument and got 2. That wording is the least
+clear part of the feature; the table has no argument counts of its own to say it better.
+
+`copy(x)` is a core function and the method `x.copy()` on a list, a map and an object. A list, a map and an object are shared
+when assigned, which is what makes `copy` needed. The copy is one level deep: a list that holds lists, or an object whose
+field holds a list, shares the inner values with the original. For an object it makes a new object of the same class with the
+same field values and does not run `init` again: the copy is what the original is now, not what its constructor would make
+from the arguments. A deep copy is not offered because the language has no way to say how far it should go.
+
+## 56. v4.0.0: removed spellings fail with a hint, and the changes that cannot
+
+A program in the old syntax that still runs and does something different is the worst outcome of a syntax change, so every
+removed spelling is an `E2-001` with a hint that says what to write: ``hint: use find(text, p"x")``,
+``hint: write `func`; return works in every function``, ``hint: write `global x` ``, ``hint: use `matches p"y"i` ``, and so on.
+Each has a case in `tests/errors` that checks the code and the hint.
+
+Three changes cannot be turned into an error without making valid programs invalid, and are listed in the changelog as
+behaviour changes: `add X to NAME[i]` (item 46), `text is "pattern"` meaning equality (item 54), and `E4-016`, which no longer
+covers a `return` with a value in a function that was not `returnable` (there is no such function now) and means a `return
+value` outside any function. The third is a code that used to be raised in a case that no longer exists; the changelog lists
+all three so that an upgrader can search for them.
+
+## 57. v4.0.0: limits for classes
+
+Three limits keep the class table from growing without bound, all `E4-026`: a class may have at most 64 ancestors
+(`kMaxInheritanceDepth`), a class at most 1,024 fields and methods together (`kMaxClassMembers`, counting inherited
+ones), and a program, modules included, at most 4,096 classes (`kMaxClasses`). The built-in `Error` does not count against
+the last, so a program has the same 4,096 as before it could use `Error`. A `static_assert` ties the depth limit to the
+class limit, as item 43 does for the others. A method that calls itself without end stops at the call depth limit (`E4-017`) as a function does, because a method call
+is a function call and takes the same budget.
+
+## 58. v4.0.0: smaller decisions
+
+- **`loop each` visits a snapshot.** It takes a copy of the list's items, the map's keys or the text's characters when the
+  loop starts. A body that adds to or removes from the list it is walking changes nothing about what it visits and cannot
+  invalidate the iteration; a key removed from a map during the loop is still visited.
+- **A default parameter is evaluated at each call, in the function's own scope.** It can use the parameters before it
+  and not the variables of the program (a `global` line is in the body, which runs after the defaults), and it is checked
+  against the parameter's type when used (`E4-030`), not when the function is declared. The alternative, evaluating it once
+  when the function is declared, would share one list between calls, the well-known trap.
+- **The number of arguments of an `async` call is checked when the call is queued**, so a wrong call fails on the line that
+  made it and not at the end of the program, where the error would point at nothing.
+- **An object is displayed as `<ClassName>`** unless its class has a `to_str` method, which `print` and f-strings use. A
+  class runs code to describe itself only if it chose to define `to_str`. `to_json` writes the public fields, parent class
+  first, and `from_json` gives back a map, not an object, because JSON does not say which class it was.
+- **`object` as a type** accepts any object, and a class name as a type accepts that class and its subclasses. `isa` is the
+  test and its right side must be a class (`E4-031`), so `x isa Shape` is checked for typos at run time, not silently false.
+- **A method is only reached by calling it.** `obj.method` without parentheses is `E4-040`, so there are no bound methods and
+  the language still has no function values (a "method reference" would need them).
+
+## 59. v4.0.0: classes in a `cuffsh` session
+
+In a session each line is a program of its own and variables, functions and classes persist. A class may be declared again,
+because the usual way to change a class in a session is to type the new version; the new declaration applies to objects
+made from then on, and objects made earlier keep the version they were made from. Declaring the same name twice in one file
+is still `E4-038`. The editor treats `class`, `with` and `loop each` as blocks when it decides whether an entry is complete.
+
+## 60. v4.0.1: the body of a block is indented
+
+`end` closes every block, so the tokenizer's indentation tokens were not needed to find where a block stops, and 4.0.0 let a
+body start at the level of its header. The parser now requires the first line of a body that begins on a new line to be
+preceded by an indent (`ParserCore::openBody`), and rejects a line indented deeper than the lines around it where no block
+was opened (`skipBodyBreaks`). Both are reported as `E2-001`, like every syntax problem; `E1-004` stays reserved, because the
+tokenizer's own check (`inconsistent indentation`) already uses `E2-001` and one code for all of them is simpler to look up.
+
+Left alone on purpose: an empty body (`end` or `else` comes next), the one-line form, the lines of a bracketed list, map or
+argument list (this rule does not look at them), and where `end` stands: it is not required to line up with its header.
+
+## 61. v4.0.1: the shape of an error report
+
+The report puts the message where the eye is, beside the marks, as `rustc` does:
+
+```text
+[E2-001] Syntax Error at line 1, column 5
+  |
+1 | set returnable func add(number a, number b) do:
+  |     ^^^^^^^^^^ a function declaration does not start with 'set'
+
+  hint: write `func`; return works in every function
+```
+
+The headline names the place and not the message; the gutter is as wide as the line number; `^` is written once per display
+column of the token the error starts at, so the report needs no length from the code that raises the error. `tokenEnd` finds it
+from the text: a name or number, a string with its `f` or `p` prefix, a two-character operator, or one character. The cost is
+that an error about a whole expression is marked at its first token only.
+
+The front ends still print `ERROR: ` in front of the first line, and nothing else changed for them. An error with no source line to
+draw (one the host never gave text for) keeps the old single-line headline, message included, because the message has nowhere
+else to go.
+
+The same release put some locations on the part that is wrong instead of the start of the statement or the `(` of a call:
+a call and a member access are reported at the name, an unknown class in `set` at the type word, a wrong value or a bad constant
+name at the variable's name, and `change` of a variable that does not exist at that variable.
+
+## 62. v5.0.0: one shape for declaring, assigning and binding
+
+4.x had a different spelling and a different rule for each way of giving a name a value: `set TYPE NAME to v` declared,
+`change PLACE to v` assigned, `loop repeat i to 1 ~ 3` and `loop each x in xs` bound a name with no type, `or_else as e` the
+same, a parameter was `name`, `type name` or `name to default`, and six reserved words were allowed as names because 3.x
+programs used them. Each rule was small and the sum was a language that had to be learnt a form at a time.
+
+5.0.0 gives every name the same shape, `TYPE NAME`, wherever a name is bound:
+
+| Where | Spelling |
+| :--- | :--- |
+| declaration | `[constant] TYPE NAME = value` |
+| loop | `loop repeat TYPE NAME = a ~ b do:`, `loop each TYPE NAME in collection do:` |
+| handler | `or_else as TYPE NAME do:` |
+| parameter | `TYPE NAME [= default]` |
+| field | `[private] [constant] TYPE NAME = value` |
+
+and one spelling to store into something that exists, `PLACE = value`, for a variable, an item, a key and a field. `set`
+and `change` are gone, and `to` is left only in `add x to place`. `=` always stores and never compares (`is` compares), so it
+has one meaning, and a user is told only that "`=` stores a value", whether it creates the variable or replaces its value.
+
+`loop repeat` takes any type that accepts numbers and checks it once before the first pass, because the range is a number by
+construction and a check per pass would buy nothing. `loop each` checks the type against every element as it is taken, because
+the elements of a list need not agree.
+
+**How the parser tells a declaration from an assignment.** A statement is a declaration if it starts with `constant`, or with a
+type word, a name and `=`. It is an assignment if it starts with a name, `self` or `.` and has a `=` outside brackets before
+the end of its line. The two do not overlap, because a name followed by another name is never an assignment, and a type word
+alone, such as `list`, is still an ordinary name wherever it is not followed by a name and `=`.
+
+**The old spellings are errors with a hint** (`E2-001`): `set number x to 1` says to write the type, the name, `=` and the
+value, and `change x to 2` says to write the name, `=` and the value. `E1-007` ("`=` where `to` is needed") is removed, since
+`=` is now what is needed.
+
+**Reserved words.** Every keyword is reserved. The six soft keywords of 4.0.0 (`add to in global not from`, item 53) existed
+because 3.x programs used them as names, and that reason ended with the rewrite that 5.0.0 is; a rule with six exceptions costs
+the reader more than it saves a program that has to be rewritten anyway. `set` and `change` are no longer keywords and can be
+names; `at` is added, so there are 43.
+
+**`remove`.** `remove at N from xs` removes by position and `remove V from xs` by value (or, from a map, by key). Item 6 made
+a number mean a position, which made it impossible to remove the number `20` from a list of numbers without first looking it up
+with `index_of`. A word for the position leaves the plain form free to mean the value for every type.
+
+## 63. v5.0.0: a variable keeps its type, and `any` and `empty` are types
+
+Item 4 chose to check a type once, at the declaration, so that the type in front of a variable said what the first value was
+and nothing afterwards. Once every binder has a type (item 62), a name whose type is checked once and then ignored is the one
+rule that does not fit: `number x = 1` followed by `x = "a"` would be accepted, and the type written on the line above would
+be a comment. 5.0.0 makes the type mean what it says:
+
+- A variable, parameter, field and loop variable keeps the type it was declared with, and every store checks it (`E4-020`).
+  A class accepts its own objects and those of its children, `object` any object.
+- `any` is a type that accepts every value. It is the escape hatch, and the only one: no nullable types, unions or generics were
+  added, because each is a concept that a script writer would have to learn for a problem that `any` already solves.
+  No value has the type `any`; only a variable, parameter, field or loop variable does.
+- `empty` is a type with one value, `empty`. Item 4's exception ("every type accepts `empty`") is removed, because it is what
+  made a `number` variable unable to be trusted to hold a number. The cost falls on three patterns: the result of `find` or
+  `match`, which may be `empty`, is stored in an `any` variable; a field that is `empty` until it is set (the `next` of a linked
+  list) is `any`; and `object o = empty` is `any o = empty`.
+- A declaration whose expression fails and is recovered by `or_else` binds its name to `empty` before the handler runs, with
+  the declared type. The handler may assign the variable, and if it does not, the variable holds `empty`. This is the one place
+  a variable holds a value its type does not accept; the alternative, leaving the name undeclared, would make the handler's
+  assignment an error and the code after the handler fail with an unrelated "undefined variable".
+
+**Cost.** The type is a code (`any` is 0, a class is 16 plus its name id) kept in padding that the slot of a variable already
+has, so a variable takes no more memory, and the check on a store is one comparison that `any` skips. Item 65 has the cost as
+measured: 0% to 3.5% more instructions than 4.0.1 on the benchmark programs. The engine source grew by 8.9 KB (1.5%) and the
+stripped binary by 8 KB (1%).
+
+## 64. v5.0.0: one name, one declaration per function (`E2-010`)
+
+With `TYPE NAME = value` declaring and `NAME = value` storing, a second declaration of a name in the same function is most
+likely a typo, and under item 63 it would also be a way to change a variable's type without anyone noticing. It is a syntax
+error: the parser keeps the names a function has declared, counting parameters, loop variables and the name of `or_else as`.
+
+The check is on the text and not on the run. A name declared in a block (an `if`, a loop body, a handler, a `with`) is
+forgotten when the block ends, so two blocks side by side may declare the same name, and a name can be declared again after the
+block that held it. Every function, method and `init` starts with no names, and so does each entry of the shell and each module,
+which are parsed on their own; in `cuffsh` a name can therefore be declared again in a later entry, and the new declaration
+replaces the old variable.
+
+Run-time scoping is unchanged (item 40 and the scopes section of the guide): a function has one scope, so a variable declared in
+a loop or an `if` is still readable after it, and a declaration that runs again, as a loop body does, makes its variable afresh. A
+declaration may still share its name with a `global` bridge, and the local wins, as before (item 27).
+
+Block scopes were considered and refused. They would change what an existing program means (a variable made in a loop would
+disappear after it), cost a scope per loop pass, and add a second set of rules to the guide, to solve a problem, the
+accidental redeclaration, that a check on the text solves without touching the run.
+
+## 65. v5.1.0: cost counted in instructions, and what a performance pass did not find
+
+The first cost figures of item 63 were wall-clock times, best of 31 runs. The same binary run twice against itself differs by up
+to 5% on a benchmark program, so a 4% to 7% difference between two builds says little, and it hid the real figure. Cost is now
+counted in instructions executed (`valgrind --tool=callgrind`, each benchmark program at a tenth of its size; start-up is 2.9 M
+instructions and a program is 9 M to 415 M), which gives the same number on every run.
+
+Counted that way, 5.0.0 ran 8.5% more instructions than 4.0.1 on `field`, 8.4% on `loop`, 4.7% on `objects`, 4.5% on `funccall` and
+0% to 2.7% on the others. The profile is flat (no function above 17%), but one cost was in plain sight: `Environment::Lookup` had
+grown from two pointers to two pointers and the declared type, 24 bytes, which the calling convention returns through memory, where
+two pointers come back in registers. It now holds the slot and the owner, and the value and the type are read from the slot. That
+took 4.6% off `field` and `loop` and 2.2% off `funccall` and `objects`. Against 4.0.1 the cost is now 3.5% on `field` and `loop`,
+2.3% on `objects`, 2.2% on `funccall` and 1.4% or less on the rest, with the same stripped binary as 5.0.0.
+
+Tried and **not adopted**, counted the same way: a sorted vector in place of the hash table from a field name to its position (within
+0.5% on most programs, 0.9% worse on `objects`); forcing `Environment::resolve` inline (0.2% to 1.5% worse, 4 KB more binary); `-O2`
+for `-O3` (6% smaller, and anywhere from 7% fewer to 7% more instructions, depending on the program); `-Os` (34% smaller, but 24% to
+49% more instructions); `-ffunction-sections` with `--gc-sections` (no change) and hidden symbol visibility (1% larger). Looking for
+dead code by listing every function, type and constant named once in the whole tree found two functions, `utf8::boundaries` and
+`ValueMap::getMutable`. Only the first was removed: the second is a public member of a header-only library that other programs
+embed, and removing it would save a few lines at the price of possibly breaking a caller we cannot see.
+
+Stability was checked by running about 146,000 programs under AddressSanitizer and UndefinedBehaviorSanitizer with `--timeout 3000`:
+71,000 copies of the examples, test cases and documentation examples with token and byte edits, truncations, shuffled lines, deep
+nesting and boundary numbers, and 75,000 calls of every built-in and DLC function with extreme arguments, random patterns and random
+JSON text. None crashed, none ran past its timeout and none drew a sanitizer report. A pattern that would backtrack for a very long
+time, such as `[any]*[any]*[any]*c` over 3,000 characters, is stopped by the match budget and answers in about 10 ms. The threads
+test is clean under ThreadSanitizer.
+
+## 66. v5.1.0: `DLC:datetime`, and folders in `DLC:filesystem`
+
+**Dates.** A script that has to print today's date, subtract two dates or read one from a log had nothing but `time_now()`. The new
+library takes and gives the same number (seconds since the epoch), so nothing converts between the two libraries, and everything else is
+arithmetic on the Gregorian calendar (days from a civil date, and back, by the usual integer algorithm), with no use of the C library for
+anything but the machine's own offset.
+
+- **A zone is an offset in minutes, not a name.** Names (`Asia/Seoul`) need the time zone database, which is large, differs between
+  platforms and changes several times a year, and a script's answer would then depend on the machine's copy of it. An offset the script
+  passes in gives the same answer everywhere. `datetime_offset` is the one function that asks the machine, and it is a separate call so
+  that the dependence is visible: `datetime_parts(t, datetime_offset(t))` is the local time and nothing else is.
+- **`datetime_make` and `datetime_parse` give `empty` for a date that does not exist or text that does not fit, and `datetime_parts` and
+  `datetime_format` raise `E4-025` outside years 1 to 9999.** The first two are asked about data that came from outside (a form, a log),
+  where "is this a date?" is the question and an error would force a catch around every call; the other two are given an instant the script
+  made itself, where a value out of range is a mistake. The same split as `file_read` (missing file: `empty`) and a path that leaves the
+  sandbox (error).
+- **One pattern language for both directions, with eight tokens.** `YYYY MM DD HH mm ss SSS Z`, text in `[brackets]`, anything else as itself.
+  Left out on purpose: month and weekday names (they are words of a language, and a table for each language is a library of its own),
+  the 12-hour clock, a two-digit year (the century is a guess) and a variable width (`D`, `H`), which make parsing ambiguous. `Z` is one
+  token, written `Z` for UTC and `+HH:mm` otherwise, which is what ISO 8601 and JSON timestamps use; a pattern that needs `+00:00` is
+  not offered. Parsing is strict (fixed widths, nothing left over), and a part the pattern does not mention is 1970, January or the 1st, so
+  `datetime_parse("12:30", "HH:mm")` is a time of day.
+- **No date arithmetic functions.** Adding seconds and days is `+`. Adding a month has a policy in it (31 January plus a month is 28, 29 or
+  3 March), and a script that needs one writes it with `datetime_parts` and `datetime_make`, where the choice is visible.
+- **Leap seconds do not exist and the weekday is ISO** (1 is Monday), so that 7 is Sunday and `weekday` can be compared and subtracted without
+  a table.
+
+**Folders.** `file_isdir`, `file_list`, `file_makedir`, `file_removedir`, `file_copy` and `file_move` keep to item 30: every path is confined by the
+same sandbox check before anything is touched, and an operating system failure is `false` or `empty`, not an error. `file_remove` still
+takes regular files only.
+
+- **`file_list` gives names, sorted by bytes.** The order of a directory is up to the file system, so a script's output would differ
+  between machines; sorting gives one order everywhere. A name is not a path, and a script that wants the path joins it, which is also
+  what `file_isdir` needs to tell a file from a folder.
+- **Nothing replaces anything.** `file_copy` and `file_move` stop at an existing destination (the underlying `rename` would silently replace a
+  file, so `file_move` looks first). A script that wants to overwrite removes the old file, which says so.
+- **`file_removedir` takes an empty folder only, and no function removes a folder with something in it.** A recursive delete in a
+  sandbox is one wrong path away from the whole sandbox, and clearing a folder is a short loop over `file_list` that anyone reading the script
+  can follow. `file_removedir` exists because a library that can make a folder and cannot unmake it leaves every test and script with
+  litter.
+- **The allowed folder itself is never moved or removed**, and every path, including both ends of a copy or move and a path through a
+  symbolic link, goes through the same sandbox check as before.
+
+## 67. v5.2.0: a bytecode machine in place of the tree walk
+
+Items 21, 24 and 65 each ended at the same place: the evaluator walked the syntax tree, the profile was flat, and what was left
+was the cost of walking (a dispatch on the kind of each node, a hash probe for each name, a C++ call for each nested node). 5.2.0
+removes that cost by compiling the tree. What the language does is unchanged; [The bytecode machine](bytecode.md) describes the
+result, and this item records the decisions.
+
+- **Registers, not a stack.** A stack machine needs a push for each operand and a pop for each result, so `total = total + i` is
+  four or five instructions; with registers it is one, because a variable *is* a register and an instruction names its operands.
+  The compiler already has to know every variable of a function to give the parser's rule `E2-010` meaning, so giving each a
+  register costs nothing more.
+- **A fixed sixteen-byte instruction with offsets for operands.** Three 32-bit operands leave room for any frame and any jump
+  without a second encoding, and an operand that is already the register's distance in bytes from the frame saves the machine a
+  multiplication on every access. Code size is not what limits this engine; a program's code is small beside its tree.
+- **Compiled when first needed, piece by piece.** A function is compiled at its first call and a top-level statement just before
+  it runs. Compiling a whole program ahead was rejected for three reasons: a statement of the top level can use a variable
+  directly only if the compiler knows that the statements before it declared it, and with which type, which is known once they
+  have run (a `use` among them can declare anything); a function that is never called should cost nothing; and every mistake that
+  the old engine reported when its line ran must still be reported then, so nothing is gained by looking for it earlier. Where
+  the compiler can see such a mistake (`stop` outside a loop, an assignment to a constant) it emits an instruction that raises it.
+- **A name is settled by the compiler where its answer cannot change, and looked up where it can.** The language lets a variable be
+  declared in one branch of an `if` and read after it, be declared twice with two types in two blocks, appear through `with`,
+  be linked by `global` halfway down a function, or arrive from a module. Each of these was a property of the old `Environment`,
+  and programs and tests depend on them. The compiler therefore tracks which variables are certainly declared at each statement
+  and uses a register directly only then; every other use carries the chain of places to try, in the old order, and the machine
+  walks it. The meta word of a register (declared, constant, type) exists for those uses and is only kept for the variables that
+  have one; the compiler finds out which by compiling the piece again when a use asks, which ordinary code never does.
+- **Type checks are left out only when the compiler has a proof.** A store into a `number` variable of the sum of two `number`
+  variables cannot fail, and the instruction writes its result into the variable's register. Everything else is checked by the
+  machine, with the same error as before. The rule "a variable keeps the type it was declared with" has one implementation less
+  to trust than it seems: the proof and the check are both exercised by the build that proves nothing (item 69).
+- **A call makes a frame on top of its arguments, and the machine does not call itself.** The arguments are computed into
+  consecutive registers and become the callee's parameters where they are; the result comes back in the same register. One loop
+  runs every frame. This is what removed the stack a call used (item 68), and it is most of the gain on programs that call.
+- **Errors are still C++ exceptions.** They cost nothing until one is thrown, the libraries already throw them, and `or_else`
+  needs only a table of which instructions each handler guards. Unwinding without exceptions would have meant an error return
+  from every helper and library function. The catch blocks read no local of the loop, so the loop's state stays in machine
+  registers; that alone was worth 6% to 10% on the benchmark programs.
+- **What did not change.** Values and reference counts, the parser and the tree (compiled code points back into it for the
+  position of an error), the library interface, the class model, the order in which everything is evaluated, the step count of
+  every program, and the text of every error.
+
+Cost, counted in instructions as in item 65 (`valgrind --tool=callgrind`, release build, against 5.1.0):
+
+| Program | What it does | 5.1.0 | 5.2.0 | Fewer by |
+| :--- | :--- | ---: | ---: | ---: |
+| `fib` | `fib(30)`, 1.3 million calls | 4,063 M | 832 M | 4.9x |
+| `calls` | 1.5 million calls with a default parameter | 3,570 M | 817 M | 4.4x |
+| `loops` | 5 million passes of `loop repeat` and `loop while` in a function | 4,903 M | 752 M | 6.5x |
+| `toplevel` | The same loops at the top level | 4,903 M | 1,265 M | 3.9x |
+| `fields` | 1.5 million field reads, stores and method calls | 4,541 M | 1,146 M | 4.0x |
+| `objects` | 800 thousand objects made, with `init` and method calls | 4,666 M | 1,634 M | 2.9x |
+| `collections` | Lists, maps and f-strings | 1,737 M | 979 M | 1.8x |
+| `text` | Library calls on text and lists | 199 M | 161 M | 1.2x |
+| Start-up | `print("hello")` | 2.98 M | 2.76 M | 7% fewer |
+| The examples and test cases of 5.1.0, once each | 87 programs | 317 M | 296 M | 7% fewer |
+
+The last two rows are what a short script sees, and the machine is not what makes them lower. Compiling is not free: a
+statement of the top level is compiled and then run once, and on such code what the machine saves in running it the
+compiler spends. `classes/with_block.cuff` is made almost entirely of such statements; on a build with symbols, 5.1.0 runs
+its top level in 74 thousand instructions, and 5.2.0 in 76 thousand to run it and 65 thousand to compile it. Start-up is what
+is cheaper. The parser and the interpreter each measure the thread's stack before they begin, glibc finds the first
+thread's stack by reading `/proc/self/maps`, and 5.1.0 did that three times for `cuffc hello.cuff`, at about 125,000
+instructions each. 5.2.0 keeps the answer for as long as the stack limit is the same ([Resource limits](resource-limits.md)).
+That saves about 245,000 instructions on every run, which over the 87 programs is about the 21 million by which they come
+out lower: on code that runs once, compiling and the faster machine about cancel out. The key is the stack
+limit because glibc and Bionic derive the first thread's stack from it, so `setrlimit` in an embedding program is seen at
+the next parse or run; and the answer is not kept with musl, which measures the stack by how far it has grown. Wall-clock
+times follow the instruction counts (`fib` 246 ms to 47 ms, `loops` 302 ms to 46 ms on the development machine). A program that spends its time in libraries gains
+little, as `text` shows: the library is what it was.
+
+Two more things got cheaper on the way that are not the machine: `%` on two whole numbers takes an integer route that gives the same
+value as `fmod`, down to the sign of a zero result, at a seventh of its time (20 million pairs compared bit for bit, the limits
+of a double among them); and a whole number is turned into text by writing its digits, where `snprintf` was called before.
+
+What it costs: the stripped `cuffc` is 1,008 KB where it was 881 KB (14.4% larger), and the engine source is 796 KB where it was
+613 KB. A compiler and a machine are more code than a tree walk. Memory is the other way round: a program at the call depth
+limit peaks at 5.5 MB where it peaked at 7.4 MB, because a frame is a few registers and a call no longer has a scope with a
+table of its own.
+
+Tried and **not adopted**:
+
+- *Leaving a frame's registers uncleared when it returns.* It would save a pass over the registers on every return, and a list a
+  function built would then stay alive until another call happened to reuse the register. Memory that is held by nobody a
+  program can name is a worse property than a slower return.
+- *Moving a value by copying its bytes.* It would shorten every move, and it relies on `std::shared_ptr` being movable that way,
+  which every standard library allows in practice and none promises.
+- *Keeping the program's variables in registers.* A top-level loop reads and writes its variables through one more instruction
+  each (`GetG`, `SetG`), which is the difference between `toplevel` and `loops` above. Registers would need the variables written
+  back before every call, every `use` and every error; the gain is real and the risk was judged larger. A program that loops for
+  long at the top level can put the loop in a function.
+- *Remembering the callee in the call instruction.* A function can be declared again by a later entry in the shell, and a class can
+  take the place of a function's name, so the cache would need invalidating everywhere a name can change. The table lookup it would
+  save is three instructions.
+- *A `switch` for the labels.* Built with the same flags it runs 3% to 10% more instructions and takes 5% to 20% longer, for 12 KB
+  less binary. It stays as the form for compilers without labels as values, and is tested (item 69).
+- *Telling the compiler that its own code is cold.* 4 KB smaller, 0.3% more instructions over the examples and test cases.
+
+Two properties of the loop are easy to lose and are written down in [The bytecode machine](bytecode.md#rules-for-changing-the-machine):
+on Linux, GCC gives the whole loop a frame pointer, and so takes a register from it, as soon as one call in it passes a seventh
+argument on the stack; and a jump through the label table runs no destructors, which Clang refuses to compile and GCC compiles
+into a silent leak.
+
+## 68. v5.2.0: what the stack budget is for
+
+Items 22 and 45 bounded the native stack because a call in a script was a call in C++: each used about 1.3 KiB, more with every
+block it was nested in, and the stack budget was what stopped a function with a large body before the call depth limit could.
+With item 67 a script's call uses no native stack. Recursion to the call depth limit runs inside a budget of 5 KiB, and on a
+thread with a 256 KiB stack (`limits_test.cpp`).
+
+- **The call depth limit is now the only limit on recursion**, and it is reached at the same depth by every function on every
+  platform. Before, the depth a program reached before `E4-017` depended on the function's body and on the thread's stack. A
+  program that recursed deeply through large functions and failed can now run; none that ran can now fail. The limit itself was
+  left where it is: it is part of what the language promises, tests and programs expect it, and raising it is a decision about
+  the language, not a consequence of the engine.
+- **The stack budget remains, for what still nests inside the engine**: the compiler following nested blocks (about 0.3 KiB a
+  level), an object's `to_str` run because a value is shown (1.1 KiB), a field's default value that makes another object
+  (1.6 KiB), and a module that loads a module. The first and last are bounded by the nesting limits and the middle two by the
+  call depth limit or by the budget: a default value that makes an object of its own class never finishes, and `E4-017` is how
+  that ends. `Limits.h` ties the default budget to the call depth through the cost of one nested `to_str`, where it used to tie it
+  to the cost of one plain call.
+- **The message of `E4-017` for the budget is unchanged** ("native stack budget exhausted — calls and blocks are nested too
+  deeply"), because calls made by the engine and nested blocks are still what it means.
+- **Item 45 still holds, and was checked again.** The loop of the machine is one large function through which every uncaught
+  error unwinds, so on Windows it must not have a frame pointer together with saved `xmm` registers. The MinGW-w64 build was
+  disassembled: the loop addresses its frame from `rsp`, and no function of the engine saves `xmm6` to `xmm15` relative to a
+  frame pointer. (Windows passes arguments in a way that never produces the pushes which give the Linux build its frame pointer.)
+- **The larger stack the Windows build asks for stays**, for the parser: a source nested to the limit still needs it.
+
+## 69. v5.2.0: how a rewrite of the engine was checked, and what it found
+
+A change that is meant to change nothing has the best possible test: the thing it replaces. The old engine was kept as a
+binary, and every program was run through both.
+
+- **Every example, test case and error case**, with and without small step budgets (1, 2, 3, 7, 20, 61, 150, 400, 1,000 and
+  3,000 steps), so that a budget runs out at the same statement with the same output before it.
+- **About 110,000 generated programs.** The generator (now `tests/fuzz.py`) writes what people do not write on purpose: a name
+  read after the one branch that declares it, a name declared twice with two types, places through `with` and through fields,
+  `global` at random points, a module loaded into a function or a block, `fail` and `or_else` everywhere, constants, wrong
+  arguments. Half of them were also run as sessions, split into several entries for one interpreter as the shell would run them,
+  which is where a function meets a variable that was declared again with another type after the function was compiled.
+- **The same under AddressSanitizer and UndefinedBehaviorSanitizer**, and the suite's threads test under ThreadSanitizer.
+
+Four mistakes in the new engine were found this way and none by the hand-written tests, which is the argument for the method:
+an `init` that returns `self` gave back an empty value; assigning to an element of a constant map was allowed; an `init` that
+failed left a flag written into an object that had just been freed; and `x = x` for a list or an object released it. Each has a
+test now (`classes/init_return_value.cuff`, `errors/collections/constant_map_element_write.cuff`, `values/self_assignment.cuff`; the
+third is `errors/classes/class_init_error_no_object.cuff`, which only a sanitizer build can fail).
+
+The comparison also found places where the old engine was wrong, and 5.2.0 does not reproduce them:
+
+- **The type of a `loop each` variable was only checked for a list.** `loop each number key in a_map` ran with `key` holding a
+  str, although the language reference says the type is checked for every element. It is `E4-020` now, for a map's keys and a
+  text's characters as for a list. This is the one change of 5.2.0 that can stop a program that ran.
+- **An error in a function from another file was drawn against the wrong text in four cases**: in a parameter's default value, for
+  `stop`, `skip` or `return` outside a loop or function, in a field's default value, and inside a `to_str` that `print` ran. The
+  line and column were right and the text beside them came from the file that made the call. The machine stamps an error with
+  the text of the code it leaves, so there is one rule and no cases.
+
+For the part of the engine that has no predecessor to compare with, two builds stand in: `-DCUFF_DYNAMIC_NAMES` makes the
+compiler prove nothing, so every name and every type goes through the machine's own lookup and check, and `-DCUFF_VM_SWITCH`
+replaces the label table. Both must pass the whole suite and agree with the normal build on generated programs; CI runs that
+(`sanitizers.yaml`, the `other-routes` job). The first is the more useful: it turns a route that an ordinary program takes for
+one name in fifty into the only route there is.
+
+Other platforms. The MinGW-w64 build of `cuffc` and of every unit test was run under Wine and gives the output of the Linux build on
+every example and test; Wine looks file names up without regard to case, so it also reproduces the `dlc_filesystem_folders` failure
+that Windows and macOS showed, and shows the rewritten test passing. The WebAssembly build was made with Emscripten 3.1.6 (an old
+one: `STACK_SIZE` had to be written `TOTAL_STACK`) and run under Node 22 on every example and test. It passes them, with three
+exceptions of one kind that is not new: a program whose nesting is inside the engine (a default value that makes its own class,
+and a pattern group repeated many times, in `regex_recursion_limit` and `phenomena/regex_run_length`) overflows the JavaScript call
+stack before the engine's own limits are reached, because with Emscripten's exception handling every C++ call in a `try` goes
+through a JavaScript frame. 5.1.0 fails all three in the same way, and fails two things that 5.2.0 passes: a script's own runaway
+recursion, which was nested C++ calls then and is frames of the machine now, and a repeat of one character over a thousand
+characters, which nested then and is a scan now (item 70). Not checked, and said so in the changelog: macOS, Windows itself, a browser, and the Emscripten
+version the release is built with.
+
+## 70. v5.2.0: what a review of the rest of the engine found
+
+With the machine checked against its predecessor (item 69), the parts around it were looked at with tools of their own: the suite on
+a build with checked containers (`-D_GLIBCXX_DEBUG`) and on a Clang build with AddressSanitizer, UndefinedBehaviorSanitizer and the
+float checks GCC leaves out (`float-cast-overflow`, `float-divide-by-zero`); every library function and method called hundreds of
+times with arguments chosen at the edges (zero and negative zero, 2<sup>53</sup>, infinities, NaN, surrogate code points, empty and
+very long text, a list that contains itself); four thousand programs with random bytes inserted, removed or swapped; and the engine
+hosted by programs that change what the process looks like (its locale, its open files). The sanitizers and the mutated programs
+found nothing. The rest found the following, all present in 5.1.0 as well.
+
+- **The locale of the process reached scripts.** `strtod` and `printf` use the decimal point of the C library's locale, and
+  `toupper` its letter case. A host that calls `setlocale(LC_ALL, "")` on a German machine read `1.5` in a script as `1` (so
+  `1.5 is 1` was `true`) and printed `0,25`; on a Turkish machine `str_upper("istanbul")` was `iSTANBUL`. Numbers now go through
+  `engine/common/NumberText.h`: a number is parsed with `strtod` as before, and only when `strtod` stops at the `.` is the text
+  given again with the locale's own point, which `printf` reports; printed numbers have whatever the locale put in place of the
+  point replaced by `.`. Both cost nothing where the locale already writes `.`. `strtod_l` and `uselocale` were the
+  alternative; they differ on every platform (glibc has no `snprintf_l`, Windows spells them `_strtod_l` and `_create_locale`),
+  and `std::from_chars` for floating point is a deleted function in the libc++ that Emscripten 3.1.6 ships, libc++ being also
+  the C++ library of macOS. Letter tests and case are ASCII arithmetic (`engine/common/Ascii.h`).
+  `tests/unit/locale_test.cpp` runs scripts under such locales where the machine has them; GitHub's Linux runners usually do not,
+  its macOS and Windows runners do.
+- **A request with more than 1,024 files open ended the process.** The client waited for its socket with `select()`, whose set
+  cannot hold a descriptor numbered 1,024 or more; glibc's checking aborts there, and without the check the stack is overwritten.
+  A host that serves many connections passes that number easily. The wait is `poll()` on POSIX systems; Windows keeps `select()`,
+  whose set holds handles rather than bit positions. The same change made every wait end at the request's deadline: a socket timeout
+  set to the whole budget let one read that started late wait the whole budget again, so a 15-second request could take 29.
+- **URLs and redirects.** A query right after the host or the port (`http://host?x=1`) was taken as part of it, a fragment was sent
+  to the server, an IPv6 host went into `Host` without brackets, and a relative `Location` was resolved against the root of the
+  host, so `next` from `/a/b` went to `/next` and `../c` was sent as it was. A `Location` is now resolved by RFC 3986, section 5.2,
+  as a browser resolves a link. A chunk size or `Content-Length` that is not a number was read as `0`, which cut the body short
+  without a word; it is a malformed response (`E4-028`) now.
+- **A repeat of one character could not run past about 1,500 characters.** The matcher keeps its place by nesting (item 10), and a
+  repeat nested once for every character it took, so `[any]*` over a 5,000-character text, or `[num]+` over a long run of digits,
+  ended in `E3-103`. A repeat whose element is one character test is now matched by a scan: it finds where the run ends and tries
+  the rest of the pattern from each shorter end in turn, the order in which the nesting path tries them, so what a pattern matches
+  is unchanged. Random patterns run through both versions (800 programs, 160,000 calls) agree everywhere except where 5.1.0
+  ran out of its step budget and 5.2.0 did not; there, 5.1.0 given a step budget ten thousand times larger gives what 5.2.0
+  gives. Characters taken by a scan count towards the time budget but
+  not the step budget, which is for backtracking. A repeated group still nests (`docs/guide/phenomena.md`), and making that
+  iterative would mean replacing the matcher, which was not done.
+- **Sizes on 32-bit platforms.** `list_join` computed the length of the separators as a product, and an f-string added up its
+  pieces before checking the total; on a 32-bit `size_t` (WebAssembly, 32-bit Android) either can wrap round and pass the size
+  check. Both now check as they add. `datetime_offset` converted an instant to `time_t` without asking whether it fits, which is
+  undefined after 2038 where `time_t` has 32 bits; it gives `0` there, as it does whenever the system cannot say.
+- **Smaller things.** `cuffc --ast` printed a number with six significant digits (`Number(1.23457e+06)`); a module was remembered by
+  `path::string()`, which throws on Windows for a name outside the ANSI code page; a test added in this release assumed that a
+  thread gets exactly the stack it asks for, which arm64 macOS does not do (it adds 12 KiB that the thread's own record shares).
+
+## 71. v6.0.0: tasks in place of the queue
+
+Up to 5.x a call of an `async` function that was not awaited went into a queue that ran after the last line of the program
+(item 1). That was asynchronous in name only: nothing could wait, so nothing could overlap, and the value of such a call was lost.
+6.0.0 makes such a call a **task**.
+
+- **Cooperative, on one thread.** A task runs until it waits or ends. Threads were not considered: every structure of the
+  interpreter would need a lock, a program's behaviour would depend on timing, and the language is meant for beginners. What a
+  program waits for is where the time goes (a network answer, a sleep), and cooperative tasks overlap exactly that.
+- **A stack of its own.** A task has frames and registers like the program's, kept in the same structure (`Stack`). Switching is
+  saving the loaded stack's few pointers and loading another's: the loop returns, leaving the frames in place, and is entered again
+  on the other stack. Nothing is copied, so a task that waits deep in a call chain costs only its own frames. A task's first stack
+  is small (four frames, 32 registers; about 1.4 KiB), because a program may have thousands of tasks and most are a call or two deep;
+  a finished task leaves its stack for the next one.
+- **A `Task` value.** The call gives an object of a built-in class `Task`, whose record (`ObjectData::origin`) is the task. A class
+  rather than a new type of value: it prints, compares with `is`, fits in a list and an `any` variable, and is checked by `isa`,
+  with no new rule. It cannot be made with `Task()` (its `init` is private) or extended (`E4-032`), because a `Task` that no call
+  stands behind would be one that never finishes. `done()` is a method of the built-in method table (receiver kind `task`), so a
+  user function named `task_done` cannot change what `t.done()` means.
+- **`await` of any value.** `await f()` keeps its meaning, a call run in place, so 5.x programs that awaited calls are unchanged.
+  `await t` of a task is the new form; which of the two a written `await` is cannot be known before the program runs (`f` may be a
+  task-returning function or a variable), so the parser accepts any operand and the machine decides (`Op::Await`).
+- **Errors.** A task's error is kept and raised again at each `await` of it, so it is caught where the result is wanted. A task that
+  nothing can await (a call written as a statement of its own: the compiler marks it `kCallDiscard`) would lose its error, so that
+  error ends the program; so does the error of a task whose `Task` is never awaited, at the end, for the same reason. Errors that end a
+  program (a budget) end it from any task. Losing errors silently was the alternative, and is the one thing a beginner cannot debug.
+- **What waits.** `await` of an unfinished task, and library functions that hand the machine a `Wait` (`time_sleep`, the network
+  requests) through a hook the machine installs for the run. A `Wait` says when it may be over and which socket it waits on, and
+  can be advanced; the machine polls every open socket together and sleeps until the earliest moment, so a hundred requests of 50 ms
+  each take 0.22 s. Without the hook (a library function called from elsewhere) the same functions block, as they did.
+- **The order.** Ready tasks run first in, first out, so a program that never waits prints as it did in 5.x: the tasks run after its
+  last line, in the order they were started (`tests/cases/phenomena/async_waits`). One change is deliberate: a module's top level
+  no longer runs its tasks at its end; they belong to the program and run when it waits.
+- **Waiting inside C++.** A default value, a `to_str` method, a module's top level and a host's `call` run the loop from C++; such a
+  task cannot be set aside, because C++ is on the native stack above it. It is *pinned*: the machine runs the other tasks from that
+  point until its wait is over. An error that belongs to the pinned task (a deadlock found while it waits) is delivered into the loop
+  at the waiting instruction, so an `or_else` around it works, and not thrown past the frames that should see it.
+- **Deadlock.** When nothing is ready, nothing sleeps and no socket is open, every task waits for another and none can go on:
+  `E4-043`, at the place the program waits. A task that awaits itself is reported at once.
+- **Limits.** At most a million tasks that have not finished, ten thousand of them waiting (a waiting task keeps its stack), 32
+  requests open at once (the rest wait their turn, so Windows' `select` set is never exceeded). The time limit interrupts a wait.
+- **The HTTP client** was rewritten for this as a state machine (`net::Request`: resolve, connect, send, receive) over non-blocking
+  sockets with an incremental response reader, so that a request can be advanced a little whenever its socket is ready. The blocking
+  `performRequest` is a loop over the same machine, so there is one implementation. The name lookup (`getaddrinfo`) still blocks:
+  the portable non-blocking forms differ on every platform, and a lookup is usually answered from a cache.
+
+## 72. v6.0.0: one class for hosts, and what crosses between C++ and a script
+
+5.x had `CuffEngine` (static functions), `Session` (a program in pieces) and `parseProgram`, and a host could only hand text over and
+read a report back. 6.0.0 has one class, `Engine`, and four ways across: `run` (text in), `call` (a function of the program, with
+values), `get` and `set` (its top-level variables), and `addFunction` (a function of the host, called by name). Values cross as
+`cuff::Value`, the engine's own, so there is no conversion layer and a list a host takes is the program's list.
+
+A stack-based API like Lua's was considered and rejected: it suits C, where a value cannot be held, and it makes a host count stack
+slots. In C++ a value can be held and copied safely, so the host gets the value. A host function receives `Args`, whose readers raise
+the errors a library function raises, so a wrong call to a host function reads like a wrong call to a built-in; `Args::fail` and a
+`std::exception` become `E4-042`, which a script can catch, because a device that is not connected is the kind of thing a program
+should be able to handle. The engine refuses to be re-entered from a host function (`E4-016`): the interpreter's state is that of
+the run in progress. Embedding from other languages was left out on purpose; a C++ host can offer that itself.
+
+`Session`, `CuffEngine` and their result types remain as names for `Engine` and `Engine::Outcome`, so 5.x hosts compile.
+
+## 73. v6.0.0: the grammar review
+
+The grammar was read production by production against the parser and the tests. What was changed:
+
+- **Exponents in number literals** (`1e6`, `2.5E-3`). A number of 10<sup>15</sup> or more already printed in exponent form, which
+  could not be written back as source.
+- **A letter touching a number** is `E1-003` with the reason: `2x`, `1e`, `0x10`, `1_000`. Before, `2x` was a number and a name, and
+  the parser's message did not say why; `0x10` was `0` and `x10`.
+- **Empty bodies on one line** for every block (`func later() do: end`). Only a class allowed it, so the rule had an exception that
+  nothing explained.
+- **Two functions of one name in one file** are `E2-010`. The second one silently replaced the first, also above it, which is never
+  what was meant (item 64 made the same choice for variables). A later text may still declare a function again: that is how a shell
+  entry corrects a function.
+- **`length`, `contains` and `index_of` are built in.** They needed `use DLC:string`, `list` or `map`, and the error for forgetting
+  that was the most common one beginners met; the three are about values of the core language.
+- **The hint for a reserved word used as a name** covers every keyword in a declaration (`number if = 1`), not only a few.
+
+What was considered and left as it is, as proposals: a word form `not x` of `!` (`not` is reserved already); a trailing comma in the
+arguments of a call and the parameters of a function, which list and map literals allow; reporting mistakes the compiler can see
+(`stop` outside a loop, a nested `func`, a constant named in small letters, `return value` at the top level) before the program runs
+instead of when their line is reached; single-quoted f-strings; and the built-ins `list_insert`, an `exit`, and fixed-decimal number
+formatting.
+
+## 74. v6.0.0: memory
+
+- **Cycles are freed.** Values are counted, which frees most memory at once and in order, and cannot free a cycle. A tracing
+  collector would need to know every place a value can be held from: the program's variables, the registers of every stack, every
+  task, the module tables, and the host, which may hold values the engine cannot see. Instead each engine keeps a record of the
+  lists, maps and objects made while it runs (six bytes in each, which fit in the padding a list and an object already had, and a
+  slot in a table), and looks for cycles by counting: for each recorded container, the references to it that come from other
+  recorded containers. One whose reference count is higher than that is held from outside, by something the engine need not know
+  about. Those, and all that can be reached from them, are kept; the rest are held only by each other, and are emptied, after which
+  the counts fall to zero as usual. A reference the engine cannot see counts as one from outside, so the search can only fail to
+  free, never free too much; that is what lets it run in the middle of a program, at any step. It runs when the step counter says
+  so: when enough containers have been made (ten thousand at first, then up to four times as many as are alive while it finds
+  little), the counter is lent a value of one, and the next step, which checks the counter anyway, collects; the loop itself has no
+  new instruction. A build with `CUFF_CYCLE_STRESS` collects at nearly every step, and the whole suite runs on it under
+  AddressSanitizer with leak detection on. A program that makes 200,000 pairs of objects that hold each other ran in 98.7 MB in
+  5.2.0 and runs in 9.0 MB; the bookkeeping costs 2.4% on a benchmark that makes a list in every call, and nothing measurable
+  elsewhere. A task's result is looked through as a field of its `Task` (only of the object made with the task, never of a copy,
+  which would count one reference twice), so a cycle through a task is freed too: an object that keeps the `Task` whose result is
+  that object.
+- **Smaller values.** A map kept its keys twice (an ordered list and a hash table of strings); it keeps them once, beside a table of
+  four-byte positions, and a map of eight keys or fewer has no table at all. 200,000 entries take 23.5 MB instead of 34.5. A
+  string's record shrank from 64 to 48 bytes by keeping its cached positions in 32 bits (every string the language can make fits),
+  so 300,000 short strings take 38.6 MB instead of 43.1. The kinds of value that need no counting come first in `ValueType`, so the
+  test that a value needs none is one comparison, which most instructions make.
+- **Running out of memory.** A deeply nested value is taken apart without recursion, as before, but now without a work list either:
+  the way back up is kept in the slot the child was taken from, as in a pointer-reversing tree walk, so destroying a value can never
+  need memory. The report of `E6-003` is written from 32 KiB the engine set aside for it, and the engine can be used again; a
+  failure to find an `or_else` (no memory for the `Error` value it hands over) now unwinds the frames it leaves, which it did not
+  (a later use of them read a stack that had gone). Every allocation of each test program was made to fail in turn, 30,000 runs in
+  all: none ends the process, except where GCC's library for reading folders does it itself (`std::filesystem::directory_iterator`
+  calls `std::terminate` from a function declared `noexcept` when it cannot allocate), which `file_list` cannot avoid.
+
+## 75. v6.0.0: the source in fewer files
+
+The engine was 77 headers, many of a few dozen lines that were only ever included together (eight tokenizer scanners, a header per
+statement parser, `ProgramError.h`, `Session.h`, `ParseProgram.h`). It is 44: one per stage where a stage is one idea (`Tokenizer.h`,
+`Lexer.h`, `Parser.h`), and the text helpers in `Text.h`. The libraries stay one header each, because a library is what someone
+adding one copies. The merge changed no instruction: the binary and the instruction counts of every benchmark were the same as
+before it.
+
+## 76. v6.0.0: what the performance checks found
+
+After the tasks were added, a call cost about 4% more instructions than in 5.2.0. The instruction loop had lost a register: the
+function that starts a task took seven arguments, the seventh went on the stack, and GCC then kept a frame pointer for the whole
+loop, the largest function of the engine. With six arguments (the location is read where it is needed), and the code that runs
+only when a task waits kept out of line, the loop has its registers back.
+
+The libraries of item 77 and the changes of item 78 changed nothing that the loop runs, and still cost calls 3% more instructions:
+with more code around it, GCC inlined `make_shared<ValueMap>` into the loop, where it had called it, and the register allocator then
+kept `fr` on the stack, so `fr->ip = ++ip` loaded it at every instruction. Making a map is now a function of its own, out of the
+loop. Which arrangement was best was measured (a map made out of the loop, a list too, both, neither), not reasoned out; the rules
+for changing the machine now say to count instructions after any change to what the loop inlines. The benchmarks now run in 0.3%
+(making objects) to 9.2% (lists, maps and f-strings) fewer instructions than in 5.2.0, calls 2.4% fewer, apart from a 2.0% longer
+start (the larger prelude and the record of values) and the 5.6% of a function that makes a list in every call (item 74). A build
+from before the libraries counted calls 5.1% fewer; that arrangement of the loop was not found again.
+
+## 77. v6.0.0: more libraries
+
+- **`DLC:csv`** follows RFC 4180 and reads what spreadsheets write: quotes, quotes written twice, line breaks inside quotes, CRLF,
+  LF or CR, a byte order mark. Every field is a `str`, because a reader that guesses types turns `007` into `7` and `1e3` into a
+  thousand, and the program cannot tell; `to_number` is one call away. A row of records with too many or too few fields is an error
+  with its number rather than a map with missing or extra keys, since a ragged file is almost always a broken one. A blank line is
+  no row, so a file that ends in one line feed or two reads the same.
+- **`DLC:hash`** is written without a dependency, as the engine is: SHA-1, SHA-256, SHA-512 and MD5 straight from FIPS 180-4 and
+  RFC 1321, HMAC from RFC 2104, PBKDF2 from RFC 8018, CRC-32 from a table. They are checked against the published vectors in
+  `tests/cases/libraries/dlc_hash`, and were compared with Python's `hashlib`, `hmac`, `base64` and `zlib` on every length from 0
+  to 139 bytes (all the block boundaries) and a few larger ones, 592 results in all, with no difference. Every function takes bytes,
+  as a `str` or a list of numbers, because that is what a hash is defined on and what `file_read` gives; a hash is returned as
+  hexadecimal text, which prints, compares and stores as an ordinary string. A random source for salts was left out: `DLC:random`
+  is not one, and the operating systems' sources differ (and `std::random_device` is not one everywhere). `hash_equal` exists
+  because `is` stops at the first difference.
+- **`DLC:path`** is text only and knows one separator, `/`, so that a program gets the same answer on every machine; that is also
+  what `use` and `DLC:filesystem` take. It was compared with Python's `posixpath` (`normpath`, `basename`, `dirname`, `splitext`)
+  on 255 paths, including the edge cases of dots and slashes, and agrees on every one.
+- **`DLC:bytecode`** was written too, to show what the compiler made of a function as `cuffc --bytecode` does, and taken out
+  before the release: it was for learning the machine rather than for programs, it needed a door from a library into the
+  interpreter that nothing else needs, and `cuffc --bytecode` already shows the same thing.
+
+## 78. v6.0.0: the texts of one engine are one program, and `DLC:hardware`
+
+- **A later text cannot declare again what an earlier one declared.** An engine runs its texts (the entries of `cuffsh`, the pieces a
+  host gives `run`) against one interpreter, so they are one program written a piece at a time. Up to now the engine let a later
+  text declare a function, a class or a top-level variable again and replaced the earlier one: that was there for the shell, so
+  that typing a function again would correct it (items 59 and 64). The shell is a tool on top of the engine, and the engine should
+  not carry a rule for it; and in a program, two declarations of one name are never both meant, which is why one file already
+  rejects them. So the rule is the file's rule everywhere: the parser of a later text is given the names that the earlier texts
+  declared at their top level and that the program still has (a variable counts only once its declaration has run, so a text that
+  failed before that line does not take the name), and declaring one of them again is `E2-010`; a class is `E4-038`, as in one
+  file. The shell has no rule of its own and runs what it is given; to change a function, a session starts again with `:reset`.
+  This replaces the part of item 59 that lets a class be declared again in a session, and the part of item 64 that lets a shell
+  entry declare a name again. With nothing replaced, the registry no longer needs to know which run declared a class.
+- **A text's declarations are made all together or not at all.** A text's functions are registered before its classes, and a class
+  can still fail (a parent that does not exist, an inheritance cycle). Before, the functions stayed; under the new rule that would
+  leave a name taken by a text that never ran, so correcting the class and running the text again would fail on the functions.
+  Now a failure takes back what that text registered.
+- **`DLC:hardware`** gives a program the parts of its device: battery, buttons, lights, a buzzer, a screen, a serial line, sensors,
+  digital and analog pins and PWM. They were chosen for being on many devices (a laptop's battery, a washing machine's buttons,
+  buzzer and display), or for being on fewer but being of real use (pins, PWM, an analog input). The engine reaches none of them
+  itself: the host gives each part as a function in `Options::hardware`, the same way it gives functions with `addFunction`, so
+  the engine stays without a dependency and the part means what that device makes it mean. A part the host does not give is
+  `E4-044`, a new code, so that a script can tell "this device has no battery" from a failure of the battery (`E4-042`); there is
+  no separate switch, because a part that is not given is off. `hw_supports` exists so that one program can run on a device with
+  the part and on one without, without catching errors for it. Arguments are checked before the host is called, and what comes
+  back is checked too, so a host's function sees only values in range and a script never sees a battery at 120%. Every number
+  that names a part is the host's own, from 0 to 65535: the engine cannot know what pin 13 is wired to, and does not try. A pin and
+  a serial line take one name each, read with fewer arguments and written with more, as the list of parts was agreed with one
+  name for each; a part that works one way only says so in its `E4-044`. `cuffc --hardware` gives what a desktop computer has without
+  a library (the battery and the temperature on Linux from `/sys`, the battery on Windows, a beep), and nothing else: a computer's
+  pins and serial ports are not for a script to pick by number.
+
+## 79. v6.1.0: bit operations in `DLC:math`
+
+- **They are functions, not operators.** `&`, `|`, `^`, `<<` and `>>` would be new grammar, and `^` reads as a power to many
+  people; as functions they cost nothing to the parser and the loop, and sit with the other number functions in `DLC:math`.
+- **The numbers are the whole numbers a `number` holds exactly, 0 to 2^53 - 1.** A wider range would round the bits away. There
+  are no negative numbers, because a number has no width: `-1` is not "all ones" until one says how many. So `math_bit_not` takes
+  the width, and a negative argument is `E4-025` instead of a two's complement of a width the program did not choose.
+- **Nothing is lost silently.** A shift left that would push a bit past the 53rd is `E4-025`, as a result too large is for
+  `math_pow`; a program that wants the low bits of a wider value takes them first with `math_bit_and`.
+- **`math_to_base` and `math_from_base`** come with them because the language has no hexadecimal or binary literals (`0x10` is
+  `E1-003`), and bits are read and written as such digits. `math_from_base` takes only digits, like `to_number`
+  takes only decimal text: no sign, no `0x`, no spaces.
+- **They are registered from one table of function pointers**, as `DLC:hardware` is, so the nine of them add one copy of the
+  `std::function` machinery instead of nine: `cuffc` grew by 8.5 KB, where lambdas made it 16.7 KB.
+
+## 80. v6.2.0: builds without some libraries, paths as UTF-8 on Windows, and faster text
+
+- **A library left out is a library that does not exist.** `-DCUFF_EXCLUDE_DLC_<NAME>` (`make EXCLUDE_DLC="..."`) removes the
+  library's row from `dlcTable()`, and everything that knows a library by name follows from that table: `use DLC:<name>` is
+  `E5-004` with the hint listing what is there, the library's methods are not methods ("has no method"), and the flags that only it
+  reads are unknown options and are not in `--help`. There is no second kind of error for "not in this build": a program cannot
+  tell such a binary from one of a language that never had the library, which is the point, and which keeps the error codes as
+  they are. The two hints of the engine that named a library's function (`str_upper`, `DLC:math`'s rounding) give their advice
+  without it in a build that lacks the library.
+- **Nothing is compiled differently, only not referred to.** The headers are still included, so the types a host fills in
+  `Engine::Options` (`Hardware`, the network and file system options) exist in every build and a host compiles against either;
+  a field of a library that is not there is not read. With no row, nothing calls the library's registration, and the linker keeps
+  none of its code. The one exception is the socket client, which `CUFF_EXCLUDE_DLC_NETWORK` also leaves out as
+  `CUFF_DISABLE_NETWORK` does, so that its platform headers are not needed either. `CUFF_DISABLE_NETWORK` itself keeps its meaning:
+  the library loads and its functions say that the feature is unavailable.
+- **`DLC:convert` cannot be left out** (`#error`): its functions are built-ins of every program, and leaving out only the name
+  would make a library that is absent and present at once.
+- **The documentation describes the full build.** A library that one binary leaves out is still part of the language; the pages,
+  the IDE's word lists and the function index stay as they are. What each library costs is in the build documentation, measured.
+- **Every build file checks the names against one list**, `engine/dlc/libraries.txt`, because a misspelt name would otherwise
+  leave the library in without a word. Its one line is make syntax (`DLC_NAMES = math string ...`), so the three makefiles
+  include it, and CMake, the shell and batch scripts and CI read that line; there is no copy to keep in step. `tools/docs.py
+  check` keeps it equal to the table, fails when a build file has a list of its own, and keeps the three makefiles'
+  `dlc_upper` the same: one with a parenthesis missing fails only when a name is given, which an ordinary build never does. `tests/run.sh` with
+  `EXCLUDED_DLC` runs the suite on such a binary: a test that stops at the library that is not there counts as left out, every
+  other test must pass as it does in the full build, and a binary that still has the library fails at once.
+- **Paths that a host hands in are UTF-8, on Windows too.** Up to 6.0.0 the engine read `scriptDir` and `rootDir` in the ANSI code
+  page on Windows, as `std::filesystem::path(std::string)` does there. A name outside that code page could not be passed at all, and
+  the shell, which had the name in UTF-8, converted it with `path::string()`, which throws for such a name; its fallback then gave
+  the engine "." as the script's folder, so a module beside a script in a Korean-named folder was not found on a Windows set to
+  another language. `hostPath()` reads the string as UTF-8, and reads it in the ANSI code page only when it is not valid UTF-8,
+  which in practice is every ANSI path with a non-ASCII character; a host that passed ANSI paths keeps working. `cuffc` reads its command
+  line as UTF-16 and a script file through the wide API, as `cuffsh` already did, and while it runs on a console it writes UTF-8
+  and reads the keyboard through `ReadConsoleW`, so `print("한글")` and `input()` work on a Korean console without `chcp 65001`.
+  The console's code page is put back when it ends, also on Ctrl+C.
+- **An f-string writes a number, a boolean and `empty` itself.** Each expression of an f-string used to become a `str` (`ToStr`)
+  before `Concat` joined them, which for a number is an allocation and a release for text that is copied once more at once.
+  `ToStr` now leaves those three as they are (they come before `Str` in `ValueType`, so the test is one compare), and `Concat`
+  writes their text into the result. A list, a map or an object is still made a `str` by `ToStr`, because showing an object can
+  run its `to_str`, which runs bytecode; `Concat` itself never runs any.
+- **A number's text is written without `floor` and two digits at a time.** `cuffNumberText` tells a whole number by the round
+  trip through `long long` (a whole number below 10^15 fits) instead of calling `floor`, which on the x86-64 baseline is a call
+  into the C library, and writes the digits in pairs from a table. It gives the same text as before: 6.2 million numbers (every
+  whole number to 100,000, the powers of ten around their edges, random whole numbers below 10^15, random doubles of every
+  magnitude) were compared with the 6.0.0 code, and none differed. `print` puts its line together and writes it once, where it
+  wrote each piece and each space to the stream; a `str` over 4 KB is written as it is, and when showing an object fails, what came
+  before it is written first, as it was.
+- **`t = t + more` adds in place when `t` alone holds the text.** A `str` never changes once made, so a loop that adds to one copied
+  it whole on every pass: 20,000 pieces cost 2,077 million instructions, nearly all of them `memcpy`. When the `Add` writes into the
+  register it reads (`Add r0 r0 r1`, which is what the compiler makes of `t = t + more` for a local `t`) and the text's count of
+  holders is one, `binarySlow` appends to it. No one else can see the change: a second variable, an element of a list or map, a
+  parameter that was passed the text, or a constant of the program each holds a count, and then a new text is made as before. The
+  same 20,000 pieces now cost 26 million. An assignment to a constant is a `Raise` that runs before any `Add`, so a constant is
+  never added to. The text objects are made as `StrData`, not `const StrData`, so that changing one that a single value holds is
+  not a change to a `const` object; what a text remembers about itself (ASCII or not, its length in characters, where the last
+  index was) is kept when an ASCII text gets ASCII added, and forgotten otherwise, because a byte that ended no character can
+  end one once more bytes follow it. `t = t + a + b` still copies, because its first `+` makes a text of its own; changing the
+  compiler to write it into `t` would leave `t` changed when the second `+` fails, which a program that catches the error could
+  see.
+- **Measured** in instructions (callgrind) against 6.1.0: 1.43x fewer on a program that only builds
+  f-strings, 1.36x on one that prints 100,000 lines of numbers, 1.27x on the text benchmark, 1.99x on the collections benchmark
+  (whose string loop was the quadratic case), 80x on building a string of 20,000 pieces, and within 0.01% on `fib24`, `calls`,
+  `objects` and `fields`.
+
+## 81. v6.2.0: backtraces
+
+- **Recorded on the way out, not kept on the way in.** Nothing is written while a call is made: the frames are already on the
+  machine's stack, and `handleError`, which leaves them one by one when an error unwinds, adds each to the error
+  (`CuffError::trace`) before it goes. So a program that does not fail pays nothing; a caught error pays for the frames it left.
+- **Each entry is where the error is in that frame.** The innermost is where it was raised; every other one is the call the
+  error came out of, which `noteCaller` takes from the caller's instruction (a call, or the `ToStr` of an f-string that showed an
+  object) before the frame is left. It does not use `Frame::callLoc`: a call the engine makes itself (an object's `to_str`) records the
+  function's own declaration there, which is not where it was called from. A frame whose error points into its caller's text
+  (`noStamp`: a wrong argument) adds nothing, because the caller's entry is that place. A task's first frame has no caller in its
+  stack; when its error reaches the frame that awaits it, that frame's entry is its `await`.
+- **Bounded.** A run of the same entry (a function calling itself from one place) is one entry with a count, so the call depth
+  limit's thousand frames are one line. After 30 distinct entries only the last 10 are kept, in a ring, with the number left out:
+  a report shows where the error is and where the program entered, and an error costs at most 40 entries.
+- **An error raised again keeps its first frames.** `fail err` of a caught error that is unchanged throws the original
+  `CuffError` again; its backtrace goes on, and the frame of the `fail` is added at the `fail`. An `Error` the
+  program made and raises for the first time starts its own.
+- **In the program: `Error.backtrace`.** The handler's `Error` gets a list of maps, `function`, `file`, `line`, `column` and `repeated`,
+  innermost first, the same entries as the report. Maps rather than text so that a program (or the IDE) can read them, and a field
+  like the others rather than a method so that it is there in `print(err.backtrace)` and survives `copy()`. The field is new on a
+  built-in class, so a program whose own `Error` subclass declares `backtrace` is `E4-037` now: the name was chosen to make that rare.
+- **In the report: under the snippet, before the hint,** and only when a call led to the error, so the report of an error at the
+  top level is what it was. Each line has the text of its source line, cut at 60 characters, because a line number alone means
+  little in a file one is not looking at.
+- **Cost.** Building the `backtrace` value is a list and a map per entry, made when a handler that names the error catches it: a
+  loop that does nothing but catch 40,000 errors in a function runs 13% more instructions (an error was already about 38,000
+  instructions to raise, catch and describe); the benchmarks that do not fail are unchanged.
+
+## 82. v6.3.0: fixes, speed and portability
+
+- **`t = t + more` in place for a global and a field too.** 6.2.0 added to a text in place only when the variable was its one
+  holder, which is a local: a top-level variable or a field is read into a register first, so the text has two holders, and
+  the `+` still copied it. Most beginners' programs build text at the top level. The `+` now looks at the instruction after it:
+  when that writes the result back into the global (`SetG`, `SetGU`) or into a field on `SetField`'s fast path, and that
+  place holds the same text, the place and the register are its only two holders and the place is about to be overwritten
+  with the result, so the text is added to where it is. A field is added to only where its write cannot fail (not constant,
+  not private to another class, of a type that `str` fits), because a write that then failed would leave the field changed.
+  Building a string of 20,000 pieces at the top level runs 36 times fewer instructions, in a method's field 21 times.
+- **A map's table keeps each key's hash.** A map of more than 8 keys finds them through a table; each new key was hashed for
+  the search, again for its place, and once more every time the table grew. The table now keeps a 32-bit hash per key (4
+  bytes a key, only once the map has a table), so a key is hashed once, the table is rebuilt from the kept hashes, and a
+  search compares the hash before the text. Storing 50,000 keys and adding 100,000 items runs 11% fewer instructions. A
+  map of 8 keys or fewer is as it was.
+- **C++20 and C++23.** The engine is C++17, but a host that includes it may be built with a later standard, where the engine did
+  not compile: `u8path` is deprecated and `path::u8string()` is a `std::u8string`, so `pathOfUtf8` and `utf8OfPath` turn
+  UTF-8 text into a path and back the same way under every standard. Under C++20 the destructors of `unique_ptr` and
+  `vector` are `constexpr`, and Clang instantiates them where an inline constructor is defined; the constructors of the
+  syntax-tree nodes that own an `Expr` are therefore defined after `Expr` is complete. CI compiles `cuffc` and the embedding
+  example as C++20 and C++23 with GCC and Clang.
+- **An HTTP status is three digits.** It was read with `atoi`, so `abc` was status 0 and a number too long for an `int` was
+  undefined behaviour; a status line whose code is not three digits is now "malformed status line from server".
+- **Size.** `cuffc` has the same size as 6.2.0 (its code is 2.4 KB larger, inside the same pages).
+
+## 83. v6.4.0: four built-ins, and speed where programs spend it
+
+- **`args`, `exit`, `assert`, `print_error`.** The built-ins are what a program needs without `use`, and a script run from a
+  command line needed four more: its arguments, a way to end with a status, a check that fails loudly, and a line on
+  standard error. None of them belongs to a library: they are about the program, not about a kind of value. A function of the
+  program with the same name still wins (it always did), so no program that worked stops working.
+- **`exit` is not an error.** It throws `ProgramExit`, which is no `CuffError`, so no `or_else` sees it and no report is made;
+  the frames and tasks are let go as for an error that no handler may catch. `Engine::Outcome` says `exited` and gives the
+  status, and `success` stays true: what the status means is the host's to decide. A status is a whole number from 0 to 255,
+  what every operating system can pass on.
+- **Arguments belong to the script.** `cuffc` took one script and refused a second; now everything after the script is its
+  own, even what looks like an option, as `python` and `node` do. Options for `cuffc` itself come before the script. The engine
+  takes them as `EngineOptions::arguments` and copies them into a new list at each `args()`, so a program that changes the
+  list changes nothing else.
+- **`assert` is `E7-002`**, a program error that `or_else` catches like `fail`. Its condition is truthy as an `if`'s is.
+- **Patterns skip where no match can begin.** A pattern is compiled into a tree that the matcher walks with backtracking, and
+  `find`, `count`, `split` and the rest tried it at every character. Each character test now also holds a table of the 256
+  bytes it accepts (exactly, and with case ignored), worked out once when the pattern is compiled, and the pattern as a whole
+  the bytes a match can begin with. A pattern that always takes at least one character is tried only where the text has one of those bytes;
+  every other place, the attempt would have failed at its first character, so nothing a program sees changes. Splitting,
+  counting and replacing in a short line run 2.4 times fewer instructions. 5,000 generated patterns and texts give the same
+  results as 6.3.0, flags and errors included.
+- **A library call costs less.** The checks every library function makes of its arguments were inlined into each function
+  with the message built in the same place; the message is now built in a function of its own that is only called when the
+  check fails, and the check is a compare and a branch. The machine finds a library function by its name's number without a
+  call, and hands its result over without the general move. A loop that calls `length` twice a pass runs 25% fewer
+  instructions (with the plain pointers below). The checks stay out of line, so the binary does not grow by inlining them into some 300 functions.
+- **A library function is a pointer when it can be.** `NativeFn` was a `std::function`, and each of the some 300 library
+  functions, a lambda that captures nothing, brought its own manager and invoker with it. `NativeFn` now keeps such a
+  function as a plain pointer and keeps a `std::function` only for one that holds state (the interpreter's `task_done` and
+  `args`, a host's function). A call goes straight to the function, and `cuffc` is 21 KB of code smaller: smaller than 6.3.0
+  even with the four new built-ins.
+- **A map key that is a `str` value remembers its hash.** A text's hash is kept beside it once it has been worked out (8 bytes
+  more for each text; glibc gives the allocation the same size as before), and appending to the text forgets it. A map looked up with the
+  same text again and again, such as a literal key in a loop, hashes it once: 1,000 keys looked up 100 times run 35% fewer
+  instructions.
+- **Smaller things.** `loop each` takes each item out of its snapshot without the general assignment (28% on a loop that only
+  adds); `str_upper` and `str_lower` change an ASCII text in place in a copy; `from_json` and `to_json` copy runs of plain
+  characters at once and read a whole number of up to 15 digits without the general reader.
+- **WebAssembly stops before the JavaScript stack does.** A repeated group in a pattern, an object's `to_str` that shows
+  another object, and a field default that makes an object of its own class nest inside the engine. Natively the engine
+  measures its stack; in WebAssembly it runs on the JavaScript engine's stack, which it cannot see, and these ended in a
+  `RangeError` thrown out of `cuffRun`. The WebAssembly build now counts: a pattern attempt may nest 240 deep (3,000
+  natively) and the machine may run inside itself 100 times, then `E3-103` and `E4-017` as natively. Under Node 22 the
+  thresholds at which the `RangeError` came were above 350 and between 160 and 250.
+
+## 84. Errors reported at the part that is wrong
+
+- **An argument, not the call.** An error about one argument (`add_num(): parameter 'n2' expects number`, `hw_led() expects
+  argument 2 to be a boolean`) was drawn under the name of what was called. `CuffError::argument` now says which argument it is
+  about, counting from 1; `TypeError` and `ValueError` take it as a constructor argument, which the checks of the libraries and
+  `Args` pass. `Interpreter::handleError` looks at the instruction the error came out of and, when it is the call and the error
+  is still at the call's own location (not one from deeper inside), moves it to where that argument begins. A library function
+  reached as a method counts the value before the dot as its argument 1; the program's own methods, the only ones that report
+  `ParameterTypeMismatch`, count from the brackets.
+- **Where an expression begins.** An expression's location is its operator or name (`a + b` is at the `+`), which is right for
+  an error about the operation and wrong for one about the value. `startOf` (`parser/ASTNodes.h`) walks down the left of a
+  binary operation, an index, a member and `isa` to where the text of the expression starts.
+- **An index or a slice, at the value in the brackets.** An index out of range, a fraction, a missing key and a bound of the
+  wrong type are drawn under the index or the bound, and `cannot index into a number value` stays at the `[`. The machine's own
+  index, slice and store instructions pass nothing more for it, since adding an argument to those calls changed how the main
+  loop was compiled: the error is tagged with which bracketed value it is about and moved by `handleError`, as an argument is.
+  A place (`a[i].b = x`) and `remove at` pass the expression, which costs nothing on the way that does not fail.
+- **The value or the name a statement is about.** `with 5`, `fail 42`, a `loop repeat` bound and `remove "x" from items` are
+  drawn under the value; a class's, a function's and a field's name errors (lower case, declared twice, a constant not in capitals)
+  under the name rather than `class`, `func` or `constant` (`nameLoc` on the declarations); `isa Ghost` under `Ghost`.
+- **Inside a pattern literal.** The pattern parser records where in the pattern each problem is (`RegexSyntaxError::patternAt`):
+  the `(` that is never closed, the backslash of `\d`, the space before a `:`, the start of a count that is too large. A pattern
+  written as `p"..."` is moved there when the program is parsed, counting `\"` in the program as the one quote it stands for. A
+  pattern made at run time by `pattern(text)` stays at the call: its text is not in the program.
+- **A combining character.** The marks for a character that takes no column of its own (a combining accent) start under the
+  letter it is drawn on, and the marks of a token count it as no column.
+- **`what()` moves too.** `CuffError::relocate` renders the headline again, so a host reading `what()` sees the same line and
+  column as the report.
+- **Smaller, not larger.** Every node type of the expression tree had its own copy of the table that finds a node's location
+  (a lambda inside a template constructor is a new type for each instantiation, and each brought 20 pointers and their
+  relocations). `Expr::location()` is the one copy, and `cuffc` is 28 KB smaller than before this change.
+
+## 85. v6.5.0: what a review for safety and speed found
+
+- **Text is hashed with a key.** A map, `list_unique` and the CSV library find text through a hash table, and the hash was
+  `std::hash`, which is the same function in every run: a script, a JSON document or a CSV file could carry thousands of keys
+  that collide, and each lookup then walked all of them. `texthash::of` (`common/Text.h`) is SipHash-1-3 keyed with 128 bits
+  drawn once per process from `std::random_device`, mixed with the clock and an address so that a `random_device` that is
+  deterministic (some MinGW builds) or that throws still gives a key that changes from run to run. SipHash-1-3 rather than 2-4:
+  the threat is flooding a table, not forging a MAC, and 1-3 is what Rust's `HashMap` uses for the same purpose; it costs no
+  more than `std::hash` on short keys, and a `str` keeps its hash once it is worked out (section 83). Nothing a program sees
+  depends on the key: a map is ordered by insertion and `list_unique` by first appearance.
+- **Removing from a map leaves a gap.** `remove` shifted every later key and value down and re-indexed them, so emptying a map
+  of 60,000 keys from the front took 20 seconds. It now marks the slot as gone (`kGone`, so a probe passes over it), empties the
+  entry in place and records its position. The gaps are closed in one pass (`compact()`) when they reach half the entries, when a
+  new key would fill the table past three quarters, and before anything reads the entries in order (`keys()`, `values()`,
+  `index()`, a copy). Those are `const`, so the arrays are `mutable`; that is safe under the engine's contract that a value
+  belongs to one thread. Equality compacts first, so that the pointers it takes into one map are not moved by a lookup in the
+  other. The 60,000 removals take 0.03 seconds, and looking keys up is as fast as before.
+- **`list_unique` and duplicate CSV headers in linear time.** Both compared every value with every earlier one. `list_unique`
+  keeps a set per type (numbers, text, the two booleans, `empty`) and compares only lists, maps and objects one by one, which
+  `strictEquals` defines and no hash would; a string and 40,000 numbers went from 4 seconds to 0.01. The CSV header check sorts the
+  positions by name, so the first repeated name is still the one reported.
+- **`hash_pbkdf2_sha256` counts the work it does.** The limit capped the iterations, but every 32 bytes of the key run them
+  again, so a 1 KiB key with ten million iterations ran 320 million rounds — minutes, with no time limit looked at. The limit is
+  now on iterations times blocks. Each round also allocated two strings and padded byte by byte; after the first round the
+  message is always one digest after a key block, so the padding is fixed and a round is two calls of `block()`, about as fast
+  as OpenSSL.
+- **A request is only what the library writes.** A URL went into the request line as it was written, so a line break in it
+  (`"http://host/a\r\nX: 1"`) added a header or a second request, and so did one in a content type. `parseUrl` refuses a space
+  and every control character, `network_post` refuses a content type with a line break or a control character, and a redirect's
+  `Location` has those bytes percent-encoded, as browsers do, rather than being refused, since servers send such addresses.
+  Refusing a URL rather than encoding it keeps what a script writes and what is sent the same thing.
+- **Every address that is not public.** The SSRF check covered loopback, the private ranges and link-local. It also refuses
+  shared (`100.64/10`), `192.0.0/24`, benchmarking (`198.18/15`), multicast and the reserved addresses above them, IPv6
+  multicast and site-local, and judges an IPv4 address carried inside IPv6 by that address: `::a.b.c.d`, `::ffff:a.b.c.d`,
+  NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`), each of which some systems route to the IPv4 address itself.
+- **A link to nothing.** `weakly_canonical` follows every link that leads somewhere, so a path inside the root that ends at a
+  link whose target does not exist came back as the link itself, inside the root, and `file_write` then created the target
+  wherever it was. Such a path is refused. A link in the middle of a path whose target does not exist cannot be written
+  through, since its folder does not exist, so only the last part is checked.
+- **`input()` reads a piece at a time.** `std::getline` held a whole line before the string limit was looked at, so a large
+  file with no line breaks piped into a script was read into memory whole. It reads 4 KiB at a time and checks the limit after
+  each.
+- **A lone surrogate in JSON.** `from_json` wrote `\ud800` without its pair as the three bytes of the surrogate itself, which
+  is not UTF-8, and every function that walks characters then had to cope with it. It reads as U+FFFD, as Go's `encoding/json`
+  reads it and JavaScript's `TextEncoder` writes it.
+- **`index_of` on text** counted characters by copying the text before the match; it counts them in place.
+- **`tools/docs.py` on Windows** linked the engine without `ws2_32` and `shell32`, so `check` and `generate` could not ask
+  the engine for its limits there; it and `tests/coverage.py` also stopped at the first character a Korean console's code page
+  cannot show, and escape it instead.
+
+## 86. v6.7.0: `DLC:pack`
+
+- **Bytes stay a `str`.** `DLC:hash` settled how a program holds bytes: a `str` (which holds any bytes, and is what `file_read`
+  gives and `file_write` writes) or a list of whole numbers from 0 to 255. A type of its own for bytes would need literals, its
+  own operators, a way to show it and a place in every function that takes text, for what a `str` already carries. `DLC:pack`
+  takes and gives bytes the same way, so its results can be hashed, encoded and written without a conversion.
+- **A format is a list of names, one for each field.** Python's `struct` writes a format as letters (`"<IhB"`), with the byte
+  order of all of them in front: short, but each letter has to be looked up, and an error can only say "bad char in struct
+  format". A name says the width, the kind and the byte order where the field stands (`u32le`), a format can be built with `add`
+  in a loop, and an error names the field and its place in the list. One name alone is the format of one field, and gives its value
+  rather than a list of one, since reading one field at a position is the most common call.
+- **Every field wider than a byte says its byte order.** There is no field in the machine's own order, as C's `memcpy` and
+  Python's `@` give: such a format writes different bytes on a big-endian machine, and the program that wrote them on a
+  little-endian one is right only by accident. With nothing implicit, a program gives the same bytes everywhere.
+- **Nothing is lost that the program did not choose to lose.** A number outside its field's range is an error, not wrapped round as
+  a C cast would wrap it; a 64-bit value further from zero than 2<sup>53</sup> is an error when it is read, not rounded to a
+  neighbour (such values are identifiers, nanosecond times and offsets, where a neighbour is a wrong value); a number too large for
+  a 32-bit float is an error rather than infinity. The rounding of `f32` is not such a loss: choosing a 32-bit float is choosing
+  seven digits. A float that is NaN or infinite cannot be read, because a program's numbers are always finite (every arithmetic
+  result is checked); letting them in through one library would make every function that takes a number deal with them.
+- **`bytesN` is exact, `strN` pads.** A field of raw data (a signature, a digest) has one length, and a shorter value is almost
+  always a mistake, so it is refused. `strN` is the `char` array of C: a shorter text is followed by zero bytes, and reading stops at
+  the first one. A zero byte inside the text would be lost when it is read back, so it is refused too: whatever `pack_encode`
+  writes in a `strN` field, `pack_decode` reads back unchanged. The language has no `\0` escape, so without `strN` a program
+  would have no short way to cut a name at its terminator.
+- **`pack_length`.** `length` counts the characters of a `str`, which for bytes that are not text is not the number of bytes. The
+  other way to count them, `length(hash_to_bytes(data))`, needs another library and makes a value of every byte, which stops at the
+  collection limit (32 Mi items) well below the string limit (128 MiB).
+- **What was left out.** Repeat counts inside a name (`"4H"` in Python): an array is a format list built in a loop, which needs no
+  second syntax inside the names, and an error still points at a whole field. Fields of variable length, bit fields, the padding
+  rules of C compilers, 24-bit integers and booleans: each is a step a program can write with the fields there are (a length, then
+  `f"bytes{n}"`; `DLC:math`'s bit functions; `padN`; `bytes3`; `u8`). A function to cut bytes out of a `str` was not added either:
+  a `bytesN` field at a position does it.
+- **The bytes argument is shared.** `BytesArg`, which reads a `str` or a list of bytes, moved from `HashDLC.h` to `DLCCommon.h`, so
+  that a build without `DLC:hash` still has `DLC:pack` and the other way round.
+- **The failures are out of line.** The first version built each error message where the check was, and at `-O3` every one of
+  them was inlined into the loops: the library came to 34.2 KB of `cuffc`. The checks now call a few cold functions
+  (`badNumber`, `badBytes`, `badRead`, ...) that work out again what went wrong and build the message there, as `DLCCommon.h`
+  does for the argument checks, and the library is 28.5 KB (GCC 15); a million `i16le` fields take about 0.06 seconds each way.
+- **How it was checked.** Against Python's `struct` on 9,383 values and byte strings across the eighteen number fields: the ends of
+  every range, small numbers, and for the floats random bit patterns, subnormal numbers and both byte orders. Every result agreed.
+  The test builds a PNG chunk, whose CRC-32 is a known value, and the BMP file of `examples/20_bmp_image.cuff` was read back by
+  Pillow pixel for pixel.
+- **The runners skipped that example.** `tests/run.sh` and `tests/run.ps1` ran the examples whose names start with `0` or `1`, so
+  a twentieth example would have passed by not being run. They run every example whose name starts with a digit.
+
+## 87. v6.7.0: what a review for 32-bit builds and Windows found
+
+- **A size worked out in 64 bits was cut to 32 on its way to the check.** `ensureStringSize` and `ensureItemCount` took a
+  `size_t`, which is 32 bits wide in WebAssembly and on 32-bit Android. The first version of `pack_encode` passed them the size of
+  its format, which is counted in 64 bits: 33 fields of 128 MiB come to 4,429,185,024 bytes, which in 32 bits is 134,217,728,
+  exactly the limit, so the check passed and the fields were written past the end of the string. Both checks take an
+  `unsigned long long`, so no caller can narrow a size on the way in.
+- **An index past 2<sup>32</sup> found an item in a 32-bit build.** `resolveIndex1Based`, which every index, slice bound and
+  `remove` at a position goes through, cut the position to a `size_t` before comparing it with the length: in WebAssembly,
+  `items[4294967297]` of a list of three was `items[1]`. The position is compared as a 64-bit number. `str_pad_left` and
+  `str_pad_right` cut a width past 2<sup>32</sup> the same way and gave a shorter string than was asked for; such a width is
+  `E4-026`, as it is on a 64-bit machine. Three tests (`index_past_32_bits`, `pad_width_past_32_bits` and
+  `pack_format_past_32_bits`) hold the behaviour. They pass on a 64-bit build either way and guard the 32-bit ones, which were
+  checked by building the WebAssembly module for Node and running them there. Where a position moves an iterator it is a
+  `ptrdiff_t`, not a `long`, which is 32 bits wide on 64-bit Windows; the collection limit had kept that from mattering.
+- **A byte order mark on standard input.** `input()` drops one at the start of the first line it reads, as the tokenizer drops
+  one at the start of a program and `cuffsh` one at the start of piped input. Notepad can save a file with one, and Windows
+  PowerShell 5.1 writes one before what it pipes to a program when `$OutputEncoding` is UTF-8, so `type names.txt | cuffc
+  script.cuff` gave the first name an invisible character that made it unequal to the same name typed in the program.
+- **The Windows test runners sent one.** `tests/run.ps1` and `cli/tests/run_tests.ps1` start a program through .NET's
+  `Process`, whose writer for standard input writes its encoding's preamble when the process starts. Under Windows PowerShell
+  5.1 that encoding is the console's, which has a preamble on a console in code page 65001, so every program the runners
+  started read a BOM first. The engine dropped it at the start of a script, so only the `cuffsh` check that pipes a BOM of its
+  own failed (it received two). The runners give the process an encoding without a preamble (`StandardInputEncoding` in
+  PowerShell 7; in 5.1 the console's input encoding is swapped while the process starts), and a command-line case in both
+  runners checks that `input()` reads exactly what was sent.
+- **`pack_decode` of a list looks only at what it reads.** It made and checked the bytes of the whole list on every call, so
+  reading a list of 200,000 bytes two at a time did twenty billion conversions. It takes the items the format reads, and the same
+  loop takes 0.016 seconds.
+- **`csv_write` copied every field** into a new string before writing it. A `str` is written from where it is: 200,000 rows of
+  four fields take 0.083 seconds instead of 0.093.
+- **What was run.** AddressSanitizer and UndefinedBehaviorSanitizer with leak detection over the whole suite, and again with
+  the cycle search at every step; ThreadSanitizer on the tasks test; the suite on the machine that dispatches through a `switch`
+  and on the one that looks every name up at run time; `tests/fuzz.py` on 2,000 programs against each of those two builds and
+  400 against the sanitizer build; and 16,000 random `DLC:pack` calls (unknown field names, values of every type, data of every
+  length, positions past the end) on the release and the sanitizer build. Every run passed, the two builds agreed on every
+  program, and the sanitizers reported nothing. The WebAssembly module, built for Node, ran the tests of `DLC:pack`,
+  `DLC:hash` and `DLC:string` and the three 32-bit cases.
+
+## 88. v6.7.1: what a review of the documentation and the engine found
+
+- **JSON keeps every number.** `to_json` wrote a number as `print` shows it, in at most 15 significant digits, and the JSON page
+  said that writing and reading again gives back an equal value. Both could not be true: `0.1 + 0.2` was written as `0.3`, and
+  `123456789012345678` as `1.23456789012346e+17`, so an identifier or a time in microseconds came back as another number. A
+  whole number short of 10<sup>15</sup> is still written as `print` writes it; any other is written with the fewest of 15, 16 or 17
+  significant digits that read back as the same double (`numtext::formatExact`), as JavaScript and Python write JSON. `print`
+  keeps its 15 digits, which is the language's display form. A fraction now costs one or two more conversions: 300,000 numbers
+  with two decimals take 0.34 seconds instead of 0.19 on Windows, and 300,000 random doubles 0.86 instead of 0.21. `std::to_chars`
+  writes the same text several times faster, and was tried, but in a statically linked `cuffc.exe` it brings libstdc++'s tables
+  for it, 233 KB more; it was left out.
+- **`math_round` rounds the stored number exactly.** It multiplied by 10<sup>digits</sup>, rounded and divided back, and the
+  multiplication rounds too: `math_round(391759.450851423, 10)` gave `391759.4508514231`, a number that had no more digits than
+  asked for came back changed in its last bit in 194 of 1,552 tries past 2<sup>52</sup>, and so the advice to round both sides
+  before comparing could fail for large numbers. The rounded product can only be on the wrong side of a half by landing on the
+  half itself, or, from 2<sup>52</sup> on, by half; `std::fma` gives the exact product's distance from the rounded one, which
+  settles it, and from 2<sup>53</sup> on the number itself is the nearest double to the result. Compared with Python's `Decimal`
+  on 24,000 numbers, exact halves and numbers past 2<sup>52</sup> among them, every result is the exact one. What rounding the
+  stored number means, `2.675` to `2.67`, is documented with an example.
+- **Case for the rest of Greek and Cyrillic.** `str_upper` and `str_lower` mapped the basic Greek and Russian alphabets, and the
+  library page said Greek and Cyrillic: the Ukrainian `ґ`, the Kazakh `ө` and `ү`, the archaic Greek letters and the rest of the
+  Cyrillic Supplement stayed as they were. They map now, in pairs. A capital that does not lower back to the letter (the symbol
+  forms `ϐ` and `ϑ`, as `ı`, `ſ` and `µ` already) is left out, so that lowering what was raised gives the letters back; the final
+  `ς` stays the exception it was. Compared with Python on every code point up to U+052F, with that rule, there is no difference.
+- **A response's headers count against its size.** `DLC:network` bounded each header line and the body, but not the number of
+  header lines or of trailers after a chunked body, and kept every one: a server that sent headers without end grew the client's
+  memory for as long as the time limit allowed. The status line, the headers and the trailers together are bounded by the response
+  size as well. A unit test feeds such a response a piece at a time; it fails without the change.
+- **`DLC:filesystem` is registered as one kind of function.** Each of its thirteen functions was a lambda that captured the
+  options, a type of its own, and `std::function` brought a copy of its machinery for each. They are plain functions bound to one
+  shared copy of the options (`FilesystemFn`), as `DLC:hash` and `DLC:math` register theirs. The library's share of `cuffc` on
+  Linux fell from 39.4 KB to 22.7 KB, and `cuffc.exe` is 17 KB smaller.
+- **The usage text of `cuffc` and `cuffsh`.** `cuffsh --help` had two lines out of order ("appears" stood under the arguments) and
+  both programs ended the line about arguments mid-sentence. `--root` was described as being for modules, though it is the folder
+  `DLC:filesystem` is confined to too, and `--allow-private-network` named three of the ranges it opens.
+- **How the documentation was checked.** By script, against the repository: every path written in a page (to a file that does not
+  exist), every `Class::member` and `function()` (to one the code does not have, read from the class itself), the numbers written
+  by hand, and the words that tell history (`now`, `up to 5.x`). It found pages that pointed to files the engine no longer has
+  (`RegexAst.h`, `Width.h`, `SourceLocation.h`, `Session.h`, `ParseProgram.h`, a `tokenizer/` folder), the source map without
+  `PackDLC.h`, `HardwareDLC.h`, `DesktopHardware.h` and `fuzz.py`, a class reference that said objects in a cycle are not freed
+  before the program ends (they are, since 6.0.0), the WebAssembly calls given as two that return two fields where there are
+  three that return four, `RuntimeError` for `CuffRuntimeError`, and history written into reference pages. The desktop IDE had no
+  page of its own; it has one, written from its code. `.workflowignore`, which a release uses, is described with the workflows.
+
+## 89. v6.8.0: any method and headers for `DLC:network`, and percent-encoding
+
+- **One function, not one for each method.** `network_put` and `network_delete` would have needed the same two optional arguments
+  as each other, and `PATCH` and `HEAD` would have been asked for next. `network_request(method, url, headers, body)` covers all of
+  them; `network_get` and `network_post` stay as the short forms of the two common cases. The method is one of a list, so it needs
+  no check for characters that would break the request line, and it must be in capitals, because HTTP tells `get` from `GET`.
+- **Response headers are part of every result.** Sending headers without reading any is half a feature: `Location` after a
+  `201`, `ETag`, `Retry-After` and paging links are all in them. They are a fourth key of the map that the functions returned
+  already, so programs that read the other three are not affected. Names are in lowercase, since a map's keys tell
+  case apart and HTTP's names do not. Repeated headers are joined as RFC 9110 allows, and `Set-Cookie`, which it exempts, by a
+  line break, the one character that no value can hold. The joining appends in place; building each joined value as a new
+  string would have let a server with a million short headers hold the program for minutes.
+- **What a script may not set.** `Host`, `Content-Length`, `Transfer-Encoding`, `Connection` and the headers that go with them decide
+  where a request goes and where it ends. Two answers to either question are how requests are smuggled past a proxy, and there is
+  nothing a script could gain from writing them, so they are refused rather than ignored.
+- **Headers and redirects.** Browsers and most clients drop `Authorization` (some also `Cookie`) when a redirect leaves the server, and
+  keep every other header, which has leaked keys kept in headers such as `X-Api-Key`. The client cannot know which headers are
+  secret, so it keeps the ones it knows are not, and drops the rest. They do not come back when the chain returns to the first
+  server, since that server's part in the redirect may not have been its own doing.
+- **Answers without a body.** The reader took a body's length from the headers alone. For a `HEAD` that length is of a body that is not
+  sent, and a server that keeps the connection open (a `204` or `304` too) would have held the request until its time ran out.
+  Interim `1xx` responses were returned as if they were the answer; they are passed over.
+- **`hash_url_encode` lives in `DLC:hash`**, beside hex and Base64, because it is the same kind of thing: bytes written as text. It encodes
+  everything but the unreserved characters, as `encodeURIComponent` nearly does, and knows nothing of the parts of a URL. Decoding
+  does not turn `+` into a space: that is a rule of HTML forms, not of URLs, and a program that decodes a path would lose every plus sign.
+- **What it cost.** The first version added 26 KB to `cuffc`, most of it string building inlined at `-O3` in code that runs once for a
+  request. Marked `CUFF_COLD`, which compiles for size, the same code brings the library from 39.2 KB to 41.6 KB. Its functions are
+  registered as one kind of callable, as those of `DLC:filesystem` are.
+- **Four places where the work grew with the square of the size.** Every library function and the usual loops were timed at one size and at eight
+  times that size; what took sixty times as long was looked at.
+  - `loop each` over text that is not ASCII asked for a character's start, its end, and its start again. The text
+    remembers the place it found last, and the third question went back behind it, so each character counted from the
+    start: 200,000 characters took more than 40 seconds, and take 0.03.
+  - Slices that overlap, and any loop that goes backwards, did the same. The first step back in a long text makes an index of
+    every 64th character (four bytes each, a sixteenth of the text at most), and no place is more than 64 steps away. The index takes
+    the room of the remembered place, so a `str` is no larger for it. Walking back byte by byte instead would need no index, but in damaged UTF-8
+    it finds other characters than the walk forward does.
+  - Adding to a text forgot how many characters it had, so a loop that adds and asks for the `length` counted all of it each
+    time. The count is carried on, unless the text ends inside a character that the added bytes may complete.
+  - `list_unique` compared lists, maps and objects pair by pair. They are kept by a hash (`valueHash`), and only those with the same hash are
+    compared: 24,000 lists took 20 seconds, and take 0.01.
+  - A response in many small chunks moved the rest of the buffer after each one; the buffer is dropped by halves.
+
+  Taking items from the front of a list was found too and is as it was: a list is an array, and the copying is as fast as memory allows.
+  It is in the known limitations, with the way around it.
+- **A check for macOS that needs no Mac.** `tests/macos/compile.py` compiles and links every program for both kinds of Mac with Zig. Four faults
+  were planted to see whether it is worth having (a flag and a header that only Linux has, a misspelt call in the `__APPLE__`
+  code, and a function that is not in the system library): GCC on Linux accepted all four, and the check refused all four.
+- **What was left out.** Varints, length prefixes and bit fields for `DLC:pack`: the second and third are two lines with what there is, and a
+  varint has several incompatible forms, none of which a program here has needed. TLS would need a library of its own or the
+  operating system's on each platform.

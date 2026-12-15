@@ -144,8 +144,7 @@ a name outside the ANSI code page.
 `cuffc` and `cuffsh` build their `Options` from the command line with `parseEngineOption` in `engine/EngineOptionsCli.h`, which a
 host can call too, to accept the same flags with the same meaning.
 
-A host that runs scripts it did not write should set `maxSteps` and `timeoutMs`, switch off the libraries it does not need, and apply
-process-level memory and CPU limits as well. [Security](../../SECURITY.md) says why, and what the engine does and does not protect.
+A host that runs scripts it did not write has more to decide: see [Running untrusted scripts](untrusted-scripts.md).
 
 ## Giving a program hardware
 
@@ -212,14 +211,7 @@ nest inside it, and ends that with the catchable `E4-017` instead of overflowing
 ## WebAssembly and npm
 
 `make wasm` builds `wasm/bindings.cpp` with Emscripten into `npm/dist/`, and the [`cuffscript-wasm`](../../npm/README.md) package
-ships the result. The binding exposes three calls to JavaScript, each of which returns `{ success, error, exited, exitStatus }`: `error`
-is the complete report when `success` is false, and `exited` is true when the program called `exit()`, with its status in `exitStatus`.
-
-| Call | What it does |
-| :--- | :--- |
-| `mod.cuffRun(source, scriptDir)` | Parses and runs the program, like `Engine::execute`. |
-| `mod.cuffDump(source)` | Parses without running and prints the token and syntax-tree dump through `print`, like `cuffc --ast`. |
-| `mod.cuffBytecode(source, scriptDir)` | Runs the script and writes each piece of bytecode through `print` at the moment it is compiled, in order with what the program prints, like `cuffc --bytecode`. |
+ships the result. The [package's README](../../npm/README.md) shows how to load the module and describes its calls: `cuffRun` runs a program, `cuffDump` prints its syntax tree and `cuffBytecode` its bytecode.
 
 The binding does not expose the engine options, so a script runs with the defaults: no step or time budget, and every library enabled. A browser cannot open
 ordinary network connections, so do not expect `DLC:network` to work there, and a `time_sleep` keeps the processor busy for its length, because

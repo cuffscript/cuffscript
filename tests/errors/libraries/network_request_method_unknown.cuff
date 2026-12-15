@@ -1,0 +1,3 @@
+note: E4-025: the method is one of the seven, in capitals
+use DLC:network
+network_request("get", "http://example.com/")

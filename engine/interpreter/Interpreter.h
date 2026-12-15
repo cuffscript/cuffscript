@@ -74,7 +74,7 @@ namespace cuff
             uint32_t timeoutMs = 0;
             size_t stackBudgetBytes = 0; // native stack the engine may use; 0 = derive from the real stack size
             bool networkEnabled = true;
-            bool allowPrivateNetworkTargets = false; // let DLC:network reach addresses that are not public (see SECURITY.md)
+            bool allowPrivateNetworkTargets = false; // let DLC:network reach addresses that are not public (see docs/guide/untrusted-scripts.md)
             bool filesystemEnabled = true;
             // Free lists, maps and objects that only refer to each other (see CycleHeap). Off, such a cycle stays
             // until the engine goes.
@@ -2393,8 +2393,15 @@ namespace cuff
                 const StrData &sd = from.asStrData();
                 if (at >= sd.codepoints())
                     return false;
-                out = sd.ascii() ? Value::makeChar(static_cast<unsigned char>(sd.text()[at]))
-                                 : Value::makeStr(sd.text().substr(sd.offsetOf(at), sd.offsetOf(at + 1) - sd.offsetOf(at)));
+                if (sd.ascii())
+                {
+                    out = Value::makeChar(static_cast<unsigned char>(sd.text()[at]));
+                }
+                else
+                {
+                    const size_t start = sd.offsetOf(at), end = sd.offsetOf(at + 1); // in this order: each goes on from the last
+                    out = Value::makeStr(sd.text().substr(start, end - start));
+                }
             }
             base[1].v.setNumber(static_cast<double>(at + 1));
             return true;

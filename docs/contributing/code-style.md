@@ -31,7 +31,7 @@ behind `#ifdef`s that are compiled and run on at least one platform in CI. The W
 back into text uses `utf8OfPath`. Both are the same under C++17 and C++20, where `u8path` is deprecated and `u8string()` is a
 `std::u8string`. Engine code that can sit between a `throw` and its `catch` does not force a frame pointer (`__builtin_frame_address`,
 `alloca`, variable-length arrays): on Windows, GCC then describes the saved `xmm` registers of such a frame wrongly to the
-unwinder, and an exception passing through it corrupts them (design notes, item 45).
+unwinder, and an exception passing through it corrupts them ([design notes](../internals/design-notes.md#the-engine)).
 
 ## Comments
 

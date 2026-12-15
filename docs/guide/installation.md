@@ -75,7 +75,7 @@ mingw32-make -f Makefile.win       # cuffc.exe
 cli\build.bat                      # cli\cuffsh.exe
 ```
 
-The build links the Windows socket library and asks for a larger stack than the Windows default, because the parser and the compiler follow nested source recursively, and the shell is linked statically, so there are no runtime DLLs to ship. Run `cuffsh.exe` from cmd, PowerShell or Windows Terminal. Git Bash (mintty) gives
+Both programs stand alone: there are no DLLs to ship with them. Run `cuffsh.exe` from cmd, PowerShell or Windows Terminal. Git Bash (mintty) gives
 Windows programs no console, and `cuffsh` says so and exits; `winpty cuffsh.exe` works there.
 
 ## Check that it works
@@ -99,26 +99,10 @@ sudo cp cuffc cli/cuffsh /usr/local/bin/        # Linux, macOS
 On Windows, put the folder that holds `cuffc.exe` and `cli\cuffsh.exe` on `PATH`. After that, `cuffc program.cuff` works from any folder. A program does not need anything installed next to it: the engine, the libraries and the
 standard functions are inside the binary.
 
-## Build options
+## Smaller or different builds
 
-`EXCLUDE_DLC` leaves libraries out of the binary, for a device that has no use for them or a smaller file. A library left out is
-unknown to that binary, exactly as a name that never existed: `use DLC:network` is `E5-004`, and the flags that only it reads,
-such as `--hardware`, are not options. `DLC:convert` cannot be left out, because its functions are built-ins.
-
-```sh
-make -B EXCLUDE_DLC="network hardware"
-```
-
-The documentation describes the full build. Which libraries each one costs, and the same option for the shell, Windows, Android
-and WebAssembly, are in [Building](../contributing/building.md#leaving-libraries-out).
-
-`EXTRA_CXXFLAGS` adds compiler flags to every target. `-DCUFF_DISABLE_NETWORK` leaves the network client out but keeps the
-library: `use DLC:network` loads, and its functions report that the feature is unavailable, as if every program ran with
-`--no-network`.
-
-```sh
-make EXTRA_CXXFLAGS=-DCUFF_DISABLE_NETWORK
-```
+A build can leave out libraries that a device has no use for, or the network client. [Building](../contributing/building.md#build-options) has the options, and there is an
+[Android build](../../android/README.md).
 
 ## Building for the browser
 

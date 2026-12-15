@@ -1,0 +1,155 @@
+// Text and lists where the engine keeps more than the plain value: the places of characters in a str that is not ASCII, the
+// count that is carried on when text is added, and the hashes of list_unique. Each answer is compared with the plain way
+// of working it out, on random values, damaged UTF-8 among them; and work that grows with the square of the size fails.
+#include "engine/CuffEngine.h"
+#include <algorithm>
+#include <chrono>
+#include <iostream>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace cuff;
+
+namespace
+{
+    int pass = 0, fail = 0;
+
+    void check(bool cond, const std::string &msg)
+    {
+        if (cond)
+            ++pass;
+        else
+        {
+            ++fail;
+            std::cout << "FAIL: " << msg << "\n";
+        }
+    }
+
+    std::mt19937 rng(20261215);
+    size_t below(size_t n) { return rng() % n; }
+
+    void placesOfCharacters()
+    {
+        // The last pieces are halves of characters: what follows one may complete it, or not.
+        const std::vector<std::string> pieces = {"a", "bcd", "\xC3\xA9", "\xED\x95\x9C", "\xF0\x9F\x98\x80", "\xE4", "\xF0\x9F", "\x80", "\xBF", "\xC3", "\xF0"};
+        size_t wrongPlace = 0, wrongCount = 0;
+        for (int round = 0; round < 1500; ++round)
+        {
+            StrData s(below(3) ? "" : "abc");
+            for (size_t appends = below(12); appends > 0; --appends)
+            {
+                std::string more;
+                const bool plain = below(4) == 0;
+                for (size_t k = below(below(4) ? 6 : 400); k > 0; --k)
+                    more += plain ? "x" : pieces[below(pieces.size())];
+                s.append(more);
+                std::vector<size_t> starts;
+                for (size_t at = 0; at < s.text().size(); at += utf8::seqLen(static_cast<unsigned char>(s.text()[at])))
+                    starts.push_back(at);
+                starts.push_back(s.text().size());
+                for (size_t k = below(30); k > 0; --k)
+                {
+                    if (below(5) == 0 && s.codepoints() != starts.size() - 1)
+                        ++wrongCount;
+                    const size_t cp = below(starts.size() + 3);
+                    if (s.offsetOf(cp) != starts[std::min(cp, starts.size() - 1)])
+                        ++wrongPlace;
+                }
+            }
+        }
+        check(wrongPlace == 0, "a character is found where a walk from the start finds it: " + std::to_string(wrongPlace) + " wrong");
+        check(wrongCount == 0, "the count of characters is right after text is added: " + std::to_string(wrongCount) + " wrong");
+    }
+
+    Value randomValue(int depth)
+    {
+        switch (below(depth > 3 ? 4 : 7))
+        {
+        case 0:
+            return Value::makeNumber(below(2) ? 0.0 : -0.0);
+        case 1:
+            return Value::makeNumber(static_cast<double>(below(3)));
+        case 2:
+            return Value::makeStr(below(2) ? "a" : "b");
+        case 3:
+            return below(2) ? Value() : Value::makeBool(below(2) == 0);
+        case 4:
+        case 5:
+        {
+            auto list = std::make_shared<ValueList>();
+            for (size_t k = below(3); k > 0; --k)
+                list->items.push_back(randomValue(depth + 1));
+            return Value::makeList(std::move(list));
+        }
+        default:
+        {
+            auto map = std::make_shared<ValueMap>();
+            const char *const names[] = {"x", "y", "z"};
+            const size_t first = below(3);
+            for (size_t k = 0, n = below(4); k < n; ++k)
+                map->set(names[(first + k) % 3], randomValue(depth + 1)); // the same keys in other orders
+            return Value::makeMap(std::move(map));
+        }
+        }
+    }
+
+    void uniqueValues()
+    {
+        std::unordered_map<std::string, NativeFn> functions;
+        registerListDLC(functions);
+        const SourceLocation loc;
+        size_t wrong = 0;
+        for (int round = 0; round < 1500; ++round)
+        {
+            auto list = std::make_shared<ValueList>();
+            for (size_t k = below(60); k > 0; --k)
+            {
+                const bool again = below(6) == 0 && !list->items.empty();
+                Value v = again ? list->items[below(list->items.size())] : randomValue(0);
+                list->items.push_back(std::move(v));
+            }
+            std::vector<Value> want;
+            for (const Value &v : list->items)
+                if (std::none_of(want.begin(), want.end(), [&](const Value &known) { return known.strictEquals(v); }))
+                    want.push_back(v);
+            std::vector<Value> args{Value::makeList(list)};
+            const Value got = functions["list_unique"](args, loc);
+            const auto &items = got.asList()->items;
+            if (!std::equal(items.begin(), items.end(), want.begin(), want.end(), [](const Value &a, const Value &b) { return a.strictEquals(b); }))
+                ++wrong;
+        }
+        check(wrong == 0, "list_unique keeps what comparing every pair keeps: " + std::to_string(wrong) + " of 1500 lists wrong");
+    }
+
+    // Each of these took from twenty seconds to minutes while it went over everything before it at each step, and takes a
+    // fraction of a second when it goes on from there; the limit is wide enough for a slow machine and a sanitizer.
+    void timeGrowsWithSize()
+    {
+        const auto quick = [](const char *what, const std::string &program)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            const auto r = Engine::execute("use DLC:string, DLC:list\n" + program);
+            const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            check(r.success, std::string(what) + ": " + r.error);
+            check(took < 15, std::string(what) + " took " + std::to_string(took) + " s");
+        };
+        const std::string text = "str s = str_repeat(\"ab \xED\x95\x9C,\", 60000)\n";
+        quick("each character", text + "number n = 0\nloop each str c in s do:\n    n = n + 1\nend\nassert(n is 300000)\n");
+        quick("overlapping slices", text + "number n = 0\nloop repeat number i = 1 ~ 299998 do:\n    n = n + length(s[i~i+2])\nend\nassert(n is 899994)\n");
+        quick("from the end", text + "number n = 0\nloop repeat number i = 1 ~ 300000 do:\n    if s[300001 - i] is \"\xED\x95\x9C\" do: n = n + 1 end\nend\nassert(n is 60000)\n");
+        quick("length while adding", "str s = \"\"\nloop repeat number i = 1 ~ 200000 do:\n    s = s + \"\xED\x95\x9C\"\n    assert(length(s) is i)\nend\n");
+        quick("unique lists and maps", "list l = []\nloop repeat number i = 1 ~ 60000 do:\n    add [i, \"a\"] to l\n    add {\"id\": i} to l\n    add [i, \"a\"] to l\nend\n"
+                                       "assert(length(list_unique(l)) is 120000)\n");
+        quick("one list many times", "list big = list_range(1, 100000)\nlist l = []\nloop repeat number i = 1 ~ 100000 do:\n    add big to l\nend\nassert(length(list_unique(l)) is 1)\n");
+    }
+}
+
+int main()
+{
+    placesOfCharacters();
+    uniqueValues();
+    timeGrowsWithSize();
+    std::cout << pass << " passed, " << fail << " failed\n";
+    return fail == 0 ? 0 : 1;
+}

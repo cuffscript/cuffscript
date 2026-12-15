@@ -374,7 +374,7 @@ def check_limit_duplicates(limits, records):
             # bare small numbers are too common ("5") to be searched for; sizes with a unit, and long numbers, are not
             if re.search(r"\d\s?(MiB|KiB|Mi|ms)$", c) or ("," in c):
                 needles.setdefault(c, e["title"])
-    exempt = {"docs/reference/limits.md", "docs/CHANGELOG.md", "docs/internals/design-notes.md"}
+    exempt = {"docs/reference/limits.md", "docs/CHANGELOG.md", "docs/internals/design-notes-archive.md"}
     generated = re.compile(r"<!-- BEGIN GENERATED.*?<!-- END GENERATED[^>]*-->", re.S)
     for path in markdown_files():
         rel = path.relative_to(ROOT).as_posix()
