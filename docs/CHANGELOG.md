@@ -1,3 +1,13 @@
+## v6.9.1 - 2026-12-15
+
+## Description
+
+- **Added: a test that looks for ways out of the sandbox.** `tests/sandbox_fuzz.py` makes random folders with links that lead out, in circles or nowhere, and compares what `DLC:filesystem` reaches by random paths with what Python's `os.path.realpath` says. `Build and Test` runs it on Linux, macOS and Windows, and `run_all_tests` as the suite `sandbox`.
+- The language, the libraries and the programs are those of 6.9.0.
+- **Checked** on Windows 11 and on Ubuntu under WSL: no difference on 1.5 million random paths, and the test fails on engines that have the sandbox faults fixed in 6.9.0 put back.
+
+---
+
 ## v6.9.0 - 2026-12-15
 
 ## Description
