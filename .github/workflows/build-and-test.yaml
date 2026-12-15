@@ -44,6 +44,10 @@ jobs:
                 shell: bash
                 run: bash tests/run.sh
             -
+                name: Check the sandbox on random paths
+                shell: bash
+                run: python3 tests/sandbox_fuzz.py ./cuffc
+            -
                 name: Check what the tests cover
                 if: matrix.os == 'ubuntu-latest'
                 shell: bash
@@ -104,6 +108,10 @@ jobs:
                 name: Run test suite
                 shell: pwsh
                 run: ./tests/run.ps1
+            -
+                name: Check the sandbox on random paths
+                shell: pwsh
+                run: python tests/sandbox_fuzz.py ./cuffc.exe
             -
                 name: Build the interactive shell
                 shell: cmd

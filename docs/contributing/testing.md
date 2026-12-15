@@ -27,6 +27,7 @@ It builds `cuffc` and `cuffsh`, runs each suite of this page in turn and ends wi
 | `engine` | [The engine and language suite](#the-engine-and-language-suite) |
 | `coverage` | [What the tests leave out](#what-the-tests-leave-out) |
 | `shell` | [The shell suite](#the-shell-suite) |
+| `sandbox` | [The sandbox on random paths](#the-sandbox-on-random-paths) |
 | `docs` | [The documentation checks](#documentation-checks) |
 | `macos` | [The macOS compile check](#macos-without-a-mac) |
 
@@ -205,6 +206,19 @@ A program on which the builds differ is written to `fuzz-failures/seed_<n>.cuff`
 the comparison after any change to `engine/bytecode/Compiler.h` or to `Interpreter::runLoop`, against the build from before the
 change as well: two builds that should behave the same are the cheapest test there is of a change that is meant to change nothing.
 The `Sanitizers` workflow runs both builds and both comparisons.
+
+## The sandbox on random paths
+
+```sh
+python3 tests/sandbox_fuzz.py ./cuffc                           # 60 folder trees
+python3 tests/sandbox_fuzz.py ./cuffc --count 3000 --seed 1000  # more of them
+```
+
+`tests/sandbox_fuzz.py` makes folders with links that lead out of the script's folder, in circles or nowhere, and runs a script that reads and writes there by paths full of `..`, with random
+`--allow-read` and `--allow-write`. What it reached is compared with what Python's `os.path.realpath` says of the same paths. The unit tests hold the ways out that someone thought of; this is for the others, so run it with a larger `--count` after any change to
+`engine/common/PathSandbox.h` or to how `DLC:filesystem` checks a path. It needs no packages. On Windows the links are junctions, which need no special rights.
+
+A tree that differs is printed with its seed; `--seed <n> --count 1 --keep` makes it again and leaves it there to look at. `Build and Test` runs the 60 trees on Linux, macOS and Windows.
 
 ## A reduced build
 
