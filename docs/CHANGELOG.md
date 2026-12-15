@@ -1,3 +1,23 @@
+## v6.8.0 - 2026-12-15
+
+## Description
+
+- **Added: `network_request(method, url [, headers [, body]])` in `DLC:network`.** It makes a request with `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`, with headers given as a map from names to `str` values. A `User-Agent`, `Accept` or `Content-Type` of the script's replaces the library's. The headers that decide where a request goes and where it ends (`Host`, `Content-Length`, `Transfer-Encoding`, `Connection` and their like) stay the library's, and giving one is `E4-025`, as is a name or a value that would break the header line.
+- **Added: response headers.** The map that `network_get`, `network_post` and `network_request` return has a fourth key, `"headers"`: a map with the names in lowercase. A header that came more than once is joined with `, `, and `set-cookie` with line breaks. The other keys are unchanged; a program that prints the whole map prints one key more.
+- **Added: `hash_url_encode(data)` and `hash_url_decode(text)` in `DLC:hash`.** Percent-encoding (RFC 3986) for text that goes into a URL: everything but ASCII letters, digits, `-`, `.`, `_` and `~` becomes `%XX`. Decoding takes either case, is `E4-025` for a `%` without two hexadecimal digits after it, and leaves a `+` as it is.
+- **Security: a script's headers do not follow a redirect to another server.** When a redirect changes the host or the port, only headers that describe the request go along (`Accept...`, `Content-...`, `User-Agent`). `Authorization`, `Cookie` and headers of any other name, such as `X-Api-Key`, are left out for the rest of the chain.
+- **Fixed: `204` and `304` responses could wait for the time limit.** They have no body, but the client waited for the server to close the connection; they are complete once their headers are read. The same holds for the answer to `HEAD`.
+- **Fixed: an interim response was taken for the answer.** A server that sent `100 Continue` or `103 Early Hints` first gave a result with that status. Interim responses are passed over for the one that follows.
+- **Faster: text that is not ASCII.** `loop each` over such a `str` counted from its start for every character, so 200,000 characters took more than 40 seconds; they take 0.03. Overlapping slices (`s[i~i+2]`) and loops that go backwards did the same, and asking for the `length` of a text while adding to it counted all of it each time. Each of these takes time in proportion to the length. What they give is unchanged, damaged UTF-8 included, and a `str` takes no more memory, except an index of a sixteenth of the text at most, made when a program goes back in a long one.
+- **Faster: `list_unique` of lists, maps and objects.** It compared every pair; 24,000 lists took 20 seconds and take 0.01. What it keeps is unchanged.
+- **Faster: a response in many small chunks** no longer moves the rest of its buffer after each one.
+- **Added: `run_all_tests.sh` and `run_all_tests.ps1`.** One command builds `cuffc` and `cuffsh` and runs every suite, or the ones it is given by name, and ends with a table of the results.
+- **Added: a check that everything compiles for macOS, from Windows or Linux.** `tests/macos/compile.py` uses Zig to compile and link every program for Apple silicon and Intel. It runs nothing.
+- **Documentation.** The security policy says which version is supported and how to report a vulnerability, privately; what to switch off and limit for scripts you did not write is a guide of its own, [Running untrusted scripts](guide/untrusted-scripts.md). The design notes hold the decisions in force, by subject; the record of how each was made is kept as an archive. Facts that several pages explained are explained in one place, with links from the others, and the table of library sizes, which had to be measured again by hand, is gone.
+- **Checked** with every suite on Windows 11 and on Ubuntu under WSL, with sanitizers on Linux, and by compiling for macOS.
+
+---
+
 ## v6.7.1 - 2026-12-13
 
 ## Description
