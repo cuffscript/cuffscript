@@ -123,25 +123,34 @@ namespace
     }
 
     // Each of these took from twenty seconds to minutes while it went over everything before it at each step, and takes a
-    // fraction of a second when it goes on from there; the limit is wide enough for a slow machine and a sanitizer.
+    // fraction of a second when it goes on from there; the limit is wide enough for a slow machine and a sanitizer. Two
+    // builds for the tests do more work on purpose, at each name or at each step: there the programs are shorter, and only
+    // what they work out is checked.
     void timeGrowsWithSize()
     {
+#if defined(CUFF_DYNAMIC_NAMES) || defined(CUFF_CYCLE_STRESS)
+        constexpr int part = 100;
+#else
+        constexpr int part = 1;
+#endif
+        const auto size = [](int n) { return std::to_string(n / part); };
         const auto quick = [](const char *what, const std::string &program)
         {
             const auto start = std::chrono::steady_clock::now();
             const auto r = Engine::execute("use DLC:string, DLC:list\n" + program);
             const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             check(r.success, std::string(what) + ": " + r.error);
-            check(took < 15, std::string(what) + " took " + std::to_string(took) + " s");
+            if (part == 1)
+                check(took < 15, std::string(what) + " took " + std::to_string(took) + " s");
         };
-        const std::string text = "str s = str_repeat(\"ab \xED\x95\x9C,\", 60000)\n";
-        quick("each character", text + "number n = 0\nloop each str c in s do:\n    n = n + 1\nend\nassert(n is 300000)\n");
-        quick("overlapping slices", text + "number n = 0\nloop repeat number i = 1 ~ 299998 do:\n    n = n + length(s[i~i+2])\nend\nassert(n is 899994)\n");
-        quick("from the end", text + "number n = 0\nloop repeat number i = 1 ~ 300000 do:\n    if s[300001 - i] is \"\xED\x95\x9C\" do: n = n + 1 end\nend\nassert(n is 60000)\n");
-        quick("length while adding", "str s = \"\"\nloop repeat number i = 1 ~ 200000 do:\n    s = s + \"\xED\x95\x9C\"\n    assert(length(s) is i)\nend\n");
-        quick("unique lists and maps", "list l = []\nloop repeat number i = 1 ~ 60000 do:\n    add [i, \"a\"] to l\n    add {\"id\": i} to l\n    add [i, \"a\"] to l\nend\n"
-                                       "assert(length(list_unique(l)) is 120000)\n");
-        quick("one list many times", "list big = list_range(1, 100000)\nlist l = []\nloop repeat number i = 1 ~ 100000 do:\n    add big to l\nend\nassert(length(list_unique(l)) is 1)\n");
+        const std::string text = "number size = " + size(60000) + "\nstr s = str_repeat(\"ab \xED\x95\x9C,\", size)\n";
+        quick("each character", text + "number n = 0\nloop each str c in s do:\n    n = n + 1\nend\nassert(n is size * 5)\n");
+        quick("overlapping slices", text + "number n = 0\nloop repeat number i = 1 ~ size * 5 - 2 do:\n    n = n + length(s[i~i+2])\nend\nassert(n is (size * 5 - 2) * 3)\n");
+        quick("from the end", text + "number n = 0\nloop repeat number i = 1 ~ size * 5 do:\n    if s[size * 5 + 1 - i] is \"\xED\x95\x9C\" do: n = n + 1 end\nend\nassert(n is size)\n");
+        quick("length while adding", "str s = \"\"\nloop repeat number i = 1 ~ " + size(200000) + " do:\n    s = s + \"\xED\x95\x9C\"\n    assert(length(s) is i)\nend\n");
+        quick("unique lists and maps", "list l = []\nloop repeat number i = 1 ~ " + size(60000) + " do:\n    add [i, \"a\"] to l\n    add {\"id\": i} to l\n    add [i, \"a\"] to l\nend\n"
+                                       "assert(length(list_unique(l)) is " + size(120000) + ")\n");
+        quick("one list many times", "list big = list_range(1, " + size(100000) + ")\nlist l = []\nloop repeat number i = 1 ~ " + size(100000) + " do:\n    add big to l\nend\nassert(length(list_unique(l)) is 1)\n");
     }
 }
 
