@@ -1,3 +1,18 @@
+## v6.9.0 - 2026-12-15
+
+## Description
+
+- **Added: `list_sort_by(list, key)` in `DLC:list`,** also as a method, `people.sort_by("age")`. It sorts a list of maps by the value of a key, or a list of objects by a field, and gives a new list. Items with equal values keep their order, so a list is sorted by two things by sorting twice.
+- **Added: `--allow-read <path>` and `--allow-write <path>`** for `cuffc` and `cuffsh` (`Engine::Options::allowRead` and `allowWrite` for a host). They let `DLC:filesystem` reach folders or files outside the script's own, by absolute paths, to read them or to change them as well. Each may be given more than once. Without them nothing changes, and modules are still loaded from the script's folder or `--root` only.
+- **Security: a link inside the script's folder could be used to leave it.** If the folder holds a link that leads out, `DLC:filesystem` could read and write what it leads to, and `use ... from` could load modules from there. On Linux and macOS it took a path with a folder that does not exist, or that may not be looked into, in front: `none/../link/file`. On Windows it took a junction, the kind of link that `mklink /J` makes. All of these are refused, as the link by itself was. A script cannot make a link, so a folder without links that lead out was not affected. Earlier versions have the fault; if you run scripts you did not write, upgrade.
+- **Changed: a path through a link whose target does not exist is `E5-008`,** not only one that ends at it.
+- **Fixed: on Windows, a file name that is not UTF-8 ended the program** with an internal error that `or_else` could not catch. It is a name like any other, with `U+FFFD` for what cannot be read.
+- **Changed: a path with a zero byte, or the name of a Windows device such as `NUL`, is `E5-008`** in `DLC:filesystem`. The system read the first only up to the zero byte, and the second is not a file.
+- **Documentation.** The filesystem reference says how a host opens other folders, the list reference how records are sorted, and the cookbook has a recipe for it.
+- **Checked** with every suite on Windows 11 and on Ubuntu under WSL, under sanitizers, on the builds that look names up at run time, dispatch through a `switch`, search for cycles at every step or leave libraries out, by comparing builds on 6,600 random programs, by compiling for macOS, and by comparing the sandbox with Python on 1.8 million random paths.
+
+---
+
 ## v6.8.0 - 2026-12-15
 
 ## Description
