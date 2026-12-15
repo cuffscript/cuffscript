@@ -69,6 +69,33 @@ namespace cuff
         return h;
     }
 
+    // What `item` has under `key`: the value of a map's key or of an object's field. The messages count the items from 1.
+    inline const Value &sortKeyOf(const Value &item, const std::string &key, size_t at, const SourceLocation &loc)
+    {
+        const std::string where = "list_sort_by(): item " + std::to_string(at + 1);
+        if (item.isMap())
+        {
+            if (const Value *v = item.asMap()->get(key))
+                return *v;
+            throw KeyError(where + " has no key \"" + key + "\"", loc, "every item needs the key that the list is sorted by");
+        }
+        if (!item.isObject())
+            throw TypeError("list_sort_by() sorts a list of maps or objects, and item " + std::to_string(at + 1) + " is a " + valueTypeName(item.type()), loc, 1,
+                            "a list of numbers or of strings is sorted by list_sort()");
+        const ObjectData &object = *item.asObject();
+        for (size_t k = 0; k < object.cls->fields.size() && k < object.fields.size(); ++k)
+        {
+            const ClassInfo::Field &field = object.cls->fields[k];
+            if (field.name != key)
+                continue;
+            if (field.isPrivate)
+                throw CuffRuntimeError(ErrorCode::PrivateMemberAccess, where + ": '" + key + "' is a private field of '" + field.declaredIn->name + "'", loc,
+                                       "a list is sorted by a field that the whole program can see");
+            return object.fields[k];
+        }
+        throw CuffRuntimeError(ErrorCode::UnknownMember, where + ": class '" + object.cls->name + "' has no field '" + key + "'", loc);
+    }
+
     inline void registerListDLC(std::unordered_map<std::string, NativeFn> &reg)
     {
         reg["list_sort"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
@@ -100,6 +127,42 @@ namespace cuff
             {
                 throw TypeError("list_sort() requires a list of all numbers or all strings (mixed/other types aren't orderable)", loc);
             }
+            return Value::makeList(std::move(out));
+        };
+
+        reg["list_sort_by"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        {
+            expectArgCount("list_sort_by", args, 2, loc);
+            const auto &src = expectList("list_sort_by", args, 0, loc).items;
+            const std::string &key = expectStr("list_sort_by", args, 1, loc);
+            // The keys are looked up once, and the places sorted by them. Items whose keys are equal keep their order,
+            // which the place decides.
+            std::vector<std::pair<const Value *, size_t>> order;
+            order.reserve(src.size());
+            for (size_t i = 0; i < src.size(); ++i)
+            {
+                const Value &v = sortKeyOf(src[i], key, i, loc);
+                const bool first = i == 0;
+                if ((!v.isNumber() && !v.isStr()) || (!first && v.type() != order[0].first->type()))
+                    throw TypeError("list_sort_by() needs all numbers or all strings to sort by; the type of \"" + key + "\" is " + valueTypeName(v.type()) + " in item " +
+                                        std::to_string(i + 1) + (first ? "" : " and " + valueTypeName(order[0].first->type()) + " in item 1"),
+                                    loc);
+                order.emplace_back(&v, i);
+            }
+            std::sort(order.begin(), order.end(), [](const auto &a, const auto &b)
+                      {
+                          if (a.first->isNumber())
+                          {
+                              const double x = a.first->asNumber(), y = b.first->asNumber();
+                              return x < y || (!(y < x) && a.second < b.second);
+                          }
+                          const int c = a.first->asStr().compare(b.first->asStr());
+                          return c < 0 || (c == 0 && a.second < b.second);
+                      });
+            auto out = std::make_shared<ValueList>();
+            out->items.reserve(src.size());
+            for (const auto &place : order)
+                out->items.push_back(src[place.second]);
             return Value::makeList(std::move(out));
         };
 

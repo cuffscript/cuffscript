@@ -1,0 +1,26 @@
+ann 7.5
+하나 24
+Dana 31
+Ben 31
+Dana Ben 4
+{"name": "Ben", "age": 99}
+a 1
+a 2
+b 1
+b 2
+{"team": "a", "n": 2}
+Animal
+map
+Dog
+[] [{"x": empty, "y": 1}]
+[{"x": -1, "k": 3}, {"x": 0, "k": 1}, {"x": 0, "k": 2}]
+1
+E4-005 list_sort_by() sorts a list of maps or objects, and item 1 is a number
+E4-009 list_sort_by(): item 2 has no key "x"
+E4-005 list_sort_by() needs all numbers or all strings to sort by; the type of "x" is str in item 2 and number in item 1
+E4-005 list_sort_by() needs all numbers or all strings to sort by; the type of "x" is boolean in item 1
+E4-005 list_sort_by() needs all numbers or all strings to sort by; the type of "x" is empty in item 2 and number in item 1
+E4-033 list_sort_by(): item 2: class 'Animal' has no field 'weight'
+E4-034 list_sort_by(): item 1: 'secret' is a private field of 'Animal'
+E4-005 list_sort_by() expects argument 2 to be a str, got number
+E4-005 list_sort_by() expects argument 1 to be a list, got str

@@ -33,7 +33,7 @@ _This table is generated from the engine's library tables by `tools/docs.py`. Ch
 | time | `use DLC:time` | 3 | [time](time.md) |
 | datetime | `use DLC:datetime` | 5 | [datetime](datetime.md) |
 | random | `use DLC:random` | 5 | [random](random.md) |
-| list | `use DLC:list` | 8 | [list](list.md) |
+| list | `use DLC:list` | 9 | [list](list.md) |
 | map | `use DLC:map` | 5 | [map](map.md) |
 | convert | `use DLC:convert` | 3 | [convert](convert.md) |
 | json | `use DLC:json` | 2 | [json](json.md) |

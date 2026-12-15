@@ -38,6 +38,9 @@ Usage: cuffc [options] [script.cuff [arguments...]]
   --allow-private-network
                          let DLC:network reach addresses that are not public (loopback, LAN, ...)
   --no-filesystem        switch DLC:filesystem off (calls into it raise E5-005)
+  --allow-read <path>    let DLC:filesystem read this folder or file too, by its absolute path
+  --allow-write <path>   the same, and also create, change and delete there
+                         (each may be given more than once)
   --hardware             give DLC:hardware this computer's battery, temperature and beep
                          (off by default: every hw_ function then raises E4-044)
 By default modules may be loaded from the script's own directory only.
@@ -54,13 +57,14 @@ By default modules may be loaded from the script's own directory only.
 | `--no-network` | Switches [`DLC:network`](dlc/network.md) off: every call into it raises `E5-005`. |
 | `--allow-private-network` | Lets `DLC:network` reach the addresses that are not on the public internet, which it refuses by default: loopback, private and link-local addresses and the other ranges that [its reference](dlc/network.md#errors) lists. |
 | `--no-filesystem` | Switches [`DLC:filesystem`](dlc/filesystem.md) off in the same way. |
+| `--allow-read <path>`, `--allow-write <path>` | Let `DLC:filesystem` reach a folder or a file outside the script's own, to read it or to change it as well. See [files outside the folder](dlc/filesystem.md#files-outside-the-folder). |
 | `--hardware` | Gives [`DLC:hardware`](dlc/hardware.md) what this computer has without a library: the battery, the temperature and a beep, as [its page](dlc/hardware.md#what---hardware-gives) lists. Without it every `hw_` function raises `E4-044`. |
 | `-h`, `--help` | Prints the usage text and exits with status 0. |
 
 A number given to `--max-steps` or `--timeout` must be a non-negative decimal integer: a sign, a space, trailing text or a value that is too large is a command-line error.
 
 An option that `cuffc` does not know is an error (exit status 2), and so is an option that needs a value and has none,
-or a malformed value. The engine options (`--root`, `--max-steps`, `--timeout`, `--no-network`, `--allow-private-network`, `--no-filesystem`, `--hardware`) are shared with
+or a malformed value. The engine options (`--root`, `--max-steps`, `--timeout`, `--no-network`, `--allow-private-network`, `--no-filesystem`, `--allow-read`, `--allow-write`, `--hardware`) are shared with
 [`cuffsh`](cuffsh.md): both programs read them with the same code, so they mean the same thing in both, and a host that embeds the engine can read them with
 `parseEngineOption` ([C++ API](cpp-api.md#command-line-options)).
 

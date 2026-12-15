@@ -147,7 +147,7 @@ class CuffScriptIDE:
             "hash_base64_encode hash_base64url_decode hash_base64url_encode hash_crc32 hash_equal hash_from_bytes "
             "hash_hex_decode hash_hex_encode hash_hmac_sha256 hash_hmac_sha512 hash_md5 hash_pbkdf2_sha256 hash_sha1 "
             "hash_sha256 hash_sha512 hash_to_bytes hash_url_decode hash_url_encode hw_analog hw_battery hw_beep hw_button hw_led hw_pin hw_pwm hw_screen_text "
-            "hw_sensor hw_serial hw_supports list_average list_flatten list_join list_range list_reverse list_sort list_sum "
+            "hw_sensor hw_serial hw_supports list_average list_flatten list_join list_range list_reverse list_sort list_sort_by list_sum "
             "list_unique map_entries map_has_key map_keys map_merge map_values math_abs math_acos math_asin math_atan "
             "math_atan2 math_bit_and math_bit_not math_bit_or math_bit_shl math_bit_shr math_bit_test math_bit_xor "
             "math_ceil math_clamp math_cos math_e math_exp math_floor math_from_base math_log math_log10 math_log2 math_max "
@@ -224,6 +224,8 @@ class CuffScriptIDE:
         "--no-network": False,
         "--allow-private-network": False,
         "--no-filesystem": False,
+        "--allow-read": True,
+        "--allow-write": True,
         "--hardware": False,
         "--help": False,
     }

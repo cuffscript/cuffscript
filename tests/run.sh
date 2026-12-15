@@ -254,6 +254,16 @@ cli_case "an unknown option" 2 "unknown option '--nope'" --nope
 cli_case "arguments after the script, and exit()" 3 '["a b", "--nope", "한글"]' "$CLI_DIR/args.cuff" "a b" --nope 한글
 CLI_STDIN='print(args())' cli_case "arguments after - (stdin)" 0 '["x"]' - x
 CLI_STDIN=$'abc\ndef\n' cli_case "input() reads stdin as it was sent" 0 '["abc", "def"]' "$CLI_DIR/input.cuff"
+case " $EXCLUDED " in
+*" filesystem "*) ;;
+*)
+    printf 'use DLC:filesystem\nprint(file_read("%s"))\n' "$CLI_DIR/args.cuff" >"$CLI_DIR/한글 폴더/read.cuff"
+    cli_case "a file outside the script's folder" 1 "E5-008" "$CLI_DIR/한글 폴더/read.cuff"
+    cli_case "--allow-read, given twice" 0 "print(args())" --allow-read "$CLI_DIR/한글 폴더" --allow-read "$CLI_DIR/args.cuff" "$CLI_DIR/한글 폴더/read.cuff"
+    cli_case "--allow-read of what is not there" 2 "there is no file or folder" --allow-read "$CLI_DIR/none" "$CLI_DIR/args.cuff"
+    cli_case "--allow-write without a path" 2 "--allow-write requires a value" --allow-write
+    ;;
+esac
 
 echo ""
 if [ -n "$EXCLUDED" ]; then

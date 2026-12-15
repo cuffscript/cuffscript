@@ -165,7 +165,7 @@ print(total)
 
 ## Libraries and the outside world
 
-**How do I read a file?** `use DLC:filesystem`, then `file_read` or `file_readlines`. Files must be inside the script's folder. See [`DLC:filesystem`](../reference/dlc/filesystem.md).
+**How do I read a file?** `use DLC:filesystem`, then `file_read` or `file_readlines`. Files must be inside the script's folder, unless `cuffc` is started with [`--allow-read`](../reference/dlc/filesystem.md#files-outside-the-folder). See [`DLC:filesystem`](../reference/dlc/filesystem.md).
 
 **How do I make an HTTP request?** `use DLC:network`, then `network_get`, `network_post`, or `network_request` for other methods (`PUT`, `DELETE`) and for headers. It is plain HTTP only: there is no TLS, so `https://` addresses are refused. See [`DLC:network`](../reference/dlc/network.md).
 

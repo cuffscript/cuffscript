@@ -41,6 +41,9 @@ Usage: cuffsh [options] [file.cuff [arguments...]]
   --allow-private-network
                          let DLC:network reach addresses that are not public (loopback, LAN, ...)
   --no-filesystem        switch DLC:filesystem off (calls into it raise E5-005)
+  --allow-read <path>    let DLC:filesystem read this folder or file too, by its absolute path
+  --allow-write <path>   the same, and also create, change and delete there
+                         (each may be given more than once)
   --hardware             give DLC:hardware this computer's battery, temperature and beep
                          (off by default: every hw_ function then raises E4-044)
   --no-color             disable colored output

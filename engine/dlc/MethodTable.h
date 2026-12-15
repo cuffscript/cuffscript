@@ -92,6 +92,7 @@ namespace cuff
 
             // DLC:list
             {"sort", "list_sort", RecvList, "list"},
+            {"sort_by", "list_sort_by", RecvList, "list"},
             {"reverse", "list_reverse", RecvList, "list"},
             {"join", "list_join", RecvList, "list"},
             {"unique", "list_unique", RecvList, "list"},

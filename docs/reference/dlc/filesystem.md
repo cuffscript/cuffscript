@@ -5,7 +5,7 @@ use DLC:filesystem
 ```
 
 Reads, writes, copies and moves files, and lists, makes and removes folders, inside the folder of the running script, or
-inside the host's configured root (`--root`). The boundary is the same one `use ... from` has. In the interactive shell the folder is the one you started it in.
+inside the host's configured root (`--root`). The boundary is the same one `use ... from` has, and the host can [allow more](#files-outside-the-folder). In the interactive shell the folder is the one you started it in.
 
 ## Functions
 
@@ -46,10 +46,10 @@ true false
 
 ## What counts as a failure
 
-- A path that leaves the allowed folder (an absolute path, or one that climbs out with `../`) is refused with `E5-008`, before anything is
-  touched. Symbolic links that point outside it are refused too, and so is a path that ends at a link whose target does not
-  exist, wherever that target is: writing through it would create the target. This error is never reported as `false` or `empty`, because it is
-  a mistake in the script, not a condition of the world.
+- A path that leaves the allowed folder (one that climbs out with `../`, or an absolute path that the host has not [allowed](#files-outside-the-folder)) is refused with
+  `E5-008`, before anything is touched. Links that point outside it, symbolic ones and the junctions of Windows, are refused too, and so is a path through a link whose target does not
+  exist, wherever that target is: writing there could create the target. On Windows the name of a device, such as `NUL`, is no file and is refused as well. This error is never reported as
+  `false` or `empty`, because it is a mistake in the script, not a condition of the world.
 - Ordinary failures, such as a missing file or no permission, are **not** errors: the function returns `empty` or
   `false` as the table says. Use `file_exist` first when the difference matters.
 - A file larger than the [string limit](../limits.md) cannot be read into a string, and a file with more lines than the
@@ -86,6 +86,33 @@ could not read the file
 use DLC:filesystem
 print(file_read("../secrets.txt"))
 ```
+
+## Files outside the folder
+
+A script that works on files somewhere else, such as a log on another drive, needs the host's permission for them:
+
+```sh
+cuffc --allow-read /var/log/app --allow-write /srv/reports summary.cuff
+```
+
+```cuff
+use DLC:filesystem
+list lines = file_readlines("/var/log/app/today.log")
+file_write("/srv/reports/summary.txt", f"{length(lines)} lines")
+```
+
+| Option | Lets the library |
+| :--- | :--- |
+| `--allow-read <path>` | read: `file_read`, `file_readlines`, `file_exist`, `file_size`, `file_isdir`, `file_list`, and the source of a `file_copy` |
+| `--allow-write <path>` | do all of that, and create, change, move and delete |
+
+- **The path is a folder, with everything in it, or one file.** Each option may be given more than once. A folder to write to need not exist: `file_makedir` makes it.
+- **The script uses absolute paths there.** A relative path is always one in the script's own folder (or `--root`), so it never depends on the options which file `"data.txt"` is. On Windows an absolute path starts with a drive
+  (`"D:/logs/a.log"`; `/` saves writing `\\`) or with a server.
+- **Changing what may only be read is `E5-008`,** and so is a link inside an allowed folder that leads out of it. The allowed folder itself cannot be removed or moved.
+- **`use ... from` is not affected:** modules are loaded from the script's folder or `--root` only.
+
+A host that embeds the engine sets `Engine::Options::allowRead` and `allowWrite`.
 
 ## Folders
 

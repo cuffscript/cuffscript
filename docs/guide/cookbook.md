@@ -112,6 +112,22 @@ print(ordered[1~3])
 [95, 88, 79]
 ```
 
+**Sort records by one of their values**, here the largest first:
+
+```cuff
+use DLC:list
+list players = [{"name": "Ann", "points": 72}, {"name": "Ben", "points": 95}, {"name": "Cem", "points": 88}]
+loop each map player in players.sort_by("points").reverse() do:
+    print(player["name"], player["points"])
+end
+```
+
+```output
+Ben 95
+Cem 88
+Ann 72
+```
+
 **A countdown**, written with a range that counts down:
 
 ```cuff

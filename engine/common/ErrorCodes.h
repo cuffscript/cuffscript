@@ -95,7 +95,7 @@ namespace cuff
         DLCFeatureUnavailable = 5005, // A call into a library that was switched off for this run (`--no-network`, `--no-filesystem`).
         ModuleAccessDenied = 5006, // A module path that is absolute, or resolves outside the allowed directory.
         ModuleLimitExceeded = 5007, // Modules imported too deeply, or a module file larger than the source size limit.
-        FilesystemAccessDenied = 5008, // A file path that resolves outside the allowed directory.
+        FilesystemAccessDenied = 5008, // A file path that resolves outside what the script is allowed to use.
         ExecutionStepLimit = 6001, // The run exceeded `--max-steps`.
         ExecutionTimeout = 6002, // The run exceeded `--timeout`.
         OutOfMemory = 6003, // The host ran out of memory.

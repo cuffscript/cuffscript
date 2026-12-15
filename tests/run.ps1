@@ -235,6 +235,12 @@ Invoke-CliCase 'an unknown option' 2 "unknown option '--nope'" @('--nope')
 Invoke-CliCase 'arguments after the script, and exit()' 3 "[`"a b`", `"--nope`", `"$hangul`"]" @($argsScript, 'a b', '--nope', $hangul)
 Invoke-CliCase 'arguments after - (stdin)' 0 '["x"]' @('-', 'x') 'print(args())'
 Invoke-CliCase 'input() reads stdin as it was sent' 0 '["abc", "def"]' @($inputScript) "abc`ndef`n"
+$readScript = Join-Path $korean 'read.cuff'
+[System.IO.File]::WriteAllText($readScript, "use DLC:filesystem`nprint(file_read(`"$($argsScript.Replace('\', '/'))`"))`n", $Utf8)
+Invoke-CliCase "a file outside the script's folder" 1 'E5-008' @($readScript)
+Invoke-CliCase '--allow-read, given twice' 0 'print(args())' @('--allow-read', $korean, '--allow-read', $argsScript, $readScript)
+Invoke-CliCase '--allow-read of what is not there' 2 'there is no file or folder' @('--allow-read', (Join-Path $cliDir 'none'), $argsScript)
+Invoke-CliCase '--allow-write without a path' 2 '--allow-write requires a value' @('--allow-write')
 Remove-Item -Recurse -Force $cliDir -ErrorAction SilentlyContinue
 
 Write-Host ''

@@ -10,14 +10,28 @@
 namespace cuff
 {
 
-// All paths are confined to the host-configured sandbox root.
-// Sandbox violations throw; ordinary filesystem failures return
-// the function's normal failure value.
+// A relative path is confined to the host-configured sandbox root; an absolute one, to the folders and files that the host
+// allows besides it. Sandbox violations throw; ordinary filesystem failures return the function's normal failure value.
+
+    // A folder (with everything in it) or a file outside the root that the host lets a script reach.
+    struct FilesystemGrant
+    {
+        std::filesystem::path real;
+        std::filesystem::path rootName; // the drive or the server it was given with, before links were followed
+        bool write = false;
+    };
 
     struct FilesystemDLCOptions
     {
         bool enabled = true;
         std::filesystem::path root;
+        std::vector<FilesystemGrant> grants;
+    };
+
+    enum class FileAccess
+    {
+        Read,
+        Write // creating, changing, moving and deleting
     };
 
     [[noreturn]] inline void throwFilesystemDisabled(const char *fn, const SourceLocation &loc)
@@ -27,42 +41,75 @@ namespace cuff
                           loc, "the host embedding this engine controls this — see Engine::Options::filesystemEnabled");
     }
 
-    [[noreturn]] inline void throwFilesystemAccessDenied(const char *fn, const std::string &rawPath, const SourceLocation &loc)
+    [[noreturn]] CUFF_COLD inline void throwFilesystemAccessDenied(const char *fn, const std::string &rawPath, bool readOnly, const SourceLocation &loc)
     {
         throw ModuleError(ErrorCode::FilesystemAccessDenied,
-                          std::string("DLC:filesystem's ") + fn + "(\"" + rawPath + "\") reaches outside the sandboxed root",
-                          loc, "use a path relative to, and inside, the script's directory (or the host's configured rootDir)");
+                          std::string("DLC:filesystem's ") + fn + "(\"" + rawPath + "\") " +
+                              (readOnly ? "would change what the script may only read" : "reaches outside what the script is allowed to use"),
+                          loc,
+                          readOnly ? "the host allows writing there with --allow-write (Engine::Options::allowWrite)"
+                                   : "use a path relative to, and inside, the script's directory (or --root), or an absolute path that the host allows with "
+                                     "--allow-read or --allow-write");
     }
 
-    // Resolves `rawPath` against opts.root and rejects anything that would escape it.
-    inline std::filesystem::path resolveSandboxedPath(const char *fn, const std::string &rawPath,
+    inline bool sameRootName(const std::filesystem::path &a, const std::filesystem::path &b)
+    {
+#if defined(_WIN32)
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, 1) == CSTR_EQUAL;
+#else
+        return a == b;
+#endif
+    }
+
+    // Resolves `rawPath` and rejects anything that the script may not reach in that way.
+    inline std::filesystem::path resolveSandboxedPath(const char *fn, const std::string &rawPath, FileAccess access,
                                                        const FilesystemDLCOptions &opts, const SourceLocation &loc)
     {
         namespace fs = std::filesystem;
-        fs::path rel = pathOfUtf8(rawPath);  // plain construction would read it as ANSI on Windows
-        if (rel.has_root_name() || rel.has_root_directory())
-            throwFilesystemAccessDenied(fn, rawPath, loc);
-        fs::path full = opts.root / rel;
-        std::error_code ec;
-        fs::path canon = fs::weakly_canonical(full, ec);
-        if (ec)
-            canon = full.lexically_normal();
-        if (!isInsideRoot(canon, opts.root))
-            throwFilesystemAccessDenied(fn, rawPath, loc);
-        // weakly_canonical follows every link that leads somewhere, so a link that is still there is one whose target
-        // does not exist yet. Writing through it would create that target, wherever it is.
-        if (!ec && fs::is_symlink(fs::symlink_status(canon, ec)))
-            throwFilesystemAccessDenied(fn, rawPath, loc);
-        return canon;
+        // The system would stop reading the path at a zero byte, and open another file than the one checked here.
+        if (rawPath.find('\0') != std::string::npos)
+            throwFilesystemAccessDenied(fn, rawPath.substr(0, rawPath.find('\0')), false, loc);
+        const fs::path given = pathOfUtf8(rawPath);  // plain construction would read it as ANSI on Windows
+        if (!given.is_absolute())
+        {
+            if (given.has_root_name() || given.has_root_directory()) // "C:x", "\x": relative to what the process happens to be in
+                throwFilesystemAccessDenied(fn, rawPath, false, loc);
+            const RealPath real = realPath(opts.root / given);
+            if (!real.valid || real.dangling || !isInsideRoot(real.path, opts.root))
+                throwFilesystemAccessDenied(fn, rawPath, false, loc);
+            return real.path;
+        }
+        // A path on a drive or a server that nothing allowed is on is refused before it is looked at: looking at
+        // \\server\share would connect to the server, and sign in to it.
+        if (std::none_of(opts.grants.begin(), opts.grants.end(), [&](const FilesystemGrant &g)
+                         { return sameRootName(given.root_name(), g.rootName) || sameRootName(given.root_name(), g.real.root_name()); }))
+            throwFilesystemAccessDenied(fn, rawPath, false, loc);
+        const RealPath real = realPath(given);
+        bool readOnly = false;
+        if (real.valid && !real.dangling)
+            for (const FilesystemGrant &g : opts.grants)
+                if (isInsideRoot(real.path, g.real))
+                {
+                    if (access == FileAccess::Read || g.write)
+                        return real.path;
+                    readOnly = true;
+                }
+        throwFilesystemAccessDenied(fn, rawPath, readOnly, loc);
+    }
+
+    // A folder that the host named: a script may empty it, and not remove or move it.
+    inline bool isAllowedFolderItself(const std::filesystem::path &path, const FilesystemDLCOptions &opts)
+    {
+        return path == opts.root || std::any_of(opts.grants.begin(), opts.grants.end(), [&](const FilesystemGrant &g) { return path == g.real; });
     }
 
     // The path argument `i` of `fn`, checked and resolved the way every function of the library does it.
-    inline std::filesystem::path sandboxedArg(const char *fn, std::vector<Value> &args, size_t i,
+    inline std::filesystem::path sandboxedArg(const char *fn, std::vector<Value> &args, size_t i, FileAccess access,
                                               const FilesystemDLCOptions &opts, const SourceLocation &loc)
     {
         if (!opts.enabled)
             throwFilesystemDisabled(fn, loc);
-        return resolveSandboxedPath(fn, expectStr(fn, args, i, loc), opts, loc);
+        return resolveSandboxedPath(fn, expectStr(fn, args, i, loc), access, opts, loc);
     }
 
     // The functions are plain ones that take the options, bound to one shared copy of them: one kind of callable for the
@@ -83,9 +130,7 @@ namespace cuff
         add("file_exist", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_exist", args, 1, loc);
-            if (!opts.enabled)
-                throwFilesystemDisabled("file_exist", loc);
-            auto resolved = resolveSandboxedPath("file_exist", expectStr("file_exist", args, 0, loc), opts, loc);
+            auto resolved = sandboxedArg("file_exist", args, 0, FileAccess::Read, opts, loc);
             std::error_code ec;
             bool exists = std::filesystem::is_regular_file(resolved, ec) && !ec;
             return Value::makeBool(exists);
@@ -94,9 +139,7 @@ namespace cuff
         add("file_size", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_size", args, 1, loc);
-            if (!opts.enabled)
-                throwFilesystemDisabled("file_size", loc);
-            auto resolved = resolveSandboxedPath("file_size", expectStr("file_size", args, 0, loc), opts, loc);
+            auto resolved = sandboxedArg("file_size", args, 0, FileAccess::Read, opts, loc);
             std::error_code ec;
             auto sz = std::filesystem::file_size(resolved, ec);
             if (ec)
@@ -107,9 +150,7 @@ namespace cuff
         add("file_read", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_read", args, 1, loc);
-            if (!opts.enabled)
-                throwFilesystemDisabled("file_read", loc);
-            auto resolved = resolveSandboxedPath("file_read", expectStr("file_read", args, 0, loc), opts, loc);
+            auto resolved = sandboxedArg("file_read", args, 0, FileAccess::Read, opts, loc);
             std::error_code ec;
             auto sz = std::filesystem::file_size(resolved, ec);
             if (ec)
@@ -132,9 +173,7 @@ namespace cuff
         add("file_readlines", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_readlines", args, 1, loc);
-            if (!opts.enabled)
-                throwFilesystemDisabled("file_readlines", loc);
-            auto resolved = resolveSandboxedPath("file_readlines", expectStr("file_readlines", args, 0, loc), opts, loc);
+            auto resolved = sandboxedArg("file_readlines", args, 0, FileAccess::Read, opts, loc);
             std::error_code ec;
             auto sz = std::filesystem::file_size(resolved, ec);
             if (ec)
@@ -164,9 +203,7 @@ namespace cuff
         add("file_write", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_write", args, 2, loc);
-            if (!opts.enabled)
-                throwFilesystemDisabled("file_write", loc);
-            auto resolved = resolveSandboxedPath("file_write", expectStr("file_write", args, 0, loc), opts, loc);
+            auto resolved = sandboxedArg("file_write", args, 0, FileAccess::Write, opts, loc);
             const std::string &text = expectStr("file_write", args, 1, loc);
             std::ofstream out(resolved, std::ios::binary | std::ios::trunc);
             if (!out)
@@ -179,9 +216,7 @@ namespace cuff
         add("file_add", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_add", args, 2, loc);
-            if (!opts.enabled)
-                throwFilesystemDisabled("file_add", loc);
-            auto resolved = resolveSandboxedPath("file_add", expectStr("file_add", args, 0, loc), opts, loc);
+            auto resolved = sandboxedArg("file_add", args, 0, FileAccess::Write, opts, loc);
             const std::string &text = expectStr("file_add", args, 1, loc);
             std::ofstream out(resolved, std::ios::binary | std::ios::app);
             if (!out)
@@ -194,9 +229,7 @@ namespace cuff
         add("file_remove", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_remove", args, 1, loc);
-            if (!opts.enabled)
-                throwFilesystemDisabled("file_remove", loc);
-            auto resolved = resolveSandboxedPath("file_remove", expectStr("file_remove", args, 0, loc), opts, loc);
+            auto resolved = sandboxedArg("file_remove", args, 0, FileAccess::Write, opts, loc);
             std::error_code ec;
             // remove() would also delete an empty directory.
             if (!std::filesystem::is_regular_file(resolved, ec) || ec)
@@ -208,7 +241,7 @@ namespace cuff
         add("file_isdir", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_isdir", args, 1, loc);
-            auto resolved = sandboxedArg("file_isdir", args, 0, opts, loc);
+            auto resolved = sandboxedArg("file_isdir", args, 0, FileAccess::Read, opts, loc);
             std::error_code ec;
             return Value::makeBool(std::filesystem::is_directory(resolved, ec) && !ec);
         });
@@ -216,7 +249,7 @@ namespace cuff
         add("file_list", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_list", args, 1, loc);
-            auto resolved = sandboxedArg("file_list", args, 0, opts, loc);
+            auto resolved = sandboxedArg("file_list", args, 0, FileAccess::Read, opts, loc);
             std::error_code ec;
             if (!std::filesystem::is_directory(resolved, ec) || ec)
                 return Value::makeEmpty();
@@ -245,7 +278,7 @@ namespace cuff
         add("file_makedir", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_makedir", args, 1, loc);
-            auto resolved = sandboxedArg("file_makedir", args, 0, opts, loc);
+            auto resolved = sandboxedArg("file_makedir", args, 0, FileAccess::Write, opts, loc);
             std::error_code ec;
             std::filesystem::create_directories(resolved, ec);
             // create_directories() says false for a folder that was already there, which is a success here.
@@ -255,10 +288,10 @@ namespace cuff
         add("file_removedir", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_removedir", args, 1, loc);
-            auto resolved = sandboxedArg("file_removedir", args, 0, opts, loc);
+            auto resolved = sandboxedArg("file_removedir", args, 0, FileAccess::Write, opts, loc);
             std::error_code ec;
             // Only an empty folder, and never the allowed folder itself; remove() would also delete a file.
-            if (!std::filesystem::is_directory(resolved, ec) || ec || resolved == resolveSandboxedPath("file_removedir", ".", opts, loc))
+            if (!std::filesystem::is_directory(resolved, ec) || ec || isAllowedFolderItself(resolved, opts))
                 return Value::makeBool(false);
             return Value::makeBool(std::filesystem::remove(resolved, ec) && !ec);
         });
@@ -266,10 +299,8 @@ namespace cuff
         add("file_copy", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_copy", args, 2, loc);
-            if (!opts.enabled)
-                throwFilesystemDisabled("file_copy", loc);
-            auto from = resolveSandboxedPath("file_copy", expectStr("file_copy", args, 0, loc), opts, loc);
-            auto to = resolveSandboxedPath("file_copy", expectStr("file_copy", args, 1, loc), opts, loc);
+            auto from = sandboxedArg("file_copy", args, 0, FileAccess::Read, opts, loc);
+            auto to = sandboxedArg("file_copy", args, 1, FileAccess::Write, opts, loc);
             std::error_code ec;
             if (!std::filesystem::is_regular_file(from, ec) || ec)
                 return Value::makeBool(false);
@@ -281,16 +312,14 @@ namespace cuff
         add("file_move", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_move", args, 2, loc);
-            if (!opts.enabled)
-                throwFilesystemDisabled("file_move", loc);
-            auto from = resolveSandboxedPath("file_move", expectStr("file_move", args, 0, loc), opts, loc);
-            auto to = resolveSandboxedPath("file_move", expectStr("file_move", args, 1, loc), opts, loc);
+            auto from = sandboxedArg("file_move", args, 0, FileAccess::Write, opts, loc);
+            auto to = sandboxedArg("file_move", args, 1, FileAccess::Write, opts, loc);
             std::error_code ec;
             auto kind = std::filesystem::symlink_status(from, ec).type();
             if (ec || (kind != std::filesystem::file_type::regular && kind != std::filesystem::file_type::directory))
                 return Value::makeBool(false);
             // The allowed folder itself is never moved, and rename() would silently replace an existing destination.
-            if (from == resolveSandboxedPath("file_move", ".", opts, loc) || std::filesystem::exists(to, ec) || ec)
+            if (isAllowedFolderItself(from, opts) || std::filesystem::exists(to, ec) || ec)
                 return Value::makeBool(false);
             std::filesystem::rename(from, to, ec);
             return Value::makeBool(!ec);

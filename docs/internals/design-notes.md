@@ -72,6 +72,15 @@ measurements and the alternatives that were tried.
 - **The same answer on every machine.** `DLC:path` knows one separator, `DLC:pack` has no field in the machine's own byte order, and numbers are
   written with `.` in every locale. [77, 86]
 - **Files stay inside one folder, the same for modules and `DLC:filesystem`,** checked by one function on the resolved path. [23, 30]
+- **More folders are added beside `--root`, not by giving it twice.** With several roots, `"data.txt"` could be a file in any of them, and so could a module. `--allow-read` and `--allow-write` add
+  places that only an absolute path reaches, so a relative path means what it meant. `--allow-write` allows reading too: a program that may delete a file and not ask whether it is there would need both options
+  every time.
+- **A path is followed until nothing is left to follow.** `weakly_canonical` follows the part of a path that exists and works the rest out as text, so `none/../link/file` comes back as `link/file`, with a link in it that nobody looked behind. It is
+  asked a second time, and the result has no such link. Random trees and paths compared with Python's `realpath` found this one.
+- **On Windows the system says where a path leads, not `std::filesystem`.** GCC's library takes a junction for a plain folder, so a path through one passed for a path inside. An absolute path on a drive or a server that nothing allowed
+  is on is refused before it is looked at, because looking at `\\server\share` signs in to it.
+- **`list_sort_by` takes the name of a key, since a function cannot be handed over.** There is no option for descending order: `reverse` says it, and a `true` in a call would not. Equal items keep their order, which is what
+  makes sorting by two keys possible without a second form.
 - **The network is on by default, and private addresses are not reachable.** See [Running untrusted scripts](../guide/untrusted-scripts.md#network). [25]
 - **One `network_request`, not a function for each method.** They would all have taken the same two optional arguments. The headers that
   decide where a request goes and ends are refused, since two answers to that question are how requests are smuggled. A

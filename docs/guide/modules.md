@@ -113,7 +113,7 @@ By default a module may be loaded only from the folder of the script, or from be
 cuffc --root /srv/shared app/main.cuff
 ```
 
-The same root also confines [`DLC:filesystem`](../reference/dlc/filesystem.md), so widening one widens both. Symbolic links that lead out of the root are refused. When a script comes from
+The same root also confines [`DLC:filesystem`](../reference/dlc/filesystem.md), so widening one widens both. Links that lead out of the root are refused. When a script comes from
 standard input, or in the interactive shell, the current directory takes the place of the script's folder.
 
 ## When a module fails

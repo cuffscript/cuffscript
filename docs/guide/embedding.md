@@ -130,6 +130,7 @@ wait while it runs) and it cannot use the engine that called it. The full list i
 | `networkEnabled` | Whether `DLC:network` calls are allowed. | `true` |
 | `allowPrivateNetworkTargets` | Whether `DLC:network` may reach loopback and private addresses. | `false` |
 | `filesystemEnabled` | Whether `DLC:filesystem` calls are allowed. | `true` |
+| `allowRead`, `allowWrite` | Folders and files outside `rootDir` that `DLC:filesystem` may read, or read and change (`std::vector<std::string>`); see [files outside the folder](../reference/dlc/filesystem.md#files-outside-the-folder). A relative one is taken from the process's current folder when the engine is made. | none |
 | `collectCycles` | Whether the engine frees, as a program runs, lists, maps and objects that refer only to each other (see [memory](../reference/cpp-api.md#memory)). Off, they wait for `collectCycles()` or the engine's end. | `true` |
 | `arguments` | What the program's [`args()`](../reference/builtins.md#arguments-exit-and-assert) gives, in order (`std::vector<std::string>`, UTF-8). `cuffc` puts there every argument after the script. | empty |
 | `hardware` | The parts of the device that [`DLC:hardware`](../reference/dlc/hardware.md) reaches, each a function of the host; see [below](#giving-a-program-hardware). | none |

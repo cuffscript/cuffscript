@@ -219,9 +219,9 @@ const char* engineOptionsHelp();
 bool parseCount(const std::string& text, uint64_t& out);
 ```
 
-`parseEngineOption` looks at `args[i]` and, if it is one of the engine flags (`--max-steps`, `--timeout`, `--root`, `--no-network`, `--allow-private-network`, `--no-filesystem`, `--hardware`), applies it to
+`parseEngineOption` looks at `args[i]` and, if it is one of the engine flags (`--max-steps`, `--timeout`, `--root`, `--no-network`, `--allow-private-network`, `--no-filesystem`, `--allow-read`, `--allow-write`, `--hardware`), applies it to
 `options` and advances `i` past the flag's value. It returns `NotEngineOption` for anything else, so the host can handle its own flags, and `Invalid` with `error` set for a flag that is malformed (a missing or
-non-numeric value). `engineOptionsHelp()` is the usage text for those flags, so a host documents them exactly as `cuffc` does. `parseCount` reads a non-negative decimal integer and rejects signs, spaces,
+non-numeric value, or an `--allow-read` of something that is not there). `engineOptionsHelp()` is the usage text for those flags, so a host documents them exactly as `cuffc` does. `parseCount` reads a non-negative decimal integer and rejects signs, spaces,
 trailing text and overflow. The flags themselves are described on the [`cuffc`](cuffc.md#options) page.
 
 ## Limits

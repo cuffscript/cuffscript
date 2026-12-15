@@ -85,6 +85,21 @@ namespace cuff
 #ifndef CUFF_EXCLUDE_DLC_FILESYSTEM
         else if (arg == "--no-filesystem")
             options.filesystemEnabled = false;
+        else if (arg == "--allow-read" || arg == "--allow-write")
+        {
+            std::string v;
+            if (!needValue(v))
+                return OptionStatus::Invalid;
+            // A misspelt name would otherwise show only as files that the script cannot find. What is to be written may
+            // not be there yet.
+            std::error_code ec;
+            if (v.empty() || (arg == "--allow-read" && !std::filesystem::exists(hostPath(v), ec)))
+            {
+                error = arg + ": there is no file or folder '" + v + "'";
+                return OptionStatus::Invalid;
+            }
+            (arg == "--allow-read" ? options.allowRead : options.allowWrite).push_back(v);
+        }
 #endif
 #ifndef CUFF_EXCLUDE_DLC_HARDWARE
         else if (arg == "--hardware")
@@ -109,6 +124,9 @@ namespace cuff
 #endif
 #ifndef CUFF_EXCLUDE_DLC_FILESYSTEM
                "  --no-filesystem        switch DLC:filesystem off (calls into it raise E5-005)\n"
+               "  --allow-read <path>    let DLC:filesystem read this folder or file too, by its absolute path\n"
+               "  --allow-write <path>   the same, and also create, change and delete there\n"
+               "                         (each may be given more than once)\n"
 #endif
 #ifndef CUFF_EXCLUDE_DLC_HARDWARE
                "  --hardware             give DLC:hardware this computer's battery, temperature and beep\n"

@@ -121,8 +121,178 @@ namespace
     }
 }
 
+namespace
+{
+    // What lies outside the script's folder: the folders and files the host allows besides it, and the links that lead
+    // out. The same on every system, with the two kinds of link that Windows has.
+    void allowedPaths()
+    {
+        std::error_code ec;
+        const fs::path base = fs::temp_directory_path() / "cuff_allowed_test";
+        const auto clear = [&]
+        {
+#if defined(_WIN32)
+            // GCC's remove_all takes a junction for a folder, and stops at one that leads nowhere.
+            if (fs::exists(base, ec) && std::system(("cmd /c rmdir /s /q \"" + base.string() + "\" >nul 2>nul").c_str()) != 0)
+                std::cout << "could not clear " << base.string() << "\n";
+#else
+            fs::remove_all(base, ec);
+#endif
+        };
+        clear();
+        fs::create_directories(base / "script" / "sub");
+        fs::create_directories(base / "logs" / "old");
+        fs::create_directories(base / "logs2");
+        fs::create_directories(base / "reports");
+        std::ofstream(base / "logs" / "a.log") << "one";
+        std::ofstream(base / "logs" / "module.cuff") << "print(\"loaded\")\n";
+        std::ofstream(base / "logs2" / "b.log") << "two";
+        std::ofstream(base / "script" / "own.txt") << "own";
+        std::ofstream(base / "single.txt") << "single";
+        const auto at = [&](const fs::path &p) { return cuff::utf8OfPath(p.is_absolute() ? p : base / p); };
+        const auto in = [&](const std::string &name) // as a script writes it, with / on every system
+        {
+            std::string s = at(base / name);
+            for (char &c : s)
+                if (c == '\\')
+                    c = '/';
+            return "\"" + s + "\"";
+        };
+        Engine::Options options;
+        options.allowRead = {at("logs"), at("single.txt")};
+        options.allowWrite = {at("reports"), at("not_yet")};
+        const std::string script = at("script");
+        const auto yes = [&](const std::string &condition, const Engine::Options &o)
+        {
+            const auto r = Engine::execute("use DLC:filesystem\nassert(" + condition + ")\n", script, o);
+            check(r.success, condition + ": " + r.error.substr(0, 400));
+        };
+        const auto refused = [&](const std::string &call, const Engine::Options &o, const std::string &saying = "reaches outside")
+        {
+            const auto r = Engine::execute("use DLC:filesystem\n" + call + "\n", script, o);
+            check(!r.success && r.error.find("E5-008") != std::string::npos && r.error.find(saying) != std::string::npos,
+                  call + " is refused: " + (r.success ? std::string("it ran") : r.error.substr(0, 400)));
+        };
+
+        yes("file_read(" + in("logs/a.log") + ") is \"one\"", options);
+        yes("file_list(" + in("logs") + ") is [\"a.log\", \"module.cuff\", \"old\"]", options);
+        yes("file_readlines(" + in("logs/old/../a.log") + ") is [\"one\"]", options);
+        yes("file_exist(" + in("logs/none.log") + ") is false", options);
+        yes("file_size(" + in("single.txt") + ") is 6", options);
+        yes("file_isdir(" + in("logs/old") + ")", options);
+        yes("file_copy(" + in("logs/a.log") + ", \"copied.txt\") and file_remove(\"copied.txt\")", options);
+        yes("file_read(\"own.txt\") is \"own\"", options);
+        for (const char *call : {"file_write(@, \"x\")", "file_add(@, \"x\")", "file_remove(@)", "file_makedir(@)", "file_removedir(@)", "file_move(@, \"own2.txt\")",
+                                 "file_copy(\"own.txt\", @)", "file_move(\"own.txt\", @)"})
+        {
+            std::string s = call;
+            s.replace(s.find('@'), 1, in("logs/a.log"));
+            refused(s, options, "only read");
+        }
+        check(fs::exists(base / "logs" / "a.log") && fs::exists(base / "script" / "own.txt"), "what may only be read is unchanged");
+        yes("file_write(" + in("reports/r.txt") + ", \"r\") and file_read(" + in("reports/r.txt") + ") is \"r\"", options);
+        yes("file_move(" + in("reports/r.txt") + ", " + in("reports/s.txt") + ") and file_remove(" + in("reports/s.txt") + ")", options);
+        yes("file_makedir(" + in("not_yet/deep") + ") and file_removedir(" + in("not_yet/deep") + ")", options);
+        yes("!file_removedir(" + in("reports") + ") and !file_removedir(" + in("not_yet") + ") and !file_move(" + in("reports") + ", \"mine\")", options);
+        check(fs::is_directory(base / "reports") && fs::is_directory(base / "not_yet"), "an allowed folder itself is neither removed nor moved");
+
+        refused("file_read(" + in("logs2/b.log") + ")", options); // a name that starts with an allowed one
+        refused("file_read(" + in("logs/../logs2/b.log") + ")", options);
+        refused("file_read(" + in("script/own.txt") + ")", options); // its own folder is reached by relative paths
+        refused("file_read(" + in("single.txt/../logs2/b.log") + ")", options);
+        refused("file_read(\"../logs/a.log\")", options); // and what is allowed, by absolute ones
+        refused("file_list(" + in("") + ")", options);
+        refused("file_read(" + in("logs/a.log") + ")", Engine::Options());
+        refused("use DLC:hash\nfile_write(\"own.txt\" + hash_from_bytes([0]) + \"x\", \"y\")", options);
+        {
+            Engine::Options off = options;
+            off.filesystemEnabled = false;
+            const auto r = Engine::execute("use DLC:filesystem\nfile_read(" + in("logs/a.log") + ")\n", script, off);
+            check(!r.success && r.error.find("E5-005") != std::string::npos, "an allowed path does not switch the library on");
+        }
+        check(Engine::execute("use module from ../logs\n", script, options).error.find("E5-006") != std::string::npos, "modules are not loaded from an allowed folder");
+        {
+            Engine::Options nothing;
+            nothing.allowRead = {""};
+            nothing.allowWrite = {""};
+            refused("file_read(" + in("script/own.txt") + ")", nothing);
+        }
+
+        // ---- links ----
+        bool linked = false;
+#if defined(_WIN32)
+        const auto junction = [](const fs::path &link, const fs::path &target)
+        { return std::system(("cmd /c mklink /J \"" + link.string() + "\" \"" + target.string() + "\" >nul 2>nul").c_str()) == 0; };
+        linked = junction(base / "script" / "out", base / "logs2") && junction(base / "script" / "in", base / "script" / "sub") &&
+                 junction(base / "script" / "dead", base / "nowhere") && junction(base / "logs" / "out", base / "logs2") && junction(base / "alias", base / "logs");
+        check(linked, "Windows makes a junction for anyone");
+#else
+        fs::create_directory_symlink(base / "logs2", base / "script" / "out", ec);
+        linked = !ec;
+        fs::create_directory_symlink(base / "script" / "sub", base / "script" / "in", ec);
+        fs::create_directory_symlink(base / "nowhere", base / "script" / "dead", ec);
+        fs::create_directory_symlink(base / "logs2", base / "logs" / "out", ec);
+        fs::create_directory_symlink(base / "logs", base / "alias", ec);
+#endif
+        if (!linked)
+            std::cout << "SKIP: this system makes no links to folders\n";
+        else
+        {
+            std::ofstream(base / "logs2" / "evil.cuff") << "print(\"loaded\")\n";
+            for (const char *call : {"file_read(\"out/b.log\")", "file_write(\"out/new.txt\", \"x\")", "file_list(\"out\")", "file_remove(\"out/b.log\")", "file_makedir(\"out/new\")",
+                                     "file_copy(\"own.txt\", \"out/new.txt\")", "file_move(\"own.txt\", \"out/new.txt\")", "file_write(\"dead\", \"x\")", "file_makedir(\"dead\")", "file_exist(\"dead/x/y\")",
+                                     "file_read(\"none/../out/b.log\")", "file_write(\"none/../out/new.txt\", \"x\")", "file_remove(\"none/x/../../out/b.log\")",
+                                     "file_write(\"sub/../out/new.txt\", \"x\")"})
+                refused(call, options);
+            refused("file_read(" + in("logs/out/b.log") + ")", options);
+            check(Engine::execute("use evil from out\n", script, options).error.find("E5-006") != std::string::npos, "no module is loaded through a link that leads out");
+            check(Engine::execute("use evil from none/../out\n", script, options).error.find("E5-006") != std::string::npos, "nor past a folder that is not there");
+            refused("file_read(" + in("logs/none/../out/b.log") + ")", options);
+            check(fs::exists(base / "logs2" / "b.log") && !fs::exists(base / "logs2" / "new.txt") && !fs::exists(base / "logs2" / "new") && !fs::exists(base / "nowhere"),
+                  "nothing was made, changed or removed behind the links");
+            yes("file_write(\"in/x.txt\", \"x\") and file_read(\"sub/x.txt\") is \"x\" and file_remove(\"in/x.txt\")", options);
+            Engine::Options through;
+            through.allowRead = {at("alias")}; // the link and what it leads to are one folder
+            yes("file_read(" + in("alias/a.log") + ") is \"one\" and file_read(" + in("logs/a.log") + ") is \"one\"", through);
+#if !defined(_WIN32)
+            // A folder that may not be looked into, then "..", then a link: worked out as text, the path would stay inside.
+            fs::create_directory(base / "script" / "closed", ec);
+            fs::permissions(base / "script" / "closed", fs::perms::none, ec);
+            const auto r = Engine::execute("use DLC:filesystem\nprint(file_read(\"closed/../out/b.log\"))\n", script, options);
+            check(!r.success, "a link after a closed folder and .. is followed too");
+            fs::permissions(base / "script" / "closed", fs::perms::owner_all, ec);
+#endif
+        }
+
+#if defined(_WIN32)
+        {
+            std::string upper = at("logs"), verbatim = "\\\\?\\" + at("logs");
+            for (char &c : upper)
+                c = cuff::ascii::upper(c);
+            Engine::Options other;
+            other.allowRead = {upper};
+            yes("file_read(" + in("logs/A.LOG") + ") is \"one\"", other);
+            other.allowRead = {verbatim};
+            yes("file_read(" + in("logs/a.log") + ") is \"one\"", other);
+            refused("file_read(\"//?/\" + " + in("logs/a.log") + ")", other);
+            refused("file_read(\"//localhost/c$/Windows/win.ini\")", other);
+            refused("file_read(\"C:own.txt\")", other);
+            refused("file_read(\"/Windows/win.ini\")", other);
+            refused("file_write(\"NUL\", \"x\")", other);
+        }
+#endif
+        // A name that is not UTF-8 is a name like any other on some systems and none on others; it is never a fault of the engine.
+        const auto odd = Engine::execute("use DLC:filesystem, DLC:hash\nstr name = hash_from_bytes([255, 97])\nfile_write(name, \"x\")\nfile_exist(name)\nfile_list(\".\")\nfile_remove(name)\n",
+                                         script, options);
+        check(odd.success, "a file name that is not UTF-8: " + odd.error.substr(0, 200));
+        clear();
+    }
+}
+
 int main()
 {
+    allowedPaths();
+
     // ---- DLC:network status line: three digits, or the response is refused ----
     {
         const auto status = [](const std::string &reply)

@@ -76,6 +76,10 @@ namespace cuff
             bool networkEnabled = true;
             bool allowPrivateNetworkTargets = false; // let DLC:network reach addresses that are not public (see docs/guide/untrusted-scripts.md)
             bool filesystemEnabled = true;
+            // Folders and files outside `rootDir` that DLC:filesystem may reach, by absolute paths: to read, and to read
+            // and change. Modules are not loaded from them.
+            std::vector<std::string> allowRead;
+            std::vector<std::string> allowWrite;
             // Free lists, maps and objects that only refer to each other (see CycleHeap). Off, such a cycle stays
             // until the engine goes.
             bool collectCycles = true;
@@ -395,6 +399,7 @@ namespace cuff
         std::unordered_set<std::string> importedPaths_;
         std::string scriptDir_ = ".";
         std::filesystem::path moduleRoot_;
+        std::vector<FilesystemGrant> fileGrants_;
         int moduleDepth_ = 0;
 
         // ---- classes -------------------------------------------------------------------------------------------
@@ -5244,11 +5249,18 @@ namespace cuff
 
         void initModuleRoot()
         {
-            namespace fs = std::filesystem;
-            std::error_code ec;
-            fs::path root = hostPath(config_.rootDir.empty() ? scriptDir_ : config_.rootDir);
-            fs::path canon = fs::weakly_canonical(root, ec);
-            moduleRoot_ = ec ? root.lexically_normal() : canon;
+            moduleRoot_ = realPath(hostPath(config_.rootDir.empty() ? scriptDir_ : config_.rootDir)).path;
+            // Worked out once, so that what is allowed stays what the host named even if the process changes its folder.
+            fileGrants_.clear();
+            for (const bool write : {false, true})
+                for (const std::string &given : write ? config_.allowWrite : config_.allowRead)
+                {
+                    if (given.empty())
+                        continue;
+                    RealPath real = realPath(hostPath(given));
+                    if (real.valid && !real.dangling)
+                        fileGrants_.push_back({std::move(real.path), real.named.root_name(), write});
+                }
         }
 
         struct ImportMark
@@ -5311,6 +5323,7 @@ namespace cuff
                 dlcOpts.filesystem.enabled = config_.filesystemEnabled;
                 dlcOpts.hardware.hardware = &config_.hardware;
                 dlcOpts.filesystem.root = moduleRoot_;
+                dlcOpts.filesystem.grants = fileGrants_;
                 for (const auto &lib : use.dlcs)
                     registerDLC(lib.name, natives_, lib.loc, dlcOpts);
                 for (const auto &host : hostNatives_)
@@ -5365,11 +5378,10 @@ namespace cuff
 
             fs::path full = hostPath(scriptDir_) / rel / pathOfUtf8(moduleName + ".cuff");
             std::error_code ec;
-            fs::path canon = fs::weakly_canonical(full, ec);
-            if (ec)
-                canon = full.lexically_normal();
+            const RealPath real = realPath(full);
+            const fs::path &canon = real.path;
 
-            if (!isInsideRoot(canon, moduleRoot_))
+            if (!real.valid || !isInsideRoot(canon, moduleRoot_))
                 throw ModuleError(ErrorCode::ModuleAccessDenied,
                                   "module '" + shown + "' resolves outside the allowed directory", loc,
                                   "keep imported modules inside the script's directory, or run with --root <dir> to widen it");

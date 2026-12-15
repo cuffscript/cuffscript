@@ -79,6 +79,7 @@ _This table is generated from the engine's library tables by `tools/docs.py`. Ch
 | [`list_range`](dlc/list.md) | `DLC:list` |  |
 | [`list_reverse`](dlc/list.md) | `DLC:list` | `reverse` |
 | [`list_sort`](dlc/list.md) | `DLC:list` | `sort` |
+| [`list_sort_by`](dlc/list.md) | `DLC:list` | `sort_by` |
 | [`list_sum`](dlc/list.md) | `DLC:list` | `sum` |
 | [`list_unique`](dlc/list.md) | `DLC:list` | `unique` |
 | [`map_entries`](dlc/map.md) | `DLC:map` | `entries` |

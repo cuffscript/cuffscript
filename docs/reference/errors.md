@@ -136,7 +136,7 @@ _This table is generated from `engine/common/ErrorCodes.h` by `tools/docs.py`. C
 | <a id="e5-005"></a>`E5-005` | A call into a library that was switched off for this run (`--no-network`, `--no-filesystem`). | yes |
 | <a id="e5-006"></a>`E5-006` | A module path that is absolute, or resolves outside the allowed directory. | yes |
 | <a id="e5-007"></a>`E5-007` | Modules imported too deeply, or a module file larger than the source size limit. | yes |
-| <a id="e5-008"></a>`E5-008` | A file path that resolves outside the allowed directory. | yes |
+| <a id="e5-008"></a>`E5-008` | A file path that resolves outside what the script is allowed to use. | yes |
 
 ### Resource Limit Errors
 
@@ -577,7 +577,7 @@ use DLC:nothing
 use x from /etc
 ```
 
-**E5-008.** A file path given to a `DLC:filesystem` function leaves the allowed folder or is absolute. Use a relative path below the script's folder.
+**E5-008.** A file path given to a `DLC:filesystem` function leaves the script's folder, or is an absolute path that the host has not allowed, or changes what may only be read. Use a relative path below the script's folder, or run the script with [`--allow-read` or `--allow-write`](dlc/filesystem.md#files-outside-the-folder).
 
 ```cuff error E5-008
 use DLC:filesystem
