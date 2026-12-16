@@ -5,7 +5,7 @@ how to reproduce a failure on your own machine.
 
 | Workflow | File | Runs on | What it checks |
 | :--- | :--- | :--- | :--- |
-| Build and Test | `build-and-test.yaml` | Every pull request and every push to `main` | Builds `cuffc` and runs the engine and language suite on Linux and macOS; builds with MinGW-w64 and runs it on Windows; builds without the libraries that can be left out; builds for Android |
+| Build and Test | `build-and-test.yaml` | Every pull request and every push to `main` that changes more than `docs/CHANGELOG.md` and `.workflowignore` | Builds `cuffc` and runs the engine and language suite on Linux and macOS; builds with MinGW-w64 and runs it on Windows; builds without the libraries that can be left out; builds for Android |
 | REPL Build and Test | `repl-test.yaml` | Changes under `cli/`, `engine/`, `main.cpp`, `Makefile`, `Makefile.win` | Builds `cuffsh` and runs the shell suites |
 | Documentation Check | `docs-check.yaml` | Every pull request and every push to `main` | `python3 tools/docs.py check --require-binaries` |
 | Sanitizers | `sanitizers.yaml` | Changes under `engine/`, `tests/`, `examples/`, `main.cpp`, `Makefile` | The engine suite under AddressSanitizer and UndefinedBehaviorSanitizer, and on the two other forms of the bytecode machine |
@@ -21,6 +21,10 @@ All of them take their permissions from the workflow file: the checks only read 
 - **Later C++ standards** (Linux): `cuffc` and the embedding example compiled as C++20 and as C++23 with GCC and Clang, warnings as errors, since a host that includes the engine may use either.
 - **Reduced builds**: on Linux, `cuffc` without every library that can be left out, with the suite run on it in its `EXCLUDED_DLC` mode (see [Testing](testing.md#a-reduced-build)), and `cuffsh` without `network` and `hardware`; on Windows, `cuffc.exe` and `cuffsh.exe` without `network` and `hardware`, each checked to have dropped `--hardware` from its help.
 - **Android** (`ubuntu-latest`): `android/build.sh` with the NDK that the runner has, for the four ABIs, and once more for arm64-v8a without `network` and `hardware`. A runner with no NDK (a local `act` image) skips the job with a note.
+
+A push to `main` that changes nothing but `docs/CHANGELOG.md` and `.workflowignore`, as merging the changelog pull request after a release does, does not start the workflow: neither file can change a build or a test. Other documents do start it, because `tests/coverage.py` reads some of them. A pull request always starts it, whatever it changes, because the rules of `main` require its jobs and a pull request would wait forever for a job that never starts.
+
+A job that ends with "The job was not acquired by Runner" and has no steps never ran: GitHub had no machine for it, which happens mostly to macOS. It says nothing about the change. Re-run the failed jobs later.
 
 To reproduce locally: `make && bash tests/run.sh` (Windows: `mingw32-make -f Makefile.win` and `powershell -File tests\run.ps1`). [Testing](testing.md) lists every section of the suite.
 

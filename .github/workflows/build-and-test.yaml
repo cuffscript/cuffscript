@@ -4,7 +4,10 @@ name: Build and Test
     push:
         branches:
             - main
-    pull_request: null
+        paths-ignore:
+            - "docs/CHANGELOG.md"
+            - ".workflowignore"
+    pull_request: null # no paths-ignore: the rules of main require these jobs, and a pull request would wait for them
 
 permissions:
     contents: read
