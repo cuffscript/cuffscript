@@ -1,3 +1,16 @@
+## v6.10.0 - 2026-12-19
+
+## Description
+
+- **Changed: the Windows installer removes a CuffScript that is already installed, as a step of the setup.** After **Install** is chosen and before any file is copied, it runs the old install's own uninstaller, whether CuffScript was installed for the current user or for all users, so a file that the new version no longer has does not stay behind and the two install modes do not end up side by side. The **Ready to Install** page lists what will be removed. Removing an install for all users asks for administrator rights.
+- **Added: the installer asks for CuffScript to be closed first.** When the IDE, `cuffsh` or `cuffc` is running from the folder about to be removed, it names the program and offers **Retry** and **Cancel**; Cancel stops the setup with nothing changed. A silent setup stops instead, with exit code 7, rather than leaving the running files behind and waiting on them.
+- **Fixed: `tools/docs.py check` also read the copies of the documents in `.claude/worktrees/` and `.venv`,** and reported problems that were not in the project's documents.
+- The language, the libraries and the programs are those of 6.9.2.
+- **Documentation.** Building and Installation describe the removal step.
+- **Checked** on Windows 11: an install over 6.9.2 for the current user, with the IDE running (the setup asked to close it, then removed 6.9.2 and installed 6.10.0), a silent install with nothing running, and a silent install with the IDE running (exit code 7, the installed version left as it was); and earlier, an install for the current user over 6.7.0 installed for all users, which removed it after asking for administrator rights. `tools/docs.py check` passes apart from the changelog that the release adds.
+
+---
+
 ## v6.9.2 - 2026-12-19
 
 ## Description
