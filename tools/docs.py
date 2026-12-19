@@ -396,7 +396,8 @@ def slugify(heading):
 
 
 def markdown_files():
-    skip = {".git", "node_modules", "dist"}
+    # .claude holds the worktrees of other checkouts, each a copy of these documents; .venv holds Python's packages.
+    skip = {".git", ".claude", ".venv", "node_modules", "dist"}
     for path in ROOT.rglob("*.md"):
         if not any(part in skip for part in path.relative_to(ROOT).parts):
             yield path

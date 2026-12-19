@@ -58,6 +58,16 @@ Associate=Open .cuff files with the CuffScript IDE
 SourceFile=CuffScript source
 ShellName=CuffScript Shell
 Examples=CuffScript Examples
+ForThisUser=for this user
+ForAllUsers=for all users
+RemoveFirst=Remove first:
+RemoveEntry=CuffScript %1, installed %2 in %3
+RemovingCaption=Removing the installed CuffScript
+RemovingDescription=Setup removes the CuffScript that is already installed before it installs this one.
+Removing=Removing CuffScript %1, installed %2...
+StillRunning=%1 is running from %2, which is about to be removed.%n%nClose it, then choose Retry. Cancel stops the setup, and nothing is changed.
+StoppedRunning=Setup was stopped because %1 is still running from %2. Close it and run the setup again.
+RemoveFailed=The CuffScript installed in %1 could not be removed. Remove it in Installed apps, then run the setup again.
 
 [Tasks]
 Name: "addtopath"; Description: "{cm:AddToPath}"
@@ -233,39 +243,193 @@ begin
   RegDeleteKeyIfEmpty(EnvironmentRoot, CuffKey);
 end;
 
-{ The uninstaller of a CuffScript that is already installed for one of the two install modes, or ''. }
-function InstalledUninstaller(Root: Integer): String;
+{ ---- A CuffScript that is already installed ---------------------------------------------------------------------------
+  It is removed with its own uninstaller as a step of this setup, after "Install" is chosen and before any file is copied:
+  a file that this version no longer has does not stay behind, and an install in the other mode (for this user or for all
+  users) does not stay beside this one. The "Ready to Install" page lists what will be removed. }
+
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{E967D938-972D-4A60-91D4-8ED9499486F4}_is1';
+
+{ Where an install can be recorded: for this user, and for all users in either view of the registry. }
+function InstallRoot(Index: Integer): Integer;
 begin
-  Result := '';
-  if RegQueryStringValue(Root, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{E967D938-972D-4A60-91D4-8ED9499486F4}_is1',
-    'UninstallString', Result) then
-    Result := RemoveQuotes(Result);
+  case Index of
+    0: Result := HKEY_CURRENT_USER;
+    1: Result := HKLM64;
+  else
+    Result := HKLM32;
+  end;
 end;
 
-{ Removes what is installed already, for this user and for all users, before anything is copied: a file that a new version
-  no longer has does not stay behind, and an install in the other mode does not stay beside this one. An install for all
-  users asks for administrator rights to be removed; refusing them stops the setup. }
-function RemoveInstalled(Root: Integer): String;
+function InstallRootCount: Integer;
+begin
+  if IsWin64 then
+    Result := 3
+  else
+    Result := 1;
+end;
+
+function InstalledValue(Root: Integer; const Name: String): String;
+begin
+  if not RegQueryStringValue(Root, UninstallKey, Name, Result) then
+    Result := '';
+end;
+
+function InstalledUninstaller(Root: Integer): String;
+begin
+  Result := RemoveQuotes(InstalledValue(Root, 'UninstallString'));
+  if (Result <> '') and not FileExists(Result) then
+    Result := '';
+end;
+
+function InstalledDir(Root: Integer): String;
+begin
+  Result := RemoveBackslashUnlessRoot(InstalledValue(Root, 'InstallLocation'));
+  if Result = '' then
+    Result := ExtractFileDir(InstalledUninstaller(Root));
+end;
+
+function InstallKind(Root: Integer): String;
+begin
+  if Root = HKEY_CURRENT_USER then
+    Result := CustomMessage('ForThisUser')
+  else
+    Result := CustomMessage('ForAllUsers');
+end;
+
+{ The CuffScript programs running from Dir, such as "CuffScript IDE, cuffsh", or '' (also when Windows cannot say). }
+function RunningFrom(const Dir: String): String;
 var
-  Uninstaller: String;
-  Code: Integer;
+  Locator, Service, Found, Item, Path: Variant;
+  I: Integer;
+  Prefix, Name: String;
+begin
+  Result := '';
+  Prefix := Lowercase(AddBackslash(Dir));
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\CIMV2');
+    Found := Service.ExecQuery('SELECT Name, ExecutablePath FROM Win32_Process WHERE Name = ''CuffScriptIDE.exe'' ' +
+      'OR Name = ''cuffsh.exe'' OR Name = ''cuffc.exe''');
+    for I := 0 to Found.Count - 1 do
+    begin
+      Item := Found.ItemIndex(I);
+      Path := Item.ExecutablePath;
+      if VarIsNull(Path) then
+        continue;
+      if Pos(Prefix, Lowercase(Path)) <> 1 then
+        continue;
+      Name := Item.Name;
+      if CompareText(Name, 'CuffScriptIDE.exe') = 0 then
+        Name := 'CuffScript IDE'
+      else
+        Name := ChangeFileExt(Lowercase(Name), '');
+      if Pos(Name, Result) = 0 then
+      begin
+        if Result <> '' then
+          Result := Result + ', ';
+        Result := Result + Name;
+      end;
+    end;
+  except
+    Log('Could not ask Windows which programs are running: ' + GetExceptionMessage);
+    Result := '';
+  end;
+end;
+
+{ Waits while a CuffScript program runs from Dir: '' when none does, or a message when the user stops the setup. A silent
+  setup, which nobody can answer, stops at once: going on would leave the running files behind and then wait for ever on
+  the program that keeps them open. }
+function WaitUntilClosed(const Dir: String): String;
+var
+  Running: String;
+begin
+  Result := '';
+  repeat
+    Running := RunningFrom(Dir);
+    if Running = '' then
+      exit;
+    Log('Running from ' + Dir + ': ' + Running);
+    if WizardSilent or (MsgBox(FmtMessage(CustomMessage('StillRunning'), [Running, Dir]), mbError, MB_RETRYCANCEL) <> IDRETRY) then
+    begin
+      Result := FmtMessage(CustomMessage('StoppedRunning'), [Running, Dir]);
+      exit;
+    end;
+  until False;
+end;
+
+function RemoveInstalled(Root: Integer; Page: TOutputProgressWizardPage): String;
+var
+  Uninstaller, Dir: String;
+  Code, Waited: Integer;
 begin
   Result := '';
   Uninstaller := InstalledUninstaller(Root);
-  if (Uninstaller = '') or not FileExists(Uninstaller) then
+  if Uninstaller = '' then
     exit;
+  Dir := InstalledDir(Root);
+  Result := WaitUntilClosed(Dir);
+  if Result <> '' then
+    exit;
+  Page.SetText(FmtMessage(CustomMessage('Removing'), [InstalledValue(Root, 'DisplayVersion'), InstallKind(Root)]), Dir);
+  Log('Removing the installed CuffScript with ' + Uninstaller);
+  { An install for all users asks for administrator rights to be removed. }
   if not ShellExec('', Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code) or
      (Code <> 0) or (InstalledUninstaller(Root) <> '') then
-    Result := 'The CuffScript that is already installed could not be removed (' + Uninstaller + '). Remove it in Installed apps and run the setup again.';
+    Result := FmtMessage(CustomMessage('RemoveFailed'), [Dir])
+  else
+  begin
+    { The uninstaller deletes its own file a moment after it ends; waiting for that lets this install reuse its name. }
+    Waited := 0;
+    while FileExists(Uninstaller) and (Waited < 100) do
+    begin
+      Sleep(100);
+      Waited := Waited + 1;
+    end;
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Page: TOutputProgressWizardPage;
+  I: Integer;
 begin
-  Result := RemoveInstalled(HKEY_CURRENT_USER);
-  if (Result = '') and IsWin64 then
-    Result := RemoveInstalled(HKLM64);
-  if Result = '' then
-    Result := RemoveInstalled(HKEY_LOCAL_MACHINE);
+  Result := '';
+  Page := CreateOutputProgressPage(CustomMessage('RemovingCaption'), CustomMessage('RemovingDescription'));
+  try
+    for I := 0 to InstallRootCount - 1 do
+      if (Result = '') and (InstalledUninstaller(InstallRoot(I)) <> '') then
+      begin
+        Page.Show;
+        Result := RemoveInstalled(InstallRoot(I), Page);
+      end;
+  finally
+    Page.Hide;
+  end;
+end;
+
+{ The usual summary, and below it what will be removed first. }
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo,
+  MemoTasksInfo: String): String;
+var
+  I: Integer;
+  Removals: String;
+begin
+  Result := '';
+  if MemoDirInfo <> '' then
+    Result := Result + MemoDirInfo + NewLine + NewLine;
+  if MemoGroupInfo <> '' then
+    Result := Result + MemoGroupInfo + NewLine + NewLine;
+  if MemoTasksInfo <> '' then
+    Result := Result + MemoTasksInfo + NewLine + NewLine;
+  Removals := '';
+  for I := 0 to InstallRootCount - 1 do
+    if InstalledUninstaller(InstallRoot(I)) <> '' then
+      Removals := Removals + Space + FmtMessage(CustomMessage('RemoveEntry'), [InstalledValue(InstallRoot(I), 'DisplayVersion'),
+        InstallKind(InstallRoot(I)), InstalledDir(InstallRoot(I))]) + NewLine;
+  if Removals <> '' then
+    Result := Result + CustomMessage('RemoveFirst') + NewLine + Removals;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
