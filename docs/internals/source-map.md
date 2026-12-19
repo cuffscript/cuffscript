@@ -106,6 +106,7 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `run_all_tests.sh`, `run_all_tests.ps1` | Builds and runs every suite; see [Testing](../contributing/testing.md#everything-at-once). |
 | `tests/macos/compile.py` | Compiles and links every program for macOS with Zig, on Windows or Linux; see [Testing](../contributing/testing.md#macos-without-a-mac). |
 | `tests/sandbox_fuzz.py` | Compares what `DLC:filesystem` reaches by random paths with `os.path.realpath`; see [Testing](../contributing/testing.md#the-sandbox-on-random-paths). |
+| `tests/regex_fuzz.py` | Compares the pattern engine with Python's `re` on random patterns and texts; see [Testing](../contributing/testing.md#patterns-against-python). |
 | `tests/fuzz.py` | Runs random programs on two builds of `cuffc` and reports where they differ; see [Testing](../contributing/testing.md#the-machines-other-routes). |
 | `cli/tests/` | The shell suites: `run_tests.sh`, `run_tests.ps1`, the Python harness and tests. |
 | `tools/docs.py` | Generates the tables in the documentation and checks it; see [Documentation](../contributing/documentation.md). |

@@ -36,7 +36,7 @@ namespace cuff
             const double seconds = expectNumber("time_sleep", args, 0, loc);
             if (!(seconds >= 0) || seconds > limits::kMaxSleepSeconds)
                 throw ValueError("time_sleep() expects a number of seconds from 0 to " + std::to_string(limits::kMaxSleepSeconds) + ", got " +
-                                     args[0].toDisplayString(),
+                                     messageText(args[0]),
                                  loc);
             const auto until = Wait::Clock::now() + std::chrono::duration_cast<Wait::Clock::duration>(std::chrono::duration<double>(seconds));
             if (WaitHook *machine = activeWaitHook())

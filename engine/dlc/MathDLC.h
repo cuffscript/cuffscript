@@ -126,8 +126,8 @@ namespace cuff
                                    : c >= 'A' && c <= 'Z' ? unsigned(c - 'A' + 10)
                                                           : 99u;
                 if (d >= base)
-                    throw ValueError("math_from_base() found a character that is not a base-" + std::to_string(base) + " digit in \"" +
-                                         (text.size() > 40 ? text.substr(0, 40) + "..." : text) + "\"",
+                    throw ValueError("math_from_base() found a character that is not a base-" + std::to_string(base) + " digit in " +
+                                         utf8::quoted(text),
                                      loc, "write only the digits: no sign, prefix such as 0x, or spaces");
                 r = r * base + d;
                 if (r > kMax)

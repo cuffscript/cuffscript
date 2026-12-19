@@ -113,16 +113,26 @@ namespace cuff
 
     // Both take the widest unsigned type, so a size worked out in 64 bits is not cut to a 32-bit size_t (WebAssembly,
     // 32-bit Android) on its way to the check.
+    [[noreturn]] CUFF_COLD inline void throwStringTooLarge(const SourceLocation &loc)
+    {
+        throw CuffRuntimeError(ErrorCode::SizeLimitExceeded, "string exceeds the maximum allowed size", loc);
+    }
+
     inline void ensureStringSize(unsigned long long n, const SourceLocation &loc)
     {
         if (n > limits::kMaxStringBytes)
-            throw CuffRuntimeError(ErrorCode::SizeLimitExceeded, "string exceeds the maximum allowed size", loc);
+            throwStringTooLarge(loc);
+    }
+
+    [[noreturn]] CUFF_COLD inline void throwTooManyItems(const SourceLocation &loc)
+    {
+        throw CuffRuntimeError(ErrorCode::SizeLimitExceeded, "collection exceeds the maximum allowed size", loc);
     }
 
     inline void ensureItemCount(unsigned long long n, const SourceLocation &loc)
     {
         if (n > limits::kMaxCollectionItems)
-            throw CuffRuntimeError(ErrorCode::SizeLimitExceeded, "collection exceeds the maximum allowed size", loc);
+            throwTooManyItems(loc);
     }
 
     // Appends the bytes of `n` items that are whole numbers from 0 to 255; gives 0, or the position (from 1) of the first
@@ -145,7 +155,7 @@ namespace cuff
     [[noreturn]] CUFF_COLD inline void throwNotBytes(const char *fn, size_t argument, size_t item, const Value &value, const SourceLocation &loc)
     {
         throw ValueError(std::string(fn) + "() expects argument " + std::to_string(argument) + " to hold bytes, whole numbers from 0 to 255; item " +
-                             std::to_string(item) + " is " + value.toDisplayString(), loc, argument);
+                             std::to_string(item) + " is " + messageText(value), loc, argument);
     }
 
     // An argument that holds bytes (DLC:hash, DLC:pack): a str as its bytes, or a list of whole numbers from 0 to 255. A

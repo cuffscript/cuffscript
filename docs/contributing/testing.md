@@ -28,6 +28,7 @@ It builds `cuffc` and `cuffsh`, runs each suite of this page in turn and ends wi
 | `coverage` | [What the tests leave out](#what-the-tests-leave-out) |
 | `shell` | [The shell suite](#the-shell-suite) |
 | `sandbox` | [The sandbox on random paths](#the-sandbox-on-random-paths) |
+| `patterns` | [Patterns against Python](#patterns-against-python) |
 | `docs` | [The documentation checks](#documentation-checks) |
 | `macos` | [The macOS compile check](#macos-without-a-mac) |
 
@@ -83,13 +84,13 @@ checker before sending a change. `--list` also prints the first tests that cover
 
 | File | Protects |
 | :--- | :--- |
-| `regex_test.cpp` | The pattern engine on its own. |
+| `regex_test.cpp` | The pattern engine on its own, including what it skips: the places where what follows a repeat cannot begin, and the places it has already failed from. |
 | `syntax_test.cpp` | The grammar, production by production, and the hints for spellings that are refused. |
 | `classes_test.cpp` | The object model, and how errors become objects. |
 | `builtins_test.cpp` | `input()` and `DLC:random`. |
 | `error_snippet_test.cpp` | The error report: the line, the caret and the text it is drawn from. |
 | `phenomena_test.cpp` | What has been printed when an error ends a run. |
-| `limits_test.cpp` | The limits, how they relate, and the native stack. |
+| `limits_test.cpp` | The limits, how they relate, and the native stack; that text which grows as it is written (JSON, CSV, a display, a replacement) is stopped at the string limit, and that a message quotes a long value cut short. |
 | `dlc_guards_test.cpp` | Which addresses a request may reach, how a URL is read, and the filesystem sandbox. |
 | `locale_test.cpp` | That a script means the same in every locale. |
 | `threads_test.cpp` | One `Engine` on each of several threads; build it with `-fsanitize=thread`. |
@@ -219,6 +220,26 @@ python3 tests/sandbox_fuzz.py ./cuffc --count 3000 --seed 1000  # more of them
 `engine/common/PathSandbox.h` or to how `DLC:filesystem` checks a path. It needs no packages. On Windows the links are junctions, which need no special rights.
 
 A tree that differs is printed with its seed; `--seed <n> --count 1 --keep` makes it again and leaves it there to look at. `Build and Test` runs the 60 trees on Linux, macOS and Windows.
+
+## Patterns against Python
+
+```sh
+python3 tests/regex_fuzz.py ./cuffc                                  # the default number of patterns and texts
+python3 tests/regex_fuzz.py ./cuffc --count 20000 --seed 7           # more of them
+python3 tests/regex_fuzz.py ./cuffc --reference ./cuffc-before       # and the same answers as another build
+```
+
+`tests/regex_fuzz.py` makes random patterns of every kind of token, set, choice, group, named capture, anchor and repeat, greedy and
+lazy, writes each in CuffScript's syntax and in Python's, and asks both engines about random texts, some of them long and with
+characters of several bytes, under every combination of the `i` and `m` flags: whether the whole text fits, the first fit and its
+captures, every fit, their count, the pieces between them and the text with them replaced. Both engines backtrack and try choices in
+the same order, so their answers must be the same. Where the next search begins after an empty match is CuffScript's rule, which is
+JavaScript's, applied to the fits Python finds. A case that runs out of the matcher's step, time or depth budget is counted and left
+out. It needs no packages.
+
+`--reference` also runs the programs on another build and wants its output too: run it against the build from before any change to
+`engine/regex/`. A case that differs is printed with both patterns, the text and the flags; `--keep` leaves the generated programs
+behind. `Build and Test` runs the default number on Linux, macOS and Windows, and `Sanitizers` half of it on the sanitizer build.
 
 ## A reduced build
 

@@ -44,7 +44,7 @@ namespace cuff
     [[noreturn]] CUFF_COLD inline void throwFilesystemAccessDenied(const char *fn, const std::string &rawPath, bool readOnly, const SourceLocation &loc)
     {
         throw ModuleError(ErrorCode::FilesystemAccessDenied,
-                          std::string("DLC:filesystem's ") + fn + "(\"" + rawPath + "\") " +
+                          std::string("DLC:filesystem's ") + fn + "(" + utf8::quoted(rawPath) + ") " +
                               (readOnly ? "would change what the script may only read" : "reaches outside what the script is allowed to use"),
                           loc,
                           readOnly ? "the host allows writing there with --allow-write (Engine::Options::allowWrite)"

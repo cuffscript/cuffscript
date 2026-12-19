@@ -179,7 +179,7 @@ namespace cuff
         {
             double celsius = 0;
             if (name != "temperature")
-                throw HardwareUnsupported("this computer has no sensor \"" + name + "\"; it may have \"temperature\"");
+                throw HardwareUnsupported("this computer has no sensor " + utf8::quoted(name) + "; it may have \"temperature\"");
             if (!desktop::sysTemperature(sys, celsius))
                 throw HardwareUnsupported("this computer tells no temperature");
             return celsius;

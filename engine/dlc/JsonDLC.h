@@ -5,8 +5,12 @@
 namespace cuff
 {
 
-    inline void jsonEscapeInto(const std::string &s, std::string &out)
+    // Each escape is checked as it is written: what is written so far and the rest of `s` at one byte a character must
+    // still fit, so the string limit is kept however many characters grow, and nothing past it is ever held.
+    inline void jsonEscapeInto(const std::string &s, std::string &out, const SourceLocation &loc)
     {
+        if (out.size() > limits::kMaxStringBytes || s.size() + 2 > limits::kMaxStringBytes - out.size())
+            throwStringTooLarge(loc);
         out += '"';
         // The characters that need no escape are copied a run at a time.
         size_t run = 0;
@@ -35,6 +39,8 @@ namespace cuff
                     out += hex[c & 0xF];
                 }
             }
+            if (out.size() + (s.size() - run) + 1 > limits::kMaxStringBytes)
+                throwStringTooLarge(loc);
         }
         out.append(s, run, s.size() - run);
         out += '"';
@@ -52,7 +58,7 @@ namespace cuff
                                   const SourceLocation &loc)
     {
         if (out.size() > limits::kMaxStringBytes)
-            throw CuffRuntimeError(ErrorCode::SizeLimitExceeded, "string exceeds the maximum allowed size", loc);
+            throwStringTooLarge(loc);
         switch (v.type())
         {
         case ValueType::Empty:
@@ -78,7 +84,7 @@ namespace cuff
             return;
         }
         case ValueType::Str:
-            jsonEscapeInto(v.asStr(), out);
+            jsonEscapeInto(v.asStr(), out, loc);
             return;
         case ValueType::List:
         {
@@ -110,7 +116,7 @@ namespace cuff
             {
                 if (i) out += ',';
                 jsonNewlineIndent(out, indentWidth, depth + 1);
-                jsonEscapeInto(ks[i], out);
+                jsonEscapeInto(ks[i], out, loc);
                 out += ':';
                 if (indentWidth > 0) out += ' ';
                 jsonStringifyInto(vs[i], out, indentWidth, depth + 1, loc);
@@ -149,7 +155,7 @@ namespace cuff
                 if (!first) out += ',';
                 first = false;
                 jsonNewlineIndent(out, indentWidth, depth + 1);
-                jsonEscapeInto(fields[i].name, out);
+                jsonEscapeInto(fields[i].name, out, loc);
                 out += ':';
                 if (indentWidth > 0) out += ' ';
                 jsonStringifyInto(object.fields[i], out, indentWidth, depth + 1, loc);
@@ -265,6 +271,8 @@ namespace cuff
             while (true)
             {
                 skipWs();
+                if (l->items.size() >= limits::kMaxCollectionItems)
+                    throwTooManyItems(loc_);
                 l->items.push_back(parseValue(depth + 1));
                 skipWs();
                 if (peek() == ',') { ++pos_; continue; }
@@ -425,6 +433,7 @@ namespace cuff
             }
             std::string out;
             jsonStringifyInto(args[0], out, indent, 0, loc);
+            ensureStringSize(out.size(), loc);
             return Value::makeStr(std::move(out));
         };
 

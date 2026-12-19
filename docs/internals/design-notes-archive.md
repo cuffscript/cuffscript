@@ -2454,3 +2454,57 @@ from before the libraries counted calls 5.1% fewer; that arrangement of the loop
 - **What was left out.** Varints, length prefixes and bit fields for `DLC:pack`: the second and third are two lines with what there is, and a
   varint has several incompatible forms, none of which a program here has needed. TLS would need a library of its own or the
   operating system's on each platform.
+
+## 90. v6.9.2: what a review for safety and speed found
+
+- **Text that grows as it is written passed the string limit.** `to_json` looked at the length before each value and never after
+  the last, and an escaped control character is six bytes, so a string of 23 million of them became 138 million bytes of JSON
+  (a report on GitHub, found by reading the code). `to_str` of a list, `csv_write`, the rest of the text after the last match of
+  `replace`, and a message that quoted a whole value did the same in their own ways; `csv_write` of a row of a thousand references
+  to one large field would have held all of it before looking. Each now checks before it writes: JSON and CSV at each character
+  that grows, which is exact because only those grow; a display stops where the next piece would not fit, and says that it
+  stopped, so `to_str` and an f-string refuse and `print` writes what fits. A message quotes 100 characters of a value.
+  `from_json` of `[0,0,...]` could make a list past the collection limit, and `split` one item past it.
+- **Three faults in patterns,** found by comparing the engine with Python's `re` on random patterns (`tests/regex_fuzz.py`, new):
+  `split` ignored the pattern's flags; with `i`, a negated set took a letter whenever its other case was out of the set, so
+  `[!a]` took `a`; and after an empty match the search went on one byte later, so `replace_all("가나", p"", "-")` put dashes inside
+  the syllables and wrote broken UTF-8. With them fixed, 9,000 cases agree with Python and with the 6.9.1 matcher given the same
+  three fixes, flags, captures and empty matches included.
+- **A log line took the matcher thousands of times longer than its length.** LogSieve reads a line with nine `[any]+` captures
+  between literals; each run went to the end of the line and tried the rest from every place it could end, and each try wrote
+  the capture into a map keyed by its name. Three changes, none of which changes an answer:
+  - Named captures have numbered slots, as numbered ones do; the names are put on at the end.
+  - A run tries the rest only where the next byte is one the rest can begin with (`RNode::follow`, from the same table of first
+    bytes that the search for a starting place uses).
+  - Failures are recorded. A pattern has no back-references, so whether the rest of a Sequence that is inside no repeated group
+    fits from a place depends on the place alone; it is tried once, from any starting place of one call. The record is made only
+    once matching has backtracked 1,024 steps, and one for each 1,024 bits the record takes, and only for a text short enough that
+    it stays under 4 MiB. Counting characters scanned instead of steps backtracked, as the first version did, made a record for
+    every match of a `find_all` over a long text whose matches are long runs, and cleared it each time. The parser wraps every
+    item in a repeat of exactly one, which is no repeat and does not count. A repeat of a group is left out, because the round it
+    is in changes what follows.
+  On 2,000 lines of an access log, LogSieve ran 13.2 billion instructions and runs 0.64 billion; on Windows 20,000 lines took 15 to
+  18 seconds and take 1.1. A line of six captures that does not fit ran out of the step budget (`E3-101`) and now gives no match.
+  The record was also checked by a build that makes it at the first step: 9,000 cases, no difference.
+- **`xs = xs + [x]` copied the list every time,** so building one of 80,000 items that way took 21 seconds. It is added to in place
+  under the rule that `t = t + more` has kept for text since 6.2.0 (items 80 and 82): only when nothing else holds the list. A
+  `loop each` over it, a caller's argument, a second variable or an element all hold it and keep what they had; 20 cases of
+  holders give the same output as 6.9.1 (`tests/cases/collections/list_append.cuff`). It takes 0.05 seconds.
+- **An error from a library function is caught where it was called.** Unwinding into `runLoop`, the largest function of the
+  engine, was most of the cost of an error. `callOther` offers it to the handlers itself (`catchInLoop`, with the stop count of
+  the running loop kept in `loopStop_`). A program that catches 16,000 errors runs 16% fewer instructions; 17,000 instructions of
+  each throw are libgcc's unwinder, which only avoiding the throw would save. The errors the loop raises itself (a division by
+  zero) are thrown from it as before: making each of those sites hand over instead of throwing was judged not worth the change.
+- **Instruction counts** on twelve programs, 6.9.1 to 6.9.2, GCC 15 on Linux: errors −16.3%, patterns −18.4%, the rest from −8.8%
+  (loops) to +0.1% (JSON). The gains on loops, lists and calls (3% to 9%) come from how GCC now allocates registers in `runLoop`,
+  not from a change to it, and may go the other way with the next change there.
+- **The IDE's terminal** edits its input line as a text box does: a selection is replaced or deleted, Ctrl with Backspace,
+  Delete and the arrows works on words, and a click puts the caret in the line. Only the part of a selection that is on the line
+  is ever deleted; Tk's own Delete and Ctrl+X took a selection reaching into the output with it.
+- **Tried and not kept.** Reading CSV fields a run at a time instead of a character at a time: 14% more instructions on short
+  fields, which are most fields. Registering the remaining library functions as plain function pointers: the binary was the same
+  size to the byte. `-ffunction-sections` with `--gc-sections`: 4 KB larger. What was kept costs 8 KB of the stripped Linux
+  `cuffc`; the passes over a compiled pattern were 8.5 KB more before they were kept out of line.
+- **Checked:** 3,000 random programs each give the same output on 6.9.1 and 6.9.2, and on 6.9.2's builds that look names up at
+  run time and dispatch through a `switch`; 3,200 `csv_parse` and 600 `csv_write` calls on random input give what 6.9.1 gives,
+  errors and their line numbers included.

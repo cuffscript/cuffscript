@@ -1,0 +1,7 @@
+note: an empty match moves the search one character on, never into the middle of one; split, find_all, replace_all
+note: and count all take the pattern's flags; with `i`, a negated set leaves out both cases of a letter.
+print(find_all("가나", p"[num]*"), count("가나", p""), replace_all("가나", p"", "-"))
+print(replace_all("가1나", p"[num]*", "-"), replace_all("a1b", p"1*", "-"))
+print(split("가나", p""), split("aXbxc", p"x"i), split("ab\ncd", p"b[end]"m))
+print(count("one\ntwo", p"[start]"m), find_all("Ab aB", p"[!ab]+"i), find_all("Ab-cd", p"[!ab]+"i))
+print("a" matches p"[!ab]"i, "A" matches p"[!ab]"i, "c" matches p"[!ab]"i, "a" matches p"[!up]"i)

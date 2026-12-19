@@ -155,18 +155,18 @@ namespace cuff
                                      " of the map: its name is empty or has a character that a header name cannot have",
                                  loc, i + 1);
             if (!values[k].isStr())
-                throw TypeError(std::string(fn) + "() expects the header '" + name + "' to be a str, got " + valueTypeName(values[k].type()), loc, i + 1);
+                throw TypeError(std::string(fn) + "() expects the header '" + utf8::clip(name, utf8::kQuotedChars) + "' to be a str, got " + valueTypeName(values[k].type()), loc, i + 1);
             if (!fitsHeaderLine(values[k].asStr()))
-                throw ValueError(std::string(fn) + "() cannot send the header '" + name + "': its value has a line break or a control character", loc, i + 1);
+                throw ValueError(std::string(fn) + "() cannot send the header '" + utf8::clip(name, utf8::kQuotedChars) + "': its value has a line break or a control character", loc, i + 1);
             const std::string plain = net::detail::toLower(name);
             // These say where the request goes and where it ends. One that disagreed with what is sent would let the
             // rest of the request pass for another one.
             for (const char *own : {"host", "connection", "content-length", "transfer-encoding", "te", "trailer", "upgrade", "expect",
                                     "keep-alive", "proxy-connection"})
                 if (plain == own)
-                    throw ValueError(std::string(fn) + "() does not take the header '" + name + "': the library decides it", loc, i + 1);
+                    throw ValueError(std::string(fn) + "() does not take the header '" + utf8::clip(name, utf8::kQuotedChars) + "': the library decides it", loc, i + 1);
             if (seen.has(plain))
-                throw ValueError(std::string(fn) + "() was given the header '" + name + "' twice (the case of a name does not matter)", loc, i + 1);
+                throw ValueError(std::string(fn) + "() was given the header '" + utf8::clip(name, utf8::kQuotedChars) + "' twice (the case of a name does not matter)", loc, i + 1);
             seen.set(plain, Value());
             headers.emplace_back(name, values[k].asStr());
         }

@@ -91,3 +91,23 @@ lists them, and `%HELP` prints them.
 
 A file name without an extension finds the `.cuff` file of that name. The up and down arrows go through the commands you entered,
 and, while a program runs, through the lines you gave it.
+
+## Editing the input line
+
+The line after the prompt edits as a text box does, and nothing above it can be changed: a selection that reaches into earlier
+output copies all of it, but only the part on the input line is deleted or replaced.
+
+| Key | What it does |
+| :--- | :--- |
+| typing, **Ctrl+V** | Replaces the selected part of the line, or inserts at the caret. Pasted text of several lines is several entries. |
+| **Backspace**, **Delete** | Deletes the selected part of the line, or the character before or after the caret. With **Ctrl**, the word. |
+| **Ctrl+A** | Selects the line; with nothing to type into, everything in the terminal. |
+| **Ctrl+X**, **Ctrl+C** | Cut and copy. **Ctrl+C** with nothing selected stops the running program, or clears the line. |
+| **Home**, **End**, **Ctrl+Left**, **Ctrl+Right** | Go to the start or end of the line, or a word back or on. With **Shift**, **Home** and **End** select. |
+| **Ctrl+U**, **Ctrl+K** | Delete from the caret to the start, or to the end, of the line. |
+| **Escape** | Drops the selection. |
+| **Ctrl+L** | Clears the terminal and keeps what you were typing. |
+| **Ctrl+D** | On an empty line, ends the program's input, as end of file. |
+| **Tab** | Completes a command or a file name, when no program is running. |
+
+A click inside the line puts the caret there; a click anywhere above leaves it at the end of the line.

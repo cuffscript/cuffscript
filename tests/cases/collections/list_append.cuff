@@ -1,0 +1,107 @@
+note: `xs = xs + more` adds to the list in place when `xs` alone holds it; every other holder keeps what it had.
+list xs = [1]
+list ys = xs
+xs = xs + [2]
+print("1", xs, ys)
+
+list g = [10]
+func growGlobal() do:
+    global g
+    g = g + [11]
+    g = g + [12]
+end
+growGlobal()
+print("2", g)
+
+class Bag do:
+    list items = []
+    func put(number v) do:
+        self.items = self.items + [v]
+    end
+end
+Bag b = Bag()
+b.put(1)
+list held = b.items
+b.put(2)
+print("3", b.items, held)
+
+list loopy = [1, 2, 3]
+loop each number v in loopy do:
+    loopy = loopy + [v * 10]
+end
+print("4", loopy)
+
+func addNine(list a) do:
+    a = a + [9]
+    return a
+end
+list callerList = [8]
+print("5", addNine(callerList), callerList)
+
+constant list C = [1]
+list d = C + [2]
+print("6", C, d)
+
+list inner = [1]
+list outer = [inner]
+inner = inner + [5]
+print("7", inner, outer)
+
+list dbl = [1, 2]
+dbl = dbl + dbl
+print("8", dbl)
+
+list selfref = [1]
+selfref = selfref + [selfref]
+print("9", selfref)
+
+list mv = [1]
+map m = {"k": mv}
+mv = mv + [6]
+print("10", mv, m)
+
+list al = [1, 2]
+list al2 = al
+al = al + al2
+print("13", al, al2)
+
+list gx = [1]
+func g2(list a) do:
+    global gx
+    gx = gx + [7]
+    return a
+end
+print("14", g2(gx), gx)
+
+list t = []
+loop repeat number i = 1 ~ 5 do:
+    t = t + [i, i * i]
+end
+print("15", t, length(t))
+
+str s = "a"
+str s2 = s
+s = s + "b"
+print("16", s, s2)
+
+class Kid extends Bag do:
+    func put2(number v) do:
+        self.items = self.items + [v, v]
+    end
+end
+Kid k = Kid()
+k.put2(3)
+k.put(4)
+print("17", k.items)
+
+list e = []
+e = e + []
+e = [] + e
+print("18", e)
+
+list big = []
+loop repeat number i = 1 ~ 3 do:
+    list snapshot = big
+    big = big + [i]
+    print("19", snapshot, big)
+end

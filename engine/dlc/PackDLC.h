@@ -137,7 +137,7 @@ namespace cuff
                                "or bytesN, strN or padN with N from 1 to " + std::to_string(limits::kMaxStringBytes);
             if (item == 0 && name.find_first_of(" ,") != std::string::npos)
                 hint = "several fields are given as a list, such as [\"u16le\", \"u8\"]";
-            throw ValueError(std::string(fn) + "() does not know the field \"" + name + "\"" +
+            throw ValueError(std::string(fn) + "() does not know the field " + utf8::quoted(name) +
                                  (item ? " (format item " + std::to_string(item) + ")" : std::string()), loc, 1, hint);
         }
 
@@ -181,7 +181,7 @@ namespace cuff
                 const std::vector<Value> &items = value.asList()->items;
                 if (const size_t bad = appendByteItems(items, own))
                     throw ValueError(std::string(fn) + "() expects " + label + " to hold bytes, whole numbers from 0 to 255; item " + std::to_string(bad) +
-                                         " is " + items[bad - 1].toDisplayString(), loc, 2);
+                                         " is " + messageText(items[bad - 1]), loc, 2);
             }
             else if (!value.isStr())
                 throw TypeError(std::string(fn) + "() expects " + label + " to be a str or a list of bytes, got " + valueTypeName(value.type()), loc, 2);

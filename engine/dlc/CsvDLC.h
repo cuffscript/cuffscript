@@ -19,8 +19,7 @@ namespace cuff
                 return ',';
             const std::string &s = expectStr(fn, args, i, loc);
             if (s.size() != 1 || s[0] == '"' || s[0] == '\n' || s[0] == '\r')
-                throw ValueError(std::string(fn) + "() expects the separator to be one character other than a quote or a line break, got \"" + s +
-                                     "\"",
+                throw ValueError(std::string(fn) + "() expects the separator to be one character other than a quote or a line break, got " + utf8::quoted(s),
                                  loc);
             return s[0];
         }
@@ -136,19 +135,30 @@ namespace cuff
             throw TypeError(std::string(fn) + "() can write a str, a number, a boolean or empty as a field, got " + valueTypeName(v.type()), loc);
         }
 
-        inline void writeField(std::string &out, const std::string &s, char sep)
+        // Checked before anything is written, so a row of many large fields is refused at the string limit instead of
+        // being held in full first. A field that could pass it only once its quotes are doubled is checked at each one,
+        // as JSON's escapes are; any other is copied as fast as it can be.
+        inline void writeField(std::string &out, const std::string &s, char sep, const SourceLocation &loc)
         {
+            const size_t room = out.size() > limits::kMaxStringBytes ? 0 : limits::kMaxStringBytes - out.size();
+            if (s.size() + 2 > room)
+                throwStringTooLarge(loc);
             if (!needsQuotes(s, sep))
             {
                 out += s;
                 return;
             }
+            const bool close = s.size() > (room - 2) / 2;
             out += '"';
-            for (char c : s)
+            for (size_t k = 0; k < s.size(); ++k)
             {
-                if (c == '"')
+                if (s[k] == '"')
+                {
                     out += '"';
-                out += c;
+                    if (close && out.size() + (s.size() - k) + 1 > limits::kMaxStringBytes)
+                        throwStringTooLarge(loc);
+                }
+                out += s[k];
             }
             out += '"';
         }
@@ -161,9 +171,9 @@ namespace cuff
                     out += sep;
                 // A str is written from where it is, not copied first.
                 if (fields[k].isStr())
-                    writeField(out, fields[k].asStr(), sep);
+                    writeField(out, fields[k].asStr(), sep, loc);
                 else
-                    writeField(out, fieldText(fn, fields[k], loc), sep);
+                    writeField(out, fieldText(fn, fields[k], loc), sep, loc);
             }
             // A row of one empty field would read back as a blank line, which is no row: it is written in quotes.
             if (fields.size() == 1 && (fields[0].isEmpty() || (fields[0].isStr() && fields[0].asStr().empty())))
@@ -224,7 +234,7 @@ namespace cuff
                     if (header[byName[k]] == header[byName[k - 1]])
                         twice = std::min(twice, byName[k - 1]);
                 if (twice != header.size())
-                    throw ValueError("csv_parse_records() found the field name \"" + header[twice] + "\" twice in the first row", loc);
+                    throw ValueError("csv_parse_records() found the field name " + utf8::quoted(header[twice]) + " twice in the first row", loc);
             }
             out->items.reserve(rows.size() - 1);
             for (size_t r = 1; r < rows.size(); ++r)
