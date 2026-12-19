@@ -1,3 +1,24 @@
+## v6.9.2 - 2026-12-19
+
+## Description
+
+- **Security: text that grows as it is written could pass the string limit.** `to_json` of a string of control characters (each written as six bytes; reported in cuffscript/cuffscript#112), `to_str` and f-strings of a large list, `csv_write` of a row of many large fields, `replace` with a long rest of the text, and error messages that quoted a whole value made strings longer than the 128 MiB limit, or held far more memory than that before they looked. A script could use this to make the engine take several times the memory its limits promise. Each is refused with `E4-026` while it is written; `print` writes a list or map whose text would pass the limit cut short with `...`. `from_json` of a long array and `split` could make a list a little past the collection limit, and no longer can.
+- **Fixed: `split` ignored the pattern's flags.** `split("aXbxc", p"x"i)` cut only at the `x`.
+- **Fixed: with the `i` flag, a negated set took the letters it should leave out.** `p"[!ab]"i` matched `a`. It leaves out both cases of a letter, as JavaScript does.
+- **Fixed: after an empty match the search went on one byte later.** `replace_all("가나", p"", "-")` wrote dashes inside the two syllables, which is broken UTF-8, and `find_all` and `count` gave one empty match for each byte instead of each character.
+- **Changed: patterns with one repeat after another are much faster.** A log line read with many `[any]+` captures between literals made the matcher try every way of dividing the line among them. It skips the places where what follows a repeat cannot begin, and, outside a repeated group, does not try the rest of the pattern again from a place it has already failed from. LogSieve on 20,000 lines of an access log: 15 to 18 seconds before, about 1 second after, on Windows. Such a line that does not fit gives no match where it ran out of the step budget (`E3-101`). No answer changes.
+- **Changed: `xs = xs + more` adds to the list in place** when nothing else holds it, as `t = t + more` does for text. Building a list of 80,000 items that way took 21 seconds and takes 0.05. A second variable, an element, a `loop each` over the list or a caller that passed it keeps what it had.
+- **Changed: catching an error from a library function costs less.** A program that catches 16,000 runs 16% fewer instructions.
+- **Changed: an error message quotes at most 100 characters of a value,** a key that is not in a map or a text that is not a number, so it does not grow with the data.
+- **Added: the IDE's terminal edits its input line as a text box does.** Select all and delete, typing over a selection, Ctrl with Backspace, Delete and the arrows for words, Shift with Home and End, Ctrl+X, Escape, and a click that puts the caret in the line. Only the part of a selection on the input line is deleted; Delete and Ctrl+X took earlier output with it.
+- **Changed: the Windows installer removes a CuffScript that is already installed** before it copies anything, for this user and for all users, so no file of an older version stays behind and the two install modes do not end up side by side. Removing an install for all users asks for administrator rights.
+- **Added: `tests/regex_fuzz.py`,** which gives random patterns and texts to the engine and to Python's `re` and wants the same answers. `Build and Test` runs it on Linux, macOS and Windows, `Sanitizers` on the sanitizer build, and `run_all_tests` as the suite `patterns`. It found the three pattern faults above.
+- **Changed: the workflows use `actions/checkout@v7` and `actions/github-script@v9`,** which run on Node 24; v4 and v7 ran on Node 20, which GitHub is retiring.
+- **Documentation.** The pattern reference says how empty matches, negated sets with `i` and the matcher's record of failures work; the language reference says what happens to text past the string limit and how messages quote values; the IDE guide has a table of the terminal's editing keys; Testing and Continuous integration describe the new test.
+- **Checked:** every suite on Windows 11 and on Ubuntu under WSL, the engine suite under AddressSanitizer and UndefinedBehaviorSanitizer and with a cycle search at every step, the tasks and threads tests under ThreadSanitizer, the suite on the builds that look names up at run time, dispatch through a `switch` or leave every library out, C++20 and C++23 with GCC and Clang, and a compile of everything for both kinds of Mac. 3,000 random programs give the same output on 6.9.1 and 6.9.2 and on all three builds; 27,000 random patterns give Python's answers, 9,000 of them on a build that records failures from the first step, and 3,000 under the sanitizers. **Not checked:** a real Mac, Android, and the WebAssembly build beyond compiling it at release.
+
+---
+
 ## v6.9.1 - 2026-12-15
 
 ## Description
