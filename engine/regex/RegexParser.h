@@ -83,8 +83,18 @@ namespace cuff::regex
 
         PresetKind presetKind = PresetKind::Int;
 
-        int groupIndex = -1;  // 1-based, only for Group
+        // A Group's number, from 1. A NamedGroup's slot among the names, from 0: one slot for each name, so that a name
+        // given twice is one capture, as it is in the match result.
+        int groupIndex = -1;
         std::string groupName;  // only for NamedGroup
+        // For a Quantified node over one character test: the bytes that what follows it must begin with (exactly, and
+        // with ASCII case ignored), when what follows must take at least one byte. A run is not ended where the next
+        // byte is not among them, since the rest of the match would fail there at once.
+        ByteSet follow[2];
+        bool hasFollow = false;
+        // For a Sequence that the rest of the match always follows in the same way (it is inside no repeat): the first
+        // of its slots in the matcher's record of failures, one slot for each child. -1 when it is inside a repeat.
+        int memoBase = -1;
         RNodePtr child;
 
         std::vector<std::string> alternatives;

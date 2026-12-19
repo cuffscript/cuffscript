@@ -7,7 +7,8 @@ use DLC:csv
 Comma-separated text (RFC 4180) to rows and back. Every field read is a `str`: the library never guesses that `007` is a number,
 so what a program reads is what the file says, and [`to_number`](../builtins.md) turns a field into a number where one is wanted.
 The separator, the last argument of each function, is one character and defaults to `,`; a quote or a line break cannot be one
-(`E4-025`). A wrong type is `E4-005`, and the wrong number of arguments is `E4-010`.
+(`E4-025`). A wrong type is `E4-005`, and the wrong number of arguments is `E4-010`. Text that `csv_write` or
+`csv_write_records` would make longer than the [string limit](../limits.md) is `E4-026`, refused as it is written.
 
 ## Functions
 

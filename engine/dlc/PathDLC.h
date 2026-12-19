@@ -126,8 +126,12 @@ namespace cuff
                 if (!rootOf(part).empty() || out.empty())
                     out = part;
                 else if (!part.empty())
-                    out += (out.back() == '/' ? "" : "/") + part;
-                ensureStringSize(out.size(), loc);
+                {
+                    ensureStringSize(out.size() + 1ULL + part.size(), loc);
+                    if (out.back() != '/')
+                        out += '/';
+                    out += part;
+                }
             }
             return Value::makeStr(std::move(out));
         });
@@ -167,10 +171,10 @@ namespace cuff
             const std::string &p = expectStr("path_with_extension", args, 0, loc);
             const std::string &ext = expectStr("path_with_extension", args, 1, loc);
             if (!ext.empty() && (ext[0] != '.' || ext.size() == 1 || ext.find('/') != std::string::npos))
-                throw ValueError("path_with_extension() expects an extension such as \".txt\", or \"\" to remove it, got \"" + ext + "\"", loc);
+                throw ValueError("path_with_extension() expects an extension such as \".txt\", or \"\" to remove it, got " + utf8::quoted(ext), loc);
             const std::string name = basename(p);
             if (name.empty())
-                throw ValueError("path_with_extension() expects a path that ends in a name, got \"" + p + "\"", loc);
+                throw ValueError("path_with_extension() expects a path that ends in a name, got " + utf8::quoted(p), loc);
             size_t end = p.size();
             while (end > 0 && p[end - 1] == '/')
                 --end;
@@ -205,8 +209,7 @@ namespace cuff
             const std::string to = normalize(expectStr("path_relative", args, 1, loc));
             const std::string rootFrom = rootOf(from), rootTo = rootOf(to);
             if (rootFrom != rootTo)
-                throw ValueError("path_relative() expects two absolute paths with the same root, or two relative paths, got \"" + from +
-                                     "\" and \"" + to + "\"",
+                throw ValueError("path_relative() expects two absolute paths with the same root, or two relative paths, got " + utf8::quoted(from) + " and " + utf8::quoted(to),
                                  loc);
             std::vector<std::string> a = partsOf(from, rootFrom.size()), b = partsOf(to, rootTo.size());
             if (a.size() == 1 && a[0] == ".")
@@ -218,7 +221,7 @@ namespace cuff
                 ++common;
             for (size_t k = common; k < a.size(); ++k)
                 if (a[k] == "..")
-                    throw ValueError("path_relative() cannot tell where \"" + from + "\" is, because it leaves its starting folder", loc);
+                    throw ValueError("path_relative() cannot tell where " + utf8::quoted(from) + " is, because it leaves its starting folder", loc);
             std::string out;
             for (size_t k = common; k < a.size(); ++k)
                 out += out.empty() ? ".." : "/..";

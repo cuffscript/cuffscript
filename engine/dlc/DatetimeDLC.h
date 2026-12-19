@@ -312,7 +312,10 @@ namespace cuff
                 case Tok::Second: pad(out, p.second, 2); break;
                 case Tok::Milli: pad(out, milli, 3); break;
                 case Tok::Zone: appendZone(out, offset); break;
-                case Tok::Text: out += piece.text; break;
+                case Tok::Text:
+                    ensureStringSize(out.size() + piece.text.size(), loc);
+                    out += piece.text;
+                    break;
                 }
                 ensureStringSize(out.size(), loc);
             }

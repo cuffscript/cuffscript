@@ -3424,6 +3424,7 @@ class CuffScriptIDE:
         output.bind("<Return>", self.submit_terminal_input)
         output.bind("<KP_Enter>", self.submit_terminal_input)
         output.bind("<BackSpace>", self.terminal_backspace)
+        output.bind("<Delete>", self.terminal_delete)
         output.bind("<Button-1>", self.terminal_click)
         output.bind("<<Paste>>", self.terminal_paste)
         if sys.platform == "darwin":
@@ -5980,6 +5981,56 @@ class CuffScriptIDE:
             self.output.tag_add("sel", "1.0", "end-1c")
         return "break"
 
+    def terminal_cut(self, event=None):
+        self.terminal_copy()
+        if self._input_enabled():
+            self._delete_input_selection()
+        return "break"
+
+    def _input_selection(self):
+        """The part of the selection inside the line being typed, as (first, last), or None."""
+        try:
+            first = self.output.index("sel.first")
+            last = self.output.index("sel.last")
+            start = self.output.index("terminal_input_start")
+        except tk.TclError:
+            return None
+        if self.output.compare(first, "<", start):
+            first = start
+        end = self.output.index("end-1c")
+        if self.output.compare(last, ">", end):
+            last = end
+        if self.output.compare(first, ">=", last):
+            return None
+        return first, last
+
+    def _delete_input_selection(self):
+        """Deletes what is selected of the line being typed and leaves the caret there; True when anything was. The
+        selection is dropped either way, so a key that replaces a selection never reaches into earlier output."""
+        span = self._input_selection() if self._input_enabled() else None
+        self.output.tag_remove("sel", "1.0", tk.END)
+        if span is None:
+            return False
+        self.output.delete(*span)
+        self.output.mark_set(tk.INSERT, span[0])
+        return True
+
+    def _input_word_start(self):
+        """Where the word before the caret begins, spaces before the caret included, but not before the line."""
+        before = self.output.get("terminal_input_start", tk.INSERT)
+        at = len(before.rstrip())
+        while at > 0 and not before[at - 1].isspace():
+            at -= 1
+        return f"terminal_input_start+{at}c"
+
+    def _input_word_end(self):
+        """Where the word after the caret ends, spaces after the caret included."""
+        after = self.output.get(tk.INSERT, "end-1c")
+        at = len(after) - len(after.lstrip())
+        while at < len(after) and not after[at].isspace():
+            at += 1
+        return f"insert+{at}c"
+
     def terminal_paste(self, event=None):
         if not self._input_enabled():
             return "break"
@@ -5988,7 +6039,7 @@ class CuffScriptIDE:
         except tk.TclError:
             return "break"
         parts = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-        self.output.tag_remove("sel", "1.0", tk.END)
+        self._delete_input_selection()
         try:
             if self.output.compare(tk.INSERT, "<", "terminal_input_start"):
                 self.output.mark_set(tk.INSERT, "end-1c")
@@ -6093,6 +6144,8 @@ class CuffScriptIDE:
             if self.command_input_active:
                 self.output.delete("terminal_input_start", "end-1c")
                 return "break"
+        if control and key == "x":
+            return self.terminal_cut()
         if control and key == "l":
             return self.terminal_clear_screen()
         if event.keysym in ("Prior", "Next"):
@@ -6125,36 +6178,80 @@ class CuffScriptIDE:
             return "break"
         if control and key == "a":
             return self.terminal_select_all()
-        if event.keysym == "Home":
-            self.output.mark_set(tk.INSERT, "terminal_input_start")
+        if control and key == "h":
+            return self.terminal_backspace(event)
+        if control and key == "t":
+            # Tk's transpose key swaps the character before the caret, which at the start of the line is the prompt.
             return "break"
-        if event.keysym == "End":
-            self.output.mark_set(tk.INSERT, "end-1c")
+        if event.keysym == "Escape":
+            self.output.tag_remove("sel", "1.0", tk.END)
+            return "break"
+        if event.keysym in ("Home", "End"):
+            target = "terminal_input_start" if event.keysym == "Home" else "end-1c"
+            self.output.tag_remove("sel", "1.0", tk.END)
+            if shift:
+                first, last = sorted((self.output.index(tk.INSERT), self.output.index(target)),
+                                     key=lambda index: tuple(map(int, index.split("."))))
+                self.output.tag_add("sel", first, last)
+            self.output.mark_set(tk.INSERT, target)
+            return "break"
+        if event.keysym in ("Left", "Right") and control:
+            self.output.tag_remove("sel", "1.0", tk.END)
+            self.output.mark_set(tk.INSERT, self._input_word_start() if event.keysym == "Left" else self._input_word_end())
             return "break"
         if event.keysym == "Left" and self.output.compare(
             tk.INSERT, "<=", "terminal_input_start"
         ):
             return "break"
         if event.char and event.char >= " " and not control:
-            # Typing over a selection that includes earlier output would delete that output.
-            self.output.tag_remove("sel", "1.0", tk.END)
+            # The character replaces what is selected of the line; any earlier output selected stays as it is.
+            self._delete_input_selection()
             self.output.see(tk.END)
         return None
 
     def terminal_click(self, event):
         if self._input_enabled():
-            self.root.after_idle(lambda: self.output.mark_set(tk.INSERT, "end-1c"))
+            # A click inside the line being typed puts the caret there; anywhere above, at the end of the line.
+            self.root.after_idle(self._keep_caret_in_input)
+
+    def _keep_caret_in_input(self):
+        try:
+            if self.output.compare(tk.INSERT, "<", "terminal_input_start"):
+                self.output.mark_set(tk.INSERT, "end-1c")
+        except tk.TclError:
+            pass
 
     def terminal_backspace(self, event=None):
+        """Deletes the selected part of the line, or else the character before the caret (the word, with Ctrl)."""
         if not self._input_enabled():
             return "break"
         try:
+            if self._delete_input_selection():
+                return "break"
             if self.output.compare(tk.INSERT, "<=", "terminal_input_start"):
                 return "break"
-            self.output.delete("insert-1c", tk.INSERT)
-            return "break"
+            word = event is not None and bool(event.state & 0x4) and event.keysym == "BackSpace"
+            self.output.delete(self._input_word_start() if word else "insert-1c", tk.INSERT)
         except tk.TclError:
+            pass
+        return "break"
+
+    def terminal_delete(self, event=None):
+        """Deletes the selected part of the line, or else the character after the caret (the word, with Ctrl)."""
+        if not self._input_enabled():
             return "break"
+        try:
+            if self._delete_input_selection():
+                return "break"
+            if self.output.compare(tk.INSERT, "<", "terminal_input_start"):
+                self.output.mark_set(tk.INSERT, "end-1c")
+            if event is not None and event.state & 0x4:
+                self.output.delete(tk.INSERT, self._input_word_end())
+            elif self.output.compare(tk.INSERT, "<", "end-1c"):
+                self.output.delete(tk.INSERT)
+        except tk.TclError:
+            pass
+        return "break"
 
     def submit_terminal_input(self, event=None):
         if self.command_input_active and not self.running:

@@ -8,7 +8,7 @@ how to reproduce a failure on your own machine.
 | Build and Test | `build-and-test.yaml` | Every pull request and every push to `main` that changes more than `docs/CHANGELOG.md` and `.workflowignore` | Builds `cuffc` and runs the engine and language suite on Linux and macOS; builds with MinGW-w64 and runs it on Windows; builds without the libraries that can be left out; builds for Android |
 | REPL Build and Test | `repl-test.yaml` | Changes under `cli/`, `engine/`, `main.cpp`, `Makefile`, `Makefile.win` | Builds `cuffsh` and runs the shell suites |
 | Documentation Check | `docs-check.yaml` | Every pull request and every push to `main` | `python3 tools/docs.py check --require-binaries` |
-| Sanitizers | `sanitizers.yaml` | Changes under `engine/`, `tests/`, `examples/`, `main.cpp`, `Makefile` | The engine suite under AddressSanitizer and UndefinedBehaviorSanitizer, and on the two other forms of the bytecode machine |
+| Sanitizers | `sanitizers.yaml` | Changes under `engine/`, `tests/`, `examples/`, `main.cpp`, `Makefile` | The engine suite and the pattern comparison under AddressSanitizer and UndefinedBehaviorSanitizer, and the suite on the two other forms of the bytecode machine |
 | PR Conflict Check | `PR-conflict-check.yaml` | A pull request that is opened, updated, reopened or reviewed | Fails when the pull request has merge conflicts, unless it has been approved |
 | Update CHANGELOG on Release | `update-changelog.yaml` | A GitHub release being published | Opens a pull request that adds the release notes to the changelog |
 
@@ -16,8 +16,8 @@ All of them take their permissions from the workflow file: the checks only read 
 
 ## Build and Test
 
-- **Linux and macOS** (`ubuntu-latest`, `macos-latest`, not stopped by each other's failure): `make`, then `bash tests/run.sh` and the [sandbox on random paths](testing.md#the-sandbox-on-random-paths). macOS first installs GNU coreutils with Homebrew, because the test runner uses `timeout`, which a stock macOS does not have.
-- **Windows** (`windows-latest`): installs MSYS2 with the MinGW-w64 toolchain, puts it on `PATH`, builds with `mingw32-make -f Makefile.win`, runs `tests/run.ps1` and the sandbox on random paths, and builds the shell with `cli\build.bat`.
+- **Linux and macOS** (`ubuntu-latest`, `macos-latest`, not stopped by each other's failure): `make`, then `bash tests/run.sh`, the [sandbox on random paths](testing.md#the-sandbox-on-random-paths) and the [patterns against Python](testing.md#patterns-against-python). macOS first installs GNU coreutils with Homebrew, because the test runner uses `timeout`, which a stock macOS does not have.
+- **Windows** (`windows-latest`): installs MSYS2 with the MinGW-w64 toolchain, puts it on `PATH`, builds with `mingw32-make -f Makefile.win`, runs `tests/run.ps1`, the sandbox on random paths and the patterns against Python, and builds the shell with `cli\build.bat`.
 - **Later C++ standards** (Linux): `cuffc` and the embedding example compiled as C++20 and as C++23 with GCC and Clang, warnings as errors, since a host that includes the engine may use either.
 - **Reduced builds**: on Linux, `cuffc` without every library that can be left out, with the suite run on it in its `EXCLUDED_DLC` mode (see [Testing](testing.md#a-reduced-build)), and `cuffsh` without `network` and `hardware`; on Windows, `cuffc.exe` and `cuffsh.exe` without `network` and `hardware`, each checked to have dropped `--hardware` from its help.
 - **Android** (`ubuntu-latest`): `android/build.sh` with the NDK that the runner has, for the four ABIs, and once more for arm64-v8a without `network` and `hardware`. A runner with no NDK (a local `act` image) skips the job with a note.
@@ -44,7 +44,7 @@ Builds `cuffc` and `cuffsh`, whose help text and examples the check needs, and r
 
 ## Sanitizers
 
-Builds `cuffc` with AddressSanitizer and UndefinedBehaviorSanitizer and runs the whole engine suite, unit tests included, under them, with leak detection on. It runs the suite once more on a build that looks for cycles at nearly every step (`-DCUFF_CYCLE_STRESS`), and the tasks test under ThreadSanitizer. The command to run it by hand is in [Testing](testing.md#sanitizers). The workflow only runs when something it could affect changed.
+Builds `cuffc` with AddressSanitizer and UndefinedBehaviorSanitizer and runs the whole engine suite, unit tests included, under them, with leak detection on, and the [patterns against Python](testing.md#patterns-against-python) on that build. It runs the suite once more on a build that looks for cycles at nearly every step (`-DCUFF_CYCLE_STRESS`), and the tasks test under ThreadSanitizer. The command to run it by hand is in [Testing](testing.md#sanitizers). The workflow only runs when something it could affect changed.
 
 A second job, `other-routes`, builds `cuffc` twice more: with `-DCUFF_DYNAMIC_NAMES`, which looks every name up at run time, and with `-DCUFF_VM_SWITCH`, which jumps between instructions through a `switch`. It runs the whole suite on each, then runs random programs
 through all three builds with `tests/fuzz.py` and fails if any two disagree; the programs that differed are kept as an artifact of the run. [Testing](testing.md#the-machines-other-routes) says what the two builds are for.

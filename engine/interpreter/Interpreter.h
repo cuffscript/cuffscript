@@ -392,6 +392,7 @@ namespace cuff
         Reg *segEnd_ = nullptr;
         std::vector<DynVar> dynVars_;
         size_t uncatchable_ = kNoFrame; // the frame whose own `or_else` must not catch the error in flight
+        size_t loopStop_ = 0;           // the stopCount of the innermost runLoop that is running
         uint32_t firstCells_ = kFirstSegmentCells;
 
         std::vector<const NativeFn *> nativeById_;
@@ -1533,7 +1534,7 @@ namespace cuff
                     raiseAbout(TypeError("map keys are strings — cannot index with a " + valueTypeName(indexVal.type()), loc), at, 1);
                 const Value *v = target.asMap()->get(indexVal.asStrData());
                 if (!v)
-                    raiseAbout(KeyError("key \"" + indexVal.asStr() + "\" does not exist in this map", loc), at, 1);
+                    raiseAbout(KeyError("key " + utf8::quoted(indexVal.asStr()) + " does not exist in this map", loc), at, 1);
                 return *v;
             }
             if (target.isMatch())
@@ -1548,7 +1549,7 @@ namespace cuff
                 {
                     auto it = m->named.find(indexVal.asStr());
                     if (it == m->named.end())
-                        raiseAbout(KeyError("named capture \"" + indexVal.asStr() + "\" does not exist in this match result", loc), at, 1);
+                        raiseAbout(KeyError("named capture " + utf8::quoted(indexVal.asStr()) + " does not exist in this match result", loc), at, 1);
                     return Value::makeStr(it->second);
                 }
                 raiseAbout(TypeError("a match result's index must be a number (positional) or str (named capture)", loc), at, 1);
@@ -2598,6 +2599,21 @@ namespace cuff
                 uncatchable_ = kNoFrame;
         }
 
+        // handleError for the running loop, from a function it called. A failure while the handler is found leaves the
+        // loop's frames, as runLoop's own catch does.
+        CUFF_NOINLINE bool catchInLoop(CuffError &e)
+        {
+            try
+            {
+                return handleError(e, loopStop_);
+            }
+            catch (...)
+            {
+                unwindTo(loopStop_);
+                throw;
+            }
+        }
+
         // Finds the `or_else` that takes an error among the frames one loop is running, leaving the frames above
         // it. False when none does: the loop's frames are all left, and the error goes on to whoever ran the loop.
         // A frame the error leaves, or is caught in, stamps it with the text its locations point into, unless
@@ -3003,7 +3019,19 @@ namespace cuff
             const SourceLocation &loc = *site.loc;
             if (const NativeFn *native = findNative(*site.name, nameId))
             {
-                Value out = callNative(*native, args, argc, loc);
+                Value out;
+                try
+                {
+                    out = callNative(*native, args, argc, loc);
+                }
+                catch (CuffError &e)
+                {
+                    // Offered to the handlers here rather than in runLoop: unwinding a frame as large as runLoop's is
+                    // most of what an error costs. True, as for a frame entered, has the loop load the handler's frame.
+                    if (catchInLoop(e))
+                        return true;
+                    throw;
+                }
                 ret->take(out);
                 if (CUFF_UNLIKELY(pendingWait_ != nullptr))
                     beginWait(ret, loc);
@@ -4142,8 +4170,8 @@ namespace cuff
 
         // The place that the instruction after `at` overwrites with the value in register `out`, when that is a global
         // (`SetG`, `SetGU`) or a field whose write cannot fail (`SetField` on its fast path: the field is not constant,
-        // private to another class, or of a type that `str` does not fit); otherwise null.
-        const Value *placeOverwritten(const Instr *at, const Value &out, const Value &text) const
+        // private to another class, or of a type that `value` does not fit); otherwise null.
+        const Value *placeOverwritten(const Instr *at, const Value &out, const Value &value) const
         {
             const Instr &n = at[1];
             const Frame &f = *top_;
@@ -4153,7 +4181,7 @@ namespace cuff
             if ((op != Op::SetG && op != Op::SetGU && op != Op::SetField) || &reg(n.b) != &out)
                 return nullptr;
             if (op != Op::SetField)
-                return &f.proto->gcells[static_cast<size_t>(n.a)]->v; // a str fits SetG's type: the global holds one
+                return &f.proto->gcells[static_cast<size_t>(n.a)]->v; // the value fits SetG's type: the global holds one like it
             const Value &holder = reg(n.a);
             if (!holder.isObject())
                 return nullptr;
@@ -4163,28 +4191,49 @@ namespace cuff
                 return nullptr;
             const ClassInfo::Field &field = o.cls->fields[cache.index];
             if (field.isConstant || (field.isPrivate && f.owner != field.declaredIn) ||
-                !(field.typeKind == 0 || isKind(text, field.typeKind)))
+                !(field.typeKind == 0 || isKind(value, field.typeKind)))
                 return nullptr;
             return &o.fields[cache.index];
         }
 
+        // Whether `x = x + more` may add to the value of `x` where it is: `x` is a local and the only holder (`holders`
+        // is 1), or a global or a field, read into a register and written back by the next instruction, so that the
+        // place and that register are the two holders and the place is about to be overwritten with the result.
+        bool soleHolder(long holders, const Value &out, const Value &l, const Value &r, const Instr *at) const
+        {
+            if (holders == 1)
+                return &out == &l;
+            if (holders != 2)
+                return false;
+            const Value *place = placeOverwritten(at, out, l);
+            if (!place || place == &r || place->type() != l.type())
+                return false;
+            return l.isStr() ? place->asStrPtr() == l.asStrPtr() : place->asList() == l.asList();
+        }
+
         CUFF_NOINLINE void binarySlow(Value &out, const BinaryOp &b, const Value &l, const Value &r, const Instr *at)
         {
-            // `t = t + more`, where nothing else holds the text of `t`: the text is added to where it is, so a loop that
-            // builds a str piece by piece copies it once and not once per piece. `t` is a local, the only holder; or a
-            // global or a field, read into a register and written back by the next instruction, so that the place and
-            // that register are the two holders and the place is about to be overwritten with the result. Any other
-            // value holding the same text (another variable, an element, a constant of the program) makes a new str.
-            if (b.op == BinOp::Add && &l != &r && l.isStr() && r.isStr())
+            // `t = t + more` and `xs = xs + more`, where nothing else holds the str or the list of `t` or `xs`: it is
+            // added to where it is, so a loop that builds one piece by piece copies it once and not once per piece. Any
+            // other value holding it (another variable, an element, a loop over it, a constant of the program, a caller's
+            // argument) makes a new one, so what such a holder sees never changes.
+            if (b.op == BinOp::Add && &l != &r)
             {
-                const long holders = l.asStrPtr().use_count();
-                const Value *place = nullptr;
-                if ((holders == 1 && &out == &l) ||
-                    (holders == 2 && (place = placeOverwritten(at, out, l)) != nullptr && place != &r && place->isStr() &&
-                     place->asStrPtr() == l.asStrPtr()))
+                if (l.isStr() && r.isStr() && soleHolder(l.asStrPtr().use_count(), out, l, r, at))
                 {
                     checkStringSize(l.asStr().size() + r.asStr().size(), b.loc);
                     const_cast<StrData &>(l.asStrData()).append(r.asStr()); // made by make_shared<StrData>: not a const object
+                    if (&out != &l)
+                        out = l;
+                    return;
+                }
+                if (l.isList() && r.isList() && l.asList() != r.asList() && !l.asList()->isConstant &&
+                    soleHolder(l.asList().use_count(), out, l, r, at))
+                {
+                    std::vector<Value> &items = l.asList()->items;
+                    const std::vector<Value> &more = r.asList()->items;
+                    checkCollectionSize(items.size() + more.size(), b.loc);
+                    items.insert(items.end(), more.begin(), more.end());
                     if (&out != &l)
                         out = l;
                     return;
@@ -4271,24 +4320,14 @@ namespace cuff
         CUFF_NOINLINE void toStr(Value &v, const FStringExpr &fs)
         {
             std::string text;
-            v.appendDisplay(text);
+            if (!v.appendDisplay(text))
+                throwSizeLimit("string", fs.loc);
             checkStringSize(text.size(), fs.loc);
             v = Value::makeStr(std::move(text));
         }
 
         [[noreturn]] CUFF_COLD void raiseResumeError() { std::rethrow_exception(std::exchange(resumeError_, nullptr)); }
 
-        // Runs the top frame, and every frame it calls, until it returns: `stopCount` is the number of frames below
-        // it. An error is offered to the `or_else` handlers of those frames (handleError); with none to take it, the
-        // frames are left and the error goes to the caller.
-        //
-        // The catch blocks read nothing that the loop keeps in a local: where each frame stands is written to the
-        // frame at every dispatch, and the running frame is `top_`. A local that a catch block read would have to live
-        // in memory across every call that can throw, which is nearly every instruction; this way the instruction
-        // pointer and the register base stay in machine registers.
-        // Runs the frames above `stopCount` on the loaded stack. True when the frame it was started for has
-        // finished; false when the task has to be set aside, with its frames left as they are: the same call,
-        // made again once what the task waits for has happened, carries on from there.
         // A new map with room for `count` entries, made out of the loop. Inlined, making it (an allocation, a table of
         // positions, an entry in the books of the cycle search) took registers that the loop keeps for every
         // instruction: GCC then kept `fr` on the stack, and every instruction paid for that (3% more on calls).
@@ -4299,8 +4338,24 @@ namespace cuff
             return Value::makeMap(std::move(map));
         }
 
+        // Runs the frames above `stopCount` on the loaded stack, and every frame they call. True when the frame it was
+        // started for has finished; false when the task has to be set aside, with its frames left as they are: the same
+        // call, made again once what the task waits for has happened, carries on from there. An error is offered to the
+        // `or_else` handlers of those frames (handleError), here or, for one from a library function, where it was
+        // called (catchInLoop); with none to take it, the frames are left and the error goes to the caller.
+        //
+        // The catch blocks read nothing that the loop keeps in a local: where each frame stands is written to the
+        // frame at every dispatch, and the running frame is `top_`. A local that a catch block read would have to live
+        // in memory across every call that can throw, which is nearly every instruction; this way the instruction
+        // pointer and the register base stay in machine registers.
         bool runLoop(const size_t stopCount)
         {
+            struct LoopStop
+            {
+                size_t &at;
+                const size_t saved;
+                ~LoopStop() { at = saved; }
+            } loopStop{loopStop_, std::exchange(loopStop_, stopCount)};
             Frame *fr;
             const Instr *ip;
             Reg *regs;

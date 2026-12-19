@@ -95,6 +95,7 @@ file. The output folder, `installer/dist/`, is ignored by git.
 | `PATH` (task, on by default) | Adds the install folder to the user's `Path`, or to the system's for an install for all users, once. Uninstalling removes that entry and leaves the rest. A terminal opened afterwards sees it. |
 | `.cuff` files (task, on by default) | Registers `CuffScript.Source`, which opens a file in the IDE, and makes it the default for `.cuff`. A default that the user already picked in Windows' "Open with" wins over it; the IDE is still listed there. |
 | Shortcuts | The IDE, the shell (started in Documents), the examples folder and the uninstaller in the Start menu, and the IDE on the desktop if that task is chosen. |
+| An installed CuffScript | Removed first with its own uninstaller, for the current user and for all users, just before the files are copied, so a file the new version no longer has is not left behind and an install in the other mode does not stay beside the new one. Removing an install for all users asks for administrator rights; when that fails the setup stops and says so. Settings made by the old install (`PATH`, `.cuff`) are undone by its uninstaller and made again by the tasks of the new one. |
 
 All of Inno Setup's command-line options work. An unattended install is, for example,
 `cuffscript-<version>-windows-x64-setup.exe /VERYSILENT /CURRENTUSER /TASKS=addtopath,associate`, and `unins000.exe /VERYSILENT`

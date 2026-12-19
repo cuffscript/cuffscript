@@ -4,3 +4,4 @@ CHANGELOG.md text eol=lf
 Makefile.win linguist-language=Makefile
 *.cuff text eol=lf
 engine/dlc/libraries.txt text eol=lf
+.workflowignore text eol=lf

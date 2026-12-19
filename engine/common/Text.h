@@ -4,6 +4,7 @@
 // (`utf8`), the shared storage of a string value (`StrData`), reading and writing a number (`numtext`), and the
 // width of a character on a terminal (`width`).
 
+#include "Attributes.h"
 #include <chrono>
 #include <random>
 #include <new>
@@ -76,6 +77,29 @@ namespace cuff::utf8
     }
 
     inline size_t length(const std::string &s) { return length(s.data(), s.size()); }
+
+    // `s` when it has at most `max` characters (max > 3), otherwise its first max - 3 and "...". Only the part kept is
+    // read, so quoting a value in a message costs the same however long the value is.
+    CUFF_COLD inline std::string clip(const std::string &s, size_t max)
+    {
+        size_t keep = 0;
+        size_t off = 0;
+        for (size_t n = 0; n < max; ++n)
+        {
+            if (off >= s.size())
+                return s;
+            if (n == max - 3)
+                keep = off;
+            off += seqLen(static_cast<unsigned char>(s[off]));
+        }
+        if (off >= s.size())
+            return s;
+        return s.substr(0, keep) + "...";
+    }
+
+    // How many characters of a value a message quotes.
+    constexpr size_t kQuotedChars = 100;
+    CUFF_COLD inline std::string quoted(const std::string &s) { return '"' + clip(s, kQuotedChars) + '"'; }
 
     // Decodes the code point starting at s[i] and advances i past it (always by at least one byte, so a
     // scan over damaged text still ends). A malformed sequence yields U+FFFD for its first byte.

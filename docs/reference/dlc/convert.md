@@ -11,7 +11,7 @@ its conversions come from.
 | Function | Result |
 | :--- | :--- |
 | `to_number(x)` | A number. A number stays as it is, `true` and `false` become `1` and `0`, and a string is read as plain decimal text (see below). Any other type is `E4-005`. |
-| `to_str(x)` | The display form of any value, as `print` would write it (see [types](../language.md#2-types-and-values)). |
+| `to_str(x)` | The display form of any value, as `print` would write it (see [types](../language.md#2-types-and-values)). A list or map whose display form would be longer than the [string limit](../limits.md) is `E4-026`. |
 | `to_boolean(x)` | The truthiness of any value: `false`, `0`, `empty`, an empty string, an empty list and an empty map are false; everything else is true, including the string `"false"`. |
 
 ```cuff

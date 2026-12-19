@@ -233,6 +233,41 @@ begin
   RegDeleteKeyIfEmpty(EnvironmentRoot, CuffKey);
 end;
 
+{ The uninstaller of a CuffScript that is already installed for one of the two install modes, or ''. }
+function InstalledUninstaller(Root: Integer): String;
+begin
+  Result := '';
+  if RegQueryStringValue(Root, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{E967D938-972D-4A60-91D4-8ED9499486F4}_is1',
+    'UninstallString', Result) then
+    Result := RemoveQuotes(Result);
+end;
+
+{ Removes what is installed already, for this user and for all users, before anything is copied: a file that a new version
+  no longer has does not stay behind, and an install in the other mode does not stay beside this one. An install for all
+  users asks for administrator rights to be removed; refusing them stops the setup. }
+function RemoveInstalled(Root: Integer): String;
+var
+  Uninstaller: String;
+  Code: Integer;
+begin
+  Result := '';
+  Uninstaller := InstalledUninstaller(Root);
+  if (Uninstaller = '') or not FileExists(Uninstaller) then
+    exit;
+  if not ShellExec('', Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code) or
+     (Code <> 0) or (InstalledUninstaller(Root) <> '') then
+    Result := 'The CuffScript that is already installed could not be removed (' + Uninstaller + '). Remove it in Installed apps and run the setup again.';
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := RemoveInstalled(HKEY_CURRENT_USER);
+  if (Result = '') and IsWin64 then
+    Result := RemoveInstalled(HKLM64);
+  if Result = '' then
+    Result := RemoveInstalled(HKEY_LOCAL_MACHINE);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then

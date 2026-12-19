@@ -33,7 +33,7 @@ jobs:
         steps:
             -
                 name: Checkout code
-                uses: actions/checkout@v4
+                uses: actions/checkout@v7
             -
                 name: Install Coreutils (macOS only)
                 if: matrix.os == 'macos-latest'
@@ -50,6 +50,10 @@ jobs:
                 name: Check the sandbox on random paths
                 shell: bash
                 run: python3 tests/sandbox_fuzz.py ./cuffc
+            -
+                name: Compare patterns with Python
+                shell: bash
+                run: python3 tests/regex_fuzz.py ./cuffc
             -
                 name: Check what the tests cover
                 if: matrix.os == 'ubuntu-latest'
@@ -88,7 +92,7 @@ jobs:
         steps:
             -
                 name: Checkout code
-                uses: actions/checkout@v4
+                uses: actions/checkout@v7
             -
                 name: Install MinGW-w64
                 id: msys2
@@ -116,6 +120,10 @@ jobs:
                 shell: pwsh
                 run: python tests/sandbox_fuzz.py ./cuffc.exe
             -
+                name: Compare patterns with Python
+                shell: pwsh
+                run: python tests/regex_fuzz.py ./cuffc.exe
+            -
                 name: Build the interactive shell
                 shell: cmd
                 run: cli\build.bat
@@ -141,7 +149,7 @@ jobs:
         steps:
             -
                 name: Checkout code
-                uses: actions/checkout@v4
+                uses: actions/checkout@v7
             -
                 name: Build for Android with the runner's NDK
                 shell: bash

@@ -380,6 +380,17 @@ if input_data matches p"[!sp]+" do:
 end
 ```
 
+With the `i` flag a letter is left out when either of its cases is in the set, as in JavaScript: `p"[!ab]"i` matches
+neither `a`, `A`, `b` nor `B`, and `p"[!up]"i` matches no English letter at all, since every letter has an upper case.
+
+```cuff
+print("A" matches p"[!ab]"i, "c" matches p"[!ab]"i)
+```
+
+```output
+false true
+```
+
 ---
 
 ## 17. Word boundary token (`[edge]`)
@@ -580,6 +591,19 @@ Matches are found from left to right and never overlap. Because `find` returns t
 matched text itself (a `str`), declare its result as `str`; a `match` value comes only from the
 `match` function.
 
+A match can be empty: `[num]*` matches nothing at a place with no digit. After an empty match the search goes on from
+the next character, so a character of several bytes is never cut in two, and right after a match that took something, an
+empty match is found where it ended, as JavaScript finds it. `find_all`, `replace_all` and `count` take each empty match;
+`split` cuts only at matches that take at least one character ([section 26](#26-pattern-based-string-splitting-split)).
+
+```cuff
+print(find_all("가나", p"[num]*"), replace_all("가1나", p"[num]*", "-"))
+```
+
+```output
+["", "", ""] -가--나-
+```
+
 ```cuff
 str article = "Ticket number: T-101, next ticket: T-205, spare ticket: T-309"
 
@@ -645,7 +669,7 @@ loop repeat number i = 1 ~ 4 do:
 end
 ```
 
-Empty pieces are kept: splitting `",a,,b,"` by `p","` gives `["", "a", "", "b", ""]`. A text with no match comes back as a list of one piece, and so does a split by the empty pattern.
+Empty pieces are kept: splitting `",a,,b,"` by `p","` gives `["", "a", "", "b", ""]`. A text with no match comes back as a list of one piece, and so does a split by the empty pattern: an empty match is no place to cut.
 
 ---
 
@@ -814,9 +838,18 @@ limits that apply to patterns (their size, nesting and repeat counts) are on the
 Each attempt to match from one position may take 200,000 steps of backtracking and half a second, and one call (a `find_all`
 over a whole text, say) five seconds plus two for each MiB of the text, up to ten minutes. A run of one repeated
 character, such as `[any]*` or `[num]+`, is scanned and spends no steps however long it is; trying the rest of the pattern
-from each place the run could end does. The recursion depth is spent by a repeated group, a few levels each time round, which
-is why `(ab)+` stops at a few hundred rounds where `[ab]+` goes on to the end of the text
+from each place the run could end does, and the rest is tried only where the next character is one it can begin with. The
+recursion depth is spent by a repeated group, a few levels each time round, which is why `(ab)+` stops at a few hundred
+rounds where `[ab]+` goes on to the end of the text
 ([phenomena](../guide/phenomena.md#a-repeated-character-runs-as-long-as-the-text-a-repeated-group-does-not)).
+
+Outside a repeated group, the matcher remembers each place in the pattern and in the text from which the rest of the
+pattern has failed, and does not try it from there again: whether it fits from there depends on nothing else, since a
+pattern has no back-references. A log line read with one capture after another,
+`[start]<ip:[any]+> <user:[any]+> \[<time:[any]+>\] "<request:[any]+>"`, therefore takes steps in proportion to the
+size of the pattern times the length of the line, whether it fits or not, instead of trying every way to divide the line
+among the captures. A repeated group, `(ab)+` or `([any]+)+`, is not covered, because each time round is a different
+place to fail from; that is where the budget is still spent.
 
 ---
 

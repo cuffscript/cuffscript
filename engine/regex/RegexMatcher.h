@@ -18,6 +18,18 @@
 namespace cuff::regex
 {
 
+    struct CompiledPattern
+    {
+        RNodePtr root;
+        int groupCount = 0;
+        std::string source;
+        // The bytes a match can begin with, exactly and with ASCII case ignored; meaningless when `canBeEmpty`.
+        RNode::ByteSet first[2];
+        bool canBeEmpty = true;
+        std::vector<std::string> names; // the named captures, by slot
+        int memoSlots = 0;              // the slots of the record of failures, for each position (RNode::memoBase)
+    };
+
     struct MatchOutcome
     {
         bool matched = false;
@@ -42,10 +54,10 @@ namespace cuff::regex
     class RegexMatcher
     {
     public:
-        RegexMatcher(RNodePtr root, int groupCount, bool caseInsensitive, bool multiline,
-                     cuff::SourceLocation loc, RegexLimits limits = RegexLimits())
-            : root_(std::move(root)), groupCount_(groupCount), ci_(caseInsensitive),
-              multiline_(multiline), loc_(loc), limits_(limits)
+        RegexMatcher(const CompiledPattern &pattern, bool caseInsensitive, bool multiline, cuff::SourceLocation loc,
+                     RegexLimits limits = RegexLimits())
+            : root_(pattern.root), groupCount_(pattern.groupCount), names_(pattern.names), memoSlots_(pattern.memoSlots),
+              ci_(caseInsensitive), multiline_(multiline), loc_(loc), limits_(limits)
         {
         }
 
@@ -83,6 +95,8 @@ namespace cuff::regex
     private:
         RNodePtr root_;
         int groupCount_;
+        const std::vector<std::string> &names_;
+        const int memoSlots_;
         bool ci_;
         bool multiline_;
         cuff::SourceLocation loc_;
@@ -93,8 +107,42 @@ namespace cuff::regex
         size_t depth_ = 0;
         std::chrono::steady_clock::time_point deadline_;
         std::vector<std::pair<size_t, size_t>> groupSpans_; // 1-based; index 0 unused
-        std::unordered_map<std::string, std::pair<size_t, size_t>> namedSpans_;
+        std::vector<std::pair<size_t, size_t>> namedSpans_; // by slot (RNode::groupIndex of a NamedGroup)
         const std::string *text_ = nullptr;
+
+        // The record of failures. There are no back references, so whether the rest of the match succeeds from child
+        // `idx` of a Sequence at a position depends on nothing else when the Sequence is inside no repeat: once it has
+        // failed there it fails every time, from any start of the match, and is not tried again. That bounds a pattern
+        // such as `<a:[any]+> <b:[any]+> <c:[any]+>` to its size times the length of the text, where trying every way
+        // to split the text grows with a power of its length. It is made only once matching has backtracked more than
+        // making it costs (a step for each 1,024 of its bits), so a match that backtracks little, as most of those that
+        // find_all makes one after another do, never pays for it; and only for a text short enough that it stays small.
+        static constexpr size_t kMemoAfterSteps = 1024;
+        static constexpr size_t kMemoMaxBits = size_t(1) << 25;
+        std::vector<uint64_t> memo_;
+        size_t memoStride_ = 0;
+        size_t ticks_ = 0; // backtracking steps in all attempts of this matcher, unlike steps_
+        bool memoOff_ = false;
+
+        bool memoReady()
+        {
+            if (!memo_.empty())
+                return true;
+            if (memoOff_ || ticks_ < kMemoAfterSteps)
+                return false;
+            const size_t stride = text_->size() + 1;
+            if (memoSlots_ == 0 || stride > kMemoMaxBits / static_cast<size_t>(memoSlots_))
+            {
+                memoOff_ = true;
+                return false;
+            }
+            const size_t bits = static_cast<size_t>(memoSlots_) * stride;
+            if (ticks_ < bits / 1024)
+                return false;
+            memoStride_ = stride;
+            memo_.assign((bits + 63) / 64, 0);
+            return true;
+        }
 
         // The rest of the match, as a callable. It only ever lives for the length of the call it is passed to, so it
         // refers to the callable instead of owning a copy: a std::function here allocates on every step.
@@ -116,12 +164,17 @@ namespace cuff::regex
 
         bool tryMatchAt(const std::string &text, size_t startPos, MatchOutcome &out, bool requireFullConsumption)
         {
+            if (text_ != &text)
+            {
+                memo_.clear();
+                memoOff_ = false;
+            }
             text_ = &text;
             steps_ = 0;
             depth_ = 0;
             deadline_ = std::chrono::steady_clock::time_point{}; // started at the first clock check of this attempt
             groupSpans_.assign(static_cast<size_t>(groupCount_) + 1, {std::string::npos, std::string::npos});
-            namedSpans_.clear();
+            namedSpans_.assign(names_.size(), {std::string::npos, std::string::npos});
 
             size_t matchedEnd = std::string::npos;
             auto finishFn = [&](size_t pos) -> bool
@@ -148,10 +201,11 @@ namespace cuff::regex
                     out.positional[static_cast<size_t>(i - 1)] = text.substr(span.first, span.second - span.first);
             }
             out.named.clear();
-            for (auto &kv : namedSpans_)
+            for (size_t s = 0; s < names_.size(); ++s)
             {
-                if (kv.second.first != std::string::npos)
-                    out.named[kv.first] = text.substr(kv.second.first, kv.second.second - kv.second.first);
+                const auto span = namedSpans_[s];
+                if (span.first != std::string::npos)
+                    out.named[names_[s]] = text.substr(span.first, span.second - span.first);
             }
             return true;
         }
@@ -159,6 +213,7 @@ namespace cuff::regex
         void tick()
         {
             ++steps_;
+            ++ticks_;
             if (steps_ > limits_.stepLimit)
             {
                 throw cuff::RegexRuntimeError(cuff::ErrorCode::RegexStepLimitExceeded,
@@ -170,23 +225,25 @@ namespace cuff::regex
         }
 
         // The time budget, looked at every 4096 steps of either kind: a backtracking step (tick) or a character
-        // scanned in a run (matchCharRun), which is linear in the text and so does not spend the step budget.
-        void countTime()
+        // scanned in a run (matchCharRun), which is linear in the text and so does not spend the step budget. A run
+        // of ASCII counts its characters at once.
+        void countTime(size_t n = 1)
         {
-            if ((++totalSteps_ & 0xFFF) == 0)
-            {
-                const auto now = std::chrono::steady_clock::now();
-                if (deadline_ == std::chrono::steady_clock::time_point{})
-                    deadline_ = now + limits_.timeLimit;
-                if (now > deadline_ ||
-                    (limits_.operationDeadline != std::chrono::steady_clock::time_point{} && now > limits_.operationDeadline))
-                {
-                    throw cuff::RegexRuntimeError(cuff::ErrorCode::RegexTimeout,
-                                                  "pattern matching exceeded its time limit",
-                                                  loc_,
-                                                  "simplify the pattern or the input — avoid nested unbounded quantifiers");
-                }
-            }
+            const size_t before = totalSteps_;
+            totalSteps_ += n;
+            if (CUFF_UNLIKELY(((before ^ totalSteps_) >> 12) != 0))
+                checkClock();
+        }
+
+        CUFF_NOINLINE void checkClock()
+        {
+            const auto now = std::chrono::steady_clock::now();
+            if (deadline_ == std::chrono::steady_clock::time_point{})
+                deadline_ = now + limits_.timeLimit;
+            if (now > deadline_ ||
+                (limits_.operationDeadline != std::chrono::steady_clock::time_point{} && now > limits_.operationDeadline))
+                throw cuff::RegexRuntimeError(cuff::ErrorCode::RegexTimeout, "pattern matching exceeded its time limit", loc_,
+                                              "simplify the pattern or the input — avoid nested unbounded quantifiers");
         }
 
         struct DepthGuard
@@ -207,16 +264,25 @@ namespace cuff::regex
 
         bool matchSequence(RNode &seq, size_t pos, const Cont &k)
         {
-            return matchSeqAt(seq.children, 0, pos, k);
+            return matchSeqAt(seq, 0, pos, k);
         }
 
-        bool matchSeqAt(std::vector<RNodePtr> &nodes, size_t idx, size_t pos, const Cont &k)
+        bool matchSeqAt(RNode &seq, size_t idx, size_t pos, const Cont &k)
         {
-            if (idx == nodes.size())
+            if (idx == seq.children.size())
                 return k(pos);
-            RNode &node = *nodes[idx];
-            return matchNode(node, pos, [this, &nodes, idx, &k](size_t newPos)
-                             { return matchSeqAt(nodes, idx + 1, newPos, k); });
+            size_t bit = std::string::npos;
+            if (seq.memoBase >= 0 && memoReady())
+            {
+                bit = (static_cast<size_t>(seq.memoBase) + idx) * memoStride_ + pos;
+                if ((memo_[bit >> 6] >> (bit & 63)) & 1)
+                    return false;
+            }
+            const bool ok = matchNode(*seq.children[idx], pos, [this, &seq, idx, &k](size_t newPos)
+                                      { return matchSeqAt(seq, idx + 1, newPos, k); });
+            if (!ok && bit != std::string::npos)
+                memo_[bit >> 6] |= uint64_t(1) << (bit & 63);
+            return ok;
         }
 
         bool matchNode(RNode &node, size_t pos, const Cont &k)
@@ -237,9 +303,9 @@ namespace cuff::regex
             case RNodeKind::EndAnchor:
                 return matchEndAnchor(pos) && k(pos);
             case RNodeKind::Group:
-                return matchGroup(node, pos, k);
+                return matchCapture(groupSpans_, node, pos, k);
             case RNodeKind::NamedGroup:
-                return matchNamedGroup(node, pos, k);
+                return matchCapture(namedSpans_, node, pos, k);
             case RNodeKind::OneOf:
                 return matchOneOf(node, pos, k);
             case RNodeKind::Sequence:
@@ -250,13 +316,14 @@ namespace cuff::regex
             return false;
         }
 
-        bool charEquals(unsigned char textChar, const std::function<bool(unsigned char)> &test) const
+        // The test without its table (prepareForMatching makes one for every test it can), by the rule the table has.
+        bool passes(const RNode &node, unsigned char c) const
         {
-            if (test(textChar))
-                return true;
-            if (ci_ && test(toggleAsciiCase(textChar)))
-                return true;
-            return false;
+            const bool exact = node.charTest(c);
+            if (!ci_)
+                return exact;
+            const bool other = node.charTest(toggleAsciiCase(c));
+            return node.negated ? exact && other : exact || other;
         }
 
         // Where one character that passes the test ends, or npos when the character at `pos` does not pass.
@@ -295,7 +362,7 @@ namespace cuff::regex
                 return pos + len;
             }
 
-            if (node.hasBytes ? !node.bytes[ci_ ? 1 : 0].has(lead) : !charEquals(lead, node.charTest))
+            if (node.hasBytes ? !node.bytes[ci_ ? 1 : 0].has(lead) : !passes(node, lead))
                 return std::string::npos;
             return pos + 1;
         }
@@ -347,39 +414,18 @@ namespace cuff::regex
             return multiline_ && (*text_)[pos] == '\n';
         }
 
-        bool matchGroup(RNode &node, size_t pos, const Cont &k)
+        // A capture, numbered or named: its span is set before the rest of the match is tried from its end, and put
+        // back when no way through it matches.
+        bool matchCapture(std::vector<std::pair<size_t, size_t>> &spans, RNode &node, size_t pos, const Cont &k)
         {
-            int idx = node.groupIndex;
-            auto saved = groupSpans_[static_cast<size_t>(idx)];
-            bool ok = matchNode(*node.child, pos, [&](size_t endPos)
-                                {
-                groupSpans_[static_cast<size_t>(idx)] = {pos, endPos};
-                if (k(endPos)) return true;
-                return false; });
+            const size_t idx = static_cast<size_t>(node.groupIndex);
+            const auto saved = spans[idx];
+            const bool ok = matchNode(*node.child, pos, [&](size_t endPos)
+                                      {
+                spans[idx] = {pos, endPos};
+                return k(endPos); });
             if (!ok)
-                groupSpans_[static_cast<size_t>(idx)] = saved;
-            return ok;
-        }
-
-        bool matchNamedGroup(RNode &node, size_t pos, const Cont &k)
-        {
-            std::string name = node.groupName;
-            auto it = namedSpans_.find(name);
-            bool hadSaved = it != namedSpans_.end();
-            std::pair<size_t, size_t> saved = hadSaved ? it->second : std::pair<size_t, size_t>{std::string::npos, std::string::npos};
-
-            bool ok = matchNode(*node.child, pos, [&](size_t endPos)
-                                {
-                namedSpans_[name] = {pos, endPos};
-                if (k(endPos)) return true;
-                return false; });
-            if (!ok)
-            {
-                if (hadSaved)
-                    namedSpans_[name] = saved;
-                else
-                    namedSpans_.erase(name);
-            }
+                spans[idx] = saved;
             return ok;
         }
 
@@ -579,12 +625,17 @@ namespace cuff::regex
             const RNode &test = *node.child;
             const size_t least = static_cast<size_t>(node.minCount);
             const size_t most = node.maxCount < 0 ? std::string::npos : static_cast<size_t>(node.maxCount);
+            // Where what follows must begin with a byte that is not the next one, the rest is not tried.
+            const RNode::ByteSet *follow = node.hasFollow ? &node.follow[ci_ ? 1 : 0] : nullptr;
+            const std::string &text = *text_;
+            const auto mayFollow = [&](size_t at)
+            { return !follow || (at < text.size() && follow->has(static_cast<unsigned char>(text[at]))); };
             if (node.lazy)
             {
                 size_t count = 0, at = pos;
                 while (true)
                 {
-                    if (count >= least && k(at))
+                    if (count >= least && mayFollow(at) && k(at))
                         return true;
                     if (count == most)
                         return false;
@@ -599,6 +650,22 @@ namespace cuff::regex
             // The first `single` characters took one byte each, so the end of the c-th of them is pos + c; where
             // each character after those ends is kept.
             size_t count = 0, at = pos, single = 0;
+            // ASCII is read here a byte at a time from the test's table; the first byte that is not ASCII, or that the
+            // test refuses, is left to the general loop below.
+            const RNode::ByteSet *table = test.hasBytes ? &test.bytes[ci_ ? 1 : 0] : nullptr;
+            if (table || test.isAnyCodepoint)
+            {
+                const size_t stop = most == std::string::npos ? text.size() : std::min(text.size(), pos + most);
+                while (at < stop)
+                {
+                    const auto b = static_cast<unsigned char>(text[at]);
+                    if (b >= 0x80 || (table ? !table->has(b) : b == '\n'))
+                        break;
+                    ++at;
+                }
+                count = single = at - pos;
+                countTime(count);
+            }
             std::vector<size_t> ends;
             while (count != most)
             {
@@ -613,9 +680,17 @@ namespace cuff::regex
                 ++count;
                 countTime();
             }
-            for (size_t c = count + 1; c-- > least;)
-                if (k(c <= single ? pos + c : ends[c - single - 1]))
+            for (size_t c = count; c > single && c >= least; --c)
+                if (mayFollow(ends[c - single - 1]) && k(ends[c - single - 1]))
                     return true;
+            const size_t shortest = pos + least;
+            for (size_t end = pos + std::min(count, single); end >= shortest; --end)
+            {
+                if (mayFollow(end) && k(end))
+                    return true;
+                if (end == shortest)
+                    break;
+            }
             return false;
         }
 

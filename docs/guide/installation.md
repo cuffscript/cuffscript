@@ -9,7 +9,7 @@ On Windows 10 or 11 (64-bit) there is a shorter way: a release's `cuffscript-<ve
 `cuffsh`, the IDE and the examples, with nothing to build. It installs for your user account without administrator rights,
 puts `cuffc` and `cuffsh` on your `PATH`, and opens `.cuff` files in the IDE; both can be switched off on the page that lists
 them. Open a new terminal after installing, and `cuffc program.cuff` works from any folder. "CuffScript" in the Start menu has
-the IDE, the shell and the examples, and Windows' "Installed apps" removes it. Windows may warn about an installer it has not
+the IDE, the shell and the examples, and Windows' "Installed apps" removes it. Running the setup of a newer version removes the one installed first. Windows may warn about an installer it has not
 seen before; **More info** and **Run anyway** continue. What else it does is in
 [Building](../contributing/building.md#the-windows-installer).
 

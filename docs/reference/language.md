@@ -189,6 +189,8 @@ they are the same object (not merely equal in their fields).
 
 Strings inside a list or map are wrapped in double quotes and are **not** escaped, so a quote or line break inside such a string appears as it is. A list or map that contains itself shows `[...]` or `{...}` where it repeats, and very deep nesting is cut off the same way.
 
+No text of a value is longer than the [string limit](limits.md). Where the display form of a list or map would pass it, `print` writes it up to that point and `...` where it stops, and `to_str` and an f-string, whose result is a `str`, raise `E4-026`.
+
 ---
 
 ## 3. Variables and constants
@@ -810,6 +812,10 @@ ERROR: [E4-006] Runtime Error at line 3, column 9
 The tag has the form `E<category>-<nnn>`. The report gives the line and column (counted in characters, not bytes), the
 numbered source line with `^` marks under the place that went wrong and the message beside them, and for some errors a
 `hint:` after a blank line. A program that ends with an error exits with a non-zero status.
+
+A message that quotes a value of the program, such as a key that is not in a map or a text that is not a number, quotes at
+most its first 100 characters; a longer one is cut to 97 and `...`, so a message does not grow with the data. The same
+holds for `Error.message`.
 
 | Category | Meaning | Caught by `or_else` |
 | :--- | :--- | :---: |

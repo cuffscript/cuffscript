@@ -23,7 +23,7 @@ namespace cuff
                 // Plain finite decimal text only; partial parses ("12abc") and nan/inf/hex would hide bugs.
                 double d;
                 if (!textutil::parseDecimal(v.asStr(), d))
-                    throw ValueError("to_number() could not parse \"" + v.asStr() + "\" as a number", loc);
+                    throw ValueError("to_number() could not parse " + utf8::quoted(v.asStr()) + " as a number", loc);
                 return Value::makeNumber(d);
             }
             throw TypeError("to_number() cannot convert a " + valueTypeName(v.type()) + " to a number", loc);
@@ -34,7 +34,10 @@ namespace cuff
             expectArgCount("to_str", args, 1, loc);
             if (args[0].isStr())
                 return args[0];
-            return Value::makeStr(args[0].toDisplayString());
+            std::string text;
+            if (!args[0].appendDisplay(text) || text.size() > limits::kMaxStringBytes)
+                throwStringTooLarge(loc);
+            return Value::makeStr(std::move(text));
         };
 
         reg["to_boolean"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value

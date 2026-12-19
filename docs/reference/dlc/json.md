@@ -13,7 +13,7 @@ Reads and writes [JSON](https://www.json.org). An argument of the wrong type is 
 | `to_json(value [, indent])` | The value as JSON text. Without `indent` the text is compact. With `indent`, a whole number from 0 to 10 (`E4-025` otherwise), it is pretty-printed with that many spaces per level; `0` is the same as compact. |
 | `from_json(text)` | The JSON text as a number, string, boolean, list, map or `empty` (for `null`). Malformed text is `E4-025`, and the message names the offset where the text went wrong. |
 
-Nesting deeper than the [JSON limit](../limits.md) is rejected on the way in and on the way out (`E4-025`). A list or map that contains itself is rejected on the way out for the same reason.
+Nesting deeper than the [JSON limit](../limits.md) is rejected on the way in and on the way out (`E4-025`). A list or map that contains itself is rejected on the way out for the same reason. JSON text that would be longer than the [string limit](../limits.md), escapes included, is `E4-026`, and so is an array with more items than the collection limit; either is refused while it is being written or read, before it is held in full.
 
 ```cuff
 use DLC:json

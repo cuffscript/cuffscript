@@ -1,10 +1,10 @@
 # Builds cuffc and cuffsh and runs every test suite on Windows (docs/contributing/testing.md). Works in Windows
 # PowerShell 5.1 and 7.
-#   powershell -File run_all_tests.ps1 [engine] [coverage] [shell] [sandbox] [docs] [macos]      # no name: all of them
+#   powershell -File run_all_tests.ps1 [engine] [coverage] [shell] [sandbox] [patterns] [docs] [macos]      # no name: all of them
 # $env:PYTHON names the Python to use; without it, .venv\Scripts\python.exe when it exists, then python.
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Suite)
 
-$all = @('engine', 'coverage', 'shell', 'sandbox', 'docs', 'macos')
+$all = @('engine', 'coverage', 'shell', 'sandbox', 'patterns', 'docs', 'macos')
 if (-not $Suite) { $Suite = $all }
 foreach ($name in $Suite) {
     if ($all -notcontains $name) {
@@ -49,6 +49,7 @@ try {
             'coverage' { & $python tests\coverage.py }
             'shell' { & $shell -NoProfile -ExecutionPolicy Bypass -File cli\tests\run_tests.ps1 }
             'sandbox' { & $python tests\sandbox_fuzz.py .\cuffc.exe }
+            'patterns' { & $python tests\regex_fuzz.py .\cuffc.exe }
             'docs' { & $python tools\docs.py check --require-binaries }
             'macos' { & $python tests\macos\compile.py }
         }

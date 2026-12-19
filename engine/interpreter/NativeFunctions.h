@@ -124,7 +124,7 @@ namespace cuff
             expectArgCount("split", args, 2, loc);
             const std::string &text = expectStr("split", args, 0, loc);
             const PatternData &pat = expectPattern("split", args, 1, loc);
-            return makeStrList(RegexEngine::split(pat.compiled, text, loc));
+            return makeStrList(RegexEngine::split(pat.compiled, text, pat.flags(), loc));
         };
 
         reg["count"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value

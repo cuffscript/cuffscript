@@ -77,7 +77,7 @@ namespace cuff
         {
             if (const Value *v = item.asMap()->get(key))
                 return *v;
-            throw KeyError(where + " has no key \"" + key + "\"", loc, "every item needs the key that the list is sorted by");
+            throw KeyError(where + " has no key " + utf8::quoted(key), loc, "every item needs the key that the list is sorted by");
         }
         if (!item.isObject())
             throw TypeError("list_sort_by() sorts a list of maps or objects, and item " + std::to_string(at + 1) + " is a " + valueTypeName(item.type()), loc, 1,
@@ -93,7 +93,7 @@ namespace cuff
                                        "a list is sorted by a field that the whole program can see");
             return object.fields[k];
         }
-        throw CuffRuntimeError(ErrorCode::UnknownMember, where + ": class '" + object.cls->name + "' has no field '" + key + "'", loc);
+        throw CuffRuntimeError(ErrorCode::UnknownMember, where + ": class '" + object.cls->name + "' has no field '" + utf8::clip(key, utf8::kQuotedChars) + "'", loc);
     }
 
     inline void registerListDLC(std::unordered_map<std::string, NativeFn> &reg)
@@ -144,7 +144,7 @@ namespace cuff
                 const Value &v = sortKeyOf(src[i], key, i, loc);
                 const bool first = i == 0;
                 if ((!v.isNumber() && !v.isStr()) || (!first && v.type() != order[0].first->type()))
-                    throw TypeError("list_sort_by() needs all numbers or all strings to sort by; the type of \"" + key + "\" is " + valueTypeName(v.type()) + " in item " +
+                    throw TypeError("list_sort_by() needs all numbers or all strings to sort by; the type of " + utf8::quoted(key) + " is " + valueTypeName(v.type()) + " in item " +
                                         std::to_string(i + 1) + (first ? "" : " and " + valueTypeName(order[0].first->type()) + " in item 1"),
                                     loc);
                 order.emplace_back(&v, i);

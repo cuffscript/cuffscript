@@ -337,7 +337,8 @@ namespace cuff
             appendDisplay(out);
             return out;
         }
-        void appendDisplay(std::string &out) const;
+        // Gives false when the text of a list or map was cut short at the string limit, with "..." where it stops.
+        bool appendDisplay(std::string &out) const;
 
         bool strictEquals(const Value &other) const;
 
@@ -1418,7 +1419,17 @@ namespace cuff
             {
                 return std::find(active.begin(), active.end(), p) != active.end();
             }
-            bool full() const { return out.size() > limits::kMaxStringBytes; }
+            size_t cap = limits::kMaxStringBytes;
+            bool cut = false;
+
+            // Whether `n` more bytes fit under the cap; when they do not, the text is cut there.
+            bool fits(size_t n)
+            {
+                if (!cut && n <= cap && out.size() <= cap - n)
+                    return true;
+                cut = true;
+                return false;
+            }
         };
 
         inline void displayNested(const Value &v, DisplayState &st);
@@ -1437,7 +1448,7 @@ namespace cuff
                 if (i)
                     st.out += ", ";
                 displayNested(list.items[i], st);
-                if (st.full())
+                if (st.cut)
                 {
                     st.out += "...";
                     break;
@@ -1462,11 +1473,14 @@ namespace cuff
             {
                 if (i)
                     st.out += ", ";
-                st.out += '"';
-                st.out += ks[i];
-                st.out += "\": ";
-                displayNested(vs[i], st);
-                if (st.full())
+                if (st.fits(ks[i].size() + 4))
+                {
+                    st.out += '"';
+                    st.out += ks[i];
+                    st.out += "\": ";
+                    displayNested(vs[i], st);
+                }
+                if (st.cut)
                 {
                     st.out += "...";
                     break;
@@ -1481,9 +1495,12 @@ namespace cuff
             switch (v.type())
             {
             case ValueType::Str:
-                st.out += '"';
-                st.out += v.asStr();
-                st.out += '"';
+                if (st.fits(v.asStr().size() + 2))
+                {
+                    st.out += '"';
+                    st.out += v.asStr();
+                    st.out += '"';
+                }
                 return;
             case ValueType::List:
                 displayList(*v.asList(), st);
@@ -1492,8 +1509,17 @@ namespace cuff
                 displayMap(*v.asMap(), st);
                 return;
             default:
+            {
+                // An object's to_str, or a match, can be long: what does not fit is taken back.
+                const size_t before = st.out.size();
                 v.appendDisplay(st.out);
+                if (st.out.size() > st.cap)
+                {
+                    st.out.resize(before);
+                    st.cut = true;
+                }
                 return;
+            }
             }
         }
 
@@ -1604,60 +1630,83 @@ namespace cuff
 
     }
 
-    inline void Value::appendDisplay(std::string &out) const
+    inline bool Value::appendDisplay(std::string &out) const
     {
         switch (type())
         {
         case ValueType::Empty:
             out += "empty";
-            return;
+            return true;
         case ValueType::Number:
             appendCuffNumber(out, asNumber());
-            return;
+            return true;
         case ValueType::Str:
             out += asStr();
-            return;
+            return true;
         case ValueType::Boolean:
             out += asBool() ? "true" : "false";
-            return;
+            return true;
         case ValueType::List:
-        {
-            detail::DisplayState st;
-            detail::displayList(*asList(), st);
-            out += st.out;
-            return;
-        }
         case ValueType::Map:
         {
             detail::DisplayState st;
-            detail::displayMap(*asMap(), st);
-            out += st.out;
-            return;
+            if (isList())
+                detail::displayList(*asList(), st);
+            else
+                detail::displayMap(*asMap(), st);
+            if (out.empty())
+                out = std::move(st.out);
+            else
+                out += st.out;
+            return !st.cut;
         }
         case ValueType::Match:
             if (!asMatch()->matched)
             {
                 out += "empty";
-                return;
+                return true;
             }
             out += "<match \"";
             out += asMatch()->wholeMatch;
             out += "\">";
-            return;
+            return true;
         case ValueType::Pattern:
             out += asPattern()->display();
-            return;
+            return true;
         case ValueType::Object:
             if (ObjectDisplayHook *hook = activeObjectDisplay())
             {
                 hook->display(*this, out);
-                return;
+                return true;
             }
             out += '<';
             out += asObject()->cls->name;
             out += '>';
-            return;
+            return true;
         }
+        return true;
+    }
+
+    // A value as a message shows it: its display text clipped as utf8::clip does, with a list or map built no further
+    // than the part that is kept.
+    CUFF_COLD inline std::string messageText(const Value &v)
+    {
+        if (v.isStr())
+            return utf8::clip(v.asStr(), utf8::kQuotedChars);
+        std::string out;
+        if (v.isList() || v.isMap())
+        {
+            detail::DisplayState st;
+            st.cap = 4 * utf8::kQuotedChars;
+            if (v.isList())
+                detail::displayList(*v.asList(), st);
+            else
+                detail::displayMap(*v.asMap(), st);
+            out = std::move(st.out);
+        }
+        else
+            v.appendDisplay(out);
+        return utf8::clip(out, utf8::kQuotedChars);
     }
 
     inline bool Value::strictEquals(const Value &other) const

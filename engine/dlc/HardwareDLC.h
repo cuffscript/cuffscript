@@ -271,7 +271,7 @@ namespace cuff
                 unsupported("hw_sensor", "sensor", "", loc);
             const double v = host("hw_sensor", "sensor", [&] { return h.sensor(name); }, loc);
             if (!std::isfinite(v))
-                failed("hw_sensor", "the host gave no number for \"" + name + "\"", loc);
+                failed("hw_sensor", "the host gave no number for " + utf8::quoted(name), loc);
             return Value::makeNumber(v);
         }
 
@@ -319,7 +319,7 @@ namespace cuff
             const std::string &part = expectStr("hw_supports", args, 0, loc);
             if (std::find_if(std::begin(kParts), std::end(kParts), [&](const char *p) { return part == p; }) == std::end(kParts))
                 throw ValueError("hw_supports() expects one of \"battery\", \"button\", \"led\", \"beep\", \"screen_text\", \"serial\", \"sensor\", "
-                                 "\"pin\", \"pwm\", \"analog\", got \"" + part + "\"",
+                                 "\"pin\", \"pwm\", \"analog\", got " + utf8::quoted(part),
                                  loc);
             if (!given(h, part))
                 return Value::makeBool(false);

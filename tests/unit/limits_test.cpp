@@ -149,6 +149,29 @@ int main()
              "if code is not \"E4-026\" or length(s) is not 67108864 or s[-1] is not \"a\" do:\n    number bad = 1 / 0\nend\n");
     expectError("oversized range", "use DLC:list\nprint(list_range(1, 1000000000))\n", "E4-026");
     expectError("repeat_str too large", "use DLC:string\nprint(str_repeat(\"abcdefgh\", 1000000000))\n", "E4-026");
+    // Text that grows as it is written is held to the string limit while it is written, not checked once it is whole:
+    // 23 million control characters are 138 million bytes of JSON.
+    expectError("to_json whose escapes pass the limit",
+                "use DLC:string\nuse DLC:json\nstr c = str_repeat(str_from_char_code(1), 23000000)\nstr j = to_json(c)\n", "E4-026");
+    expectError("to_str of a list whose display passes the limit",
+                "use DLC:string\nstr s = str_repeat(\"a\", 70000000)\nstr t = to_str([s, s])\n", "E4-026");
+    expectError("an f-string of the same",
+                "use DLC:string\nstr s = str_repeat(\"a\", 70000000)\nlist l = [s, s]\nstr t = f\"{l}\"\n", "E4-026");
+    expectError("replace whose rest of the text passes the limit",
+                "use DLC:string\nstr text = \"a\" + str_repeat(\"b\", 70000000)\nstr r = replace(text, p\"a\", str_repeat(\"c\", 70000000))\n", "E4-026");
+    expectError("csv_write of a row of many large fields",
+                "use DLC:string\nuse DLC:csv\nstr s = str_repeat(\"a\", 50000000)\nlist row = []\nloop repeat number i = 1 ~ 1000 do:\n    add s to row\nend\n"
+                "str t = csv_write([row])\n", "E4-026");
+    {
+        // A value quoted in a message is cut short, so the report does not grow with it.
+        auto r = runSource("use DLC:string\nnumber n = to_number(str_repeat(\"a\", 1000000))\n");
+        check(!r.success && r.error.find("[E4-025]") != std::string::npos && r.error.size() < 600 && r.error.find("...") != std::string::npos,
+              "a message quotes 100 characters of a long value, got " + std::to_string(r.error.size()) + " bytes");
+        auto k = runSource("map m = {\"a\": 1}\nstr key = \"\"\nloop repeat number i = 1 ~ 300 do:\n    key = key + \"\xEA\xB0\x80\"\nend\nany v = m[key]\n");
+        const size_t q = k.error.find("key \"");
+        check(!k.success && q != std::string::npos && k.error.compare(q + 5 + 97 * 3, 4, "...\"") == 0,
+              "a quoted value is cut between characters, not inside one: " + k.error.substr(0, 200));
+    }
     expectError("index beyond exact range", "list a = [1]\nprint(a[1000000000000000000000000000000])\n", "E4-025");
 
     // ---- legitimate large inputs must keep working ----

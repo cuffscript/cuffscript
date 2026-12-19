@@ -178,7 +178,7 @@ int main() {
     // split
     {
         auto p = eng.compile(",[sp]*", loc);
-        auto parts = eng.split(p, "apple, banana,cherry", loc);
+        auto parts = eng.split(p, "apple, banana,cherry", Flags{}, loc);
         check(parts.size() == 3, "split into 3 parts, got " + std::to_string(parts.size()));
         if (parts.size() == 3) {
             check(parts[0] == "apple", "part0 = apple, got " + parts[0]);
@@ -302,7 +302,7 @@ int main() {
 
         cuff::ErrorCode steps = cuff::ErrorCode::InternalError;
         try {
-            RegexMatcher m(p->root, p->groupCount, false, false, loc, RegexLimits());
+            RegexMatcher m(*p, false, false, loc, RegexLimits());
             MatchOutcome out;
             m.fullMatch(text, out);
         } catch (cuff::RegexRuntimeError &e) { steps = e.code; }
@@ -313,7 +313,7 @@ int main() {
             RegexLimits limits;
             limits.stepLimit = static_cast<size_t>(-1);                                   // only the clock may stop it
             limits.operationDeadline = std::chrono::steady_clock::now() - std::chrono::seconds(1); // already past
-            RegexMatcher m(p->root, p->groupCount, false, false, loc, limits);
+            RegexMatcher m(*p, false, false, loc, limits);
             MatchOutcome out;
             m.fullMatch(text, out);
         } catch (cuff::RegexRuntimeError &e) { time = e.code; }
@@ -364,6 +364,55 @@ int main() {
         MatchOutcome out;
         check(eng.search(p, "\xEC\x95\x88\xEB\x85\x95 \xED\x95\x98\xEC\x84\xB8\xEC\x9A\x94", 0, Flags{}, loc, out),
               "[edge] treats non-ASCII letters as word characters");
+    }
+
+    // ---- flags reach every operation, and a negated set ignores case in both directions ----
+    {
+        auto p = eng.compile("x", loc);
+        auto parts = eng.split(p, "aXbxc", Flags::parse("i"), loc);
+        check(parts.size() == 3, "split honours the i flag, got " + std::to_string(parts.size()) + " parts");
+        auto q = eng.compile("[end]", loc);
+        check(eng.count(q, "a\nb", Flags::parse("m"), loc) == 2, "count honours the m flag");
+    }
+    {
+        auto p = eng.compile("[!ab]", loc);
+        MatchOutcome out;
+        check(!eng.fullMatch(p, "a", true, loc, out), "[!ab] with i refuses a");
+        check(!eng.fullMatch(p, "A", true, loc, out), "[!ab] with i refuses A");
+        check(eng.fullMatch(p, "C", true, loc, out), "[!ab] with i takes C");
+        auto q = eng.compile("[!up]", loc);
+        check(!eng.fullMatch(q, "a", true, loc, out), "[!up] with i refuses a, whose other case is upper");
+    }
+
+    // ---- after an empty match the next search begins one character on, never inside a character ----
+    {
+        const std::string text = "\xEA\xB0\x80\xEB\x82\x98"; // two Hangul syllables of three bytes each
+        auto p = eng.compile("[num]*", loc);
+        check(eng.count(p, text, Flags{}, loc) == 3, "empty matches over two characters: 3");
+        check(eng.replace(p, text, "-", Flags::parse("g"), loc) == "-\xEA\xB0\x80-\xEB\x82\x98-",
+              "replacing empty matches keeps each character whole");
+        auto q = eng.compile("1*", loc);
+        check(eng.replace(q, "\xEA\xB0\x80" "1" "\xEB\x82\x98", "-", Flags::parse("g"), loc) == "-\xEA\xB0\x80--\xEB\x82\x98-",
+              "an empty match right after a match is replaced too, as in JavaScript");
+    }
+
+    // ---- what follows a repeat, and failures recorded, change no answer and keep many repeats in budget ----
+    {
+        auto p = eng.compile("[start]<a:[any]+> <b:[any]+> <c:[any]+> <d:[any]+> <e:[any]+> <f:[any]+>X[end]", loc);
+        std::string line;
+        for (int k = 0; k < 60; ++k)
+            line += "word ";
+        line += "end";
+        MatchOutcome out;
+        bool found = true;
+        try { found = eng.search(p, line, 0, Flags{}, loc, out); } catch (cuff::RegexRuntimeError &) { found = true; }
+        check(!found, "six [any]+ split by spaces on a line that does not fit: no match, within the budget");
+        auto q = eng.compile("[start]<a:[any]+> <b:[any]+> <c:[any]+> <d:[any]+> <e:[any]+> <f:[any]+> end[end]", loc);
+        check(eng.search(q, line, 0, Flags{}, loc, out) && out.named["f"] == "word" && out.named["a"].size() == 54 * 5 + 4,
+              "the same on a line that fits takes the greedy split");
+        auto r = eng.compile("<k:[let]+>=<v:[num]+>(;<k:[let]+>=<v:[num]+>)*", loc);
+        check(eng.fullMatch(r, "a=1;bb=22;c=3", false, loc, out) && out.named["k"] == "c" && out.named["v"] == "3",
+              "a name given twice keeps its last capture");
     }
 
     std::cout << "\n" << pass << " passed, " << fail << " failed\n";

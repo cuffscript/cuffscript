@@ -15,18 +15,8 @@
 namespace cuff::regex
 {
 
-    struct CompiledPattern
-    {
-        RNodePtr root;
-        int groupCount = 0;
-        std::string source;
-        // The bytes a match can begin with, exactly and with ASCII case ignored; meaningless when `canBeEmpty`.
-        RNode::ByteSet first[2];
-        bool canBeEmpty = true;
-    };
-
     // Works out, once, what matching then only looks up: each character test as a table of the bytes it accepts.
-    inline void prepareForMatching(RNode &node)
+    CUFF_NOINLINE inline void prepareForMatching(RNode &node)
     {
         if (node.kind == RNodeKind::CharTest && node.charTest && !node.isAnyCodepoint && node.multiByteLiteral.empty())
         {
@@ -34,9 +24,12 @@ namespace cuff::regex
             {
                 const auto c = static_cast<unsigned char>(b);
                 const bool exact = node.charTest(c);
+                const bool other = node.charTest(toggleAsciiCase(c));
                 if (exact)
                     node.bytes[0].add(c);
-                if (exact || node.charTest(toggleAsciiCase(c)))
+                // With case ignored a letter is in a set when either of its cases is, and so it is out of a negated
+                // set when either of its cases is: [!a] takes neither a nor A.
+                if (node.negated ? exact && other : exact || other)
                     node.bytes[1].add(c);
             }
             node.hasBytes = true;
@@ -50,7 +43,7 @@ namespace cuff::regex
     // The bytes that a match of `node` can begin with, added to `out` (exactly, and with case ignored); true when it
     // can match without taking a byte, so that what follows it can begin the match too. Anything not known for sure
     // adds every byte.
-    inline bool firstBytes(const RNode &node, RNode::ByteSet out[2])
+    CUFF_NOINLINE inline bool firstBytes(const RNode &node, RNode::ByteSet out[2])
     {
         auto every = [&]()
         {
@@ -120,6 +113,93 @@ namespace cuff::regex
         return true;
     }
 
+
+    // Sets RNode::follow on each repeat of one character test: `follow` holds the bytes that what comes after `node`
+    // begins with, and `open` is true when what comes after can take no byte at all (the end of the pattern, an
+    // anchor, something optional), in which case nothing is known.
+    CUFF_NOINLINE inline void assignFollow(RNode &node, const RNode::ByteSet follow[2], bool open)
+    {
+        switch (node.kind)
+        {
+        case RNodeKind::Sequence:
+        {
+            RNode::ByteSet after[2] = {follow[0], follow[1]};
+            bool afterOpen = open;
+            for (size_t k = node.children.size(); k-- > 0;)
+            {
+                RNode &c = *node.children[k];
+                assignFollow(c, after, afterOpen);
+                RNode::ByteSet first[2];
+                if (firstBytes(c, first))
+                {
+                    after[0].addAll(first[0]);
+                    after[1].addAll(first[1]);
+                }
+                else
+                {
+                    after[0] = first[0];
+                    after[1] = first[1];
+                    afterOpen = false;
+                }
+            }
+            return;
+        }
+        case RNodeKind::Group:
+        case RNodeKind::NamedGroup:
+            if (node.child)
+                assignFollow(*node.child, follow, open);
+            return;
+        case RNodeKind::Quantified:
+        {
+            if (!node.child)
+                return;
+            if (node.child->kind == RNodeKind::CharTest && !open)
+            {
+                node.follow[0] = follow[0];
+                node.follow[1] = follow[1];
+                node.hasFollow = true;
+            }
+            // Inside, the child is followed by another of itself or by what follows the repeat. The parser wraps every
+            // single item in a repeat of exactly one, which is followed by what follows it alone.
+            if (node.minCount == 1 && node.maxCount == 1)
+            {
+                assignFollow(*node.child, follow, open);
+                return;
+            }
+            RNode::ByteSet inner[2] = {follow[0], follow[1]};
+            const bool childEmpty = firstBytes(*node.child, inner);
+            assignFollow(*node.child, inner, open || childEmpty);
+            return;
+        }
+        default:
+            return;
+        }
+    }
+
+    // Gives each named capture its slot (RNode::groupIndex), one for each name, and each Sequence that is inside no
+    // repeat its slots in the record of failures (RNode::memoBase). The repeat of exactly one that the parser wraps every
+    // single item in is no repeat: what follows its item is what follows it.
+    CUFF_NOINLINE inline void numberNodes(RNode &node, bool fixed, CompiledPattern &out)
+    {
+        if (node.kind == RNodeKind::NamedGroup)
+        {
+            const auto at = std::find(out.names.begin(), out.names.end(), node.groupName);
+            node.groupIndex = static_cast<int>(at - out.names.begin());
+            if (at == out.names.end())
+                out.names.push_back(node.groupName);
+        }
+        if (node.kind == RNodeKind::Sequence && fixed)
+        {
+            node.memoBase = out.memoSlots;
+            out.memoSlots += static_cast<int>(node.children.size());
+        }
+        const bool inside = fixed && (node.kind != RNodeKind::Quantified || (node.minCount == 1 && node.maxCount == 1));
+        if (node.child)
+            numberNodes(*node.child, inside, out);
+        for (const RNodePtr &c : node.children)
+            numberNodes(*c, inside, out);
+    }
+
     // Parses `pattern` into a CompiledPattern, applying the pattern size limit. Pattern literals are compiled with
     // this when the program is parsed; RegexEngine::compile adds a cache for patterns built at run time.
     inline std::shared_ptr<CompiledPattern> compilePattern(const std::string &pattern, const cuff::SourceLocation &loc)
@@ -135,6 +215,9 @@ namespace cuff::regex
         auto compiled = std::make_shared<CompiledPattern>();
         prepareForMatching(*root);
         compiled->canBeEmpty = firstBytes(*root, compiled->first);
+        const RNode::ByteSet none[2];
+        assignFollow(*root, none, true);
+        numberNodes(*root, true, *compiled);
         compiled->root = root;
         compiled->groupCount = groupCount;
         compiled->source = pattern;
@@ -183,8 +266,7 @@ namespace cuff::regex
         static bool fullMatch(const std::shared_ptr<CompiledPattern> &pat, const std::string &text,
                               const Flags &flags, const cuff::SourceLocation &loc, MatchOutcome &out)
         {
-            RegexMatcher matcher(pat->root, pat->groupCount, flags.caseInsensitive, flags.multiline, loc,
-                                 limitsUntil(deadlineFor(text)));
+            RegexMatcher matcher(*pat, flags.caseInsensitive, flags.multiline, loc, limitsUntil(deadlineFor(text)));
             return matcher.fullMatch(text, out);
         }
 
@@ -216,7 +298,7 @@ namespace cuff::regex
                 if (spans.size() >= limits::kMaxCollectionItems)
                     throwTooManyMatches(loc);
                 spans.emplace_back(out.start, out.end);
-                pos = (out.end > out.start) ? out.end : out.end + 1;
+                pos = nextFrom(text, out);
             }
             return spans;
         }
@@ -235,7 +317,7 @@ namespace cuff::regex
                 if (results.size() >= limits::kMaxCollectionItems)
                     throwTooManyMatches(loc);
                 results.push_back(out);
-                pos = (out.end > out.start) ? out.end : out.end + 1;
+                pos = nextFrom(text, out);
             }
             return results;
         }
@@ -254,31 +336,29 @@ namespace cuff::regex
                 MatchOutcome out;
                 if (!searchUntil(pat, text, pos, flags, loc, out, deadline))
                     break;
-                if (result.size() + (out.start - pos) + replacement.size() > limits::kMaxStringBytes)
+                // The text before the match and the replacement, and after an empty match the character it stands before.
+                const size_t next = nextFrom(text, out);
+                const size_t after = out.end == out.start ? std::min(next, text.size()) - out.end : 0;
+                if (result.size() + (out.start - pos) + replacement.size() + after > limits::kMaxStringBytes)
                     throwResultTooLarge(loc);
                 result.append(text, pos, out.start - pos);
                 result.append(replacement);
+                result.append(text, out.end, after);
                 replacedOnce = true;
-                if (out.end > out.start)
-                {
-                    pos = out.end;
-                }
-                else
-                {
-                    if (out.end < text.size())
-                        result += text[out.end];
-                    pos = out.end + 1;
-                }
+                pos = next;
             }
             if (pos < text.size())
+            {
+                if (result.size() + (text.size() - pos) > limits::kMaxStringBytes)
+                    throwResultTooLarge(loc);
                 result.append(text, pos, text.size() - pos);
+            }
             return result;
         }
 
         static std::vector<std::string> split(const std::shared_ptr<CompiledPattern> &pat, const std::string &text,
-                                        const cuff::SourceLocation &loc)
+                                        Flags flags, const cuff::SourceLocation &loc)
         {
-            Flags flags;
             flags.global = true;
             std::vector<std::string> pieces;
             const auto deadline = deadlineFor(text);
@@ -291,7 +371,7 @@ namespace cuff::regex
                     break;
                 if (out.end == out.start)
                 {
-                    pos = out.end + 1;
+                    pos = nextFrom(text, out);
                     continue;
                 }
                 if (pieces.size() >= limits::kMaxCollectionItems)
@@ -300,6 +380,8 @@ namespace cuff::regex
                 segmentStart = out.end;
                 pos = out.end;
             }
+            if (pieces.size() >= limits::kMaxCollectionItems)
+                throwTooManyMatches(loc);
             pieces.push_back(text.substr(segmentStart));
             return pieces;
         }
@@ -318,12 +400,23 @@ namespace cuff::regex
                 if (!searchUntil(pat, text, pos, f, loc, out, deadline))
                     break;
                 ++n;
-                pos = (out.end > out.start) ? out.end : out.end + 1;
+                pos = nextFrom(text, out);
             }
             return n;
         }
 
     private:
+        // Where the search for the next match begins: at the end of this one, or after an empty match one character
+        // further, so that no match, and no replacement, falls inside a character of several bytes.
+        static size_t nextFrom(const std::string &text, const MatchOutcome &out)
+        {
+            if (out.end > out.start)
+                return out.end;
+            if (out.end >= text.size())
+                return out.end + 1;
+            return out.end + std::min(cuff::utf8::seqLen(static_cast<unsigned char>(text[out.end])), text.size() - out.end);
+        }
+
         using Clock = std::chrono::steady_clock;
         static constexpr int kBaseTimeMs = 5000;
         static constexpr int kTimeMsPerMiB = 2000;
@@ -347,7 +440,7 @@ namespace cuff::regex
         static bool searchUntil(const std::shared_ptr<CompiledPattern> &pat, const std::string &text, size_t fromPos,
                          const Flags &flags, const cuff::SourceLocation &loc, MatchOutcome &out, Clock::time_point deadline)
         {
-            RegexMatcher matcher(pat->root, pat->groupCount, flags.caseInsensitive, flags.multiline, loc, limitsUntil(deadline));
+            RegexMatcher matcher(*pat, flags.caseInsensitive, flags.multiline, loc, limitsUntil(deadline));
             return matcher.search(text, fromPos, out, pat->canBeEmpty ? nullptr : &pat->first[flags.caseInsensitive ? 1 : 0]);
         }
 
