@@ -2515,8 +2515,9 @@ from before the libraries counted calls 5.1% fewer; that arrangement of the loop
   (`make CUFF=...`). It uses the engine's tokenizer, parser and syntax-tree printer directly, so each change to the grammar had to
   be matched by a change there, and each build of it had to name the engine it was built against. It moved to `formatter/`,
   beside `cli/`, with its own build scripts, tests, README and workflow, and the engine's version. A repository of tools (the
-  formatter with the VS Code extension) was considered and not chosen: the extension is TypeScript, built and published on its
-  own, and the formatter would still have depended on the engine's headers.
+  formatter with the VS Code extension) was considered and not chosen: the extension is published to the editor's marketplace
+  with versions of its own, and the formatter would still have depended on the engine's headers. The extension runs the
+  installed `cufffmt` instead of carrying a copy.
 - **Proof instead of rules.** The rules decide the indentation of each row and the space between its pieces; the checks decide
   whether the result is written. The input and the result must parse, give the same tokens (apart from `INDENT` and `DEDENT`)
   and the same tree as `ASTPrinter` prints it, differ only in whitespace, and format to themselves. The first version of the
