@@ -1,14 +1,15 @@
 # Testing
 
-There are three test suites, one tool test and one documentation check. All of them run in CI; `.github/workflows/` says which on what.
+There are four test suites, one tool test and one documentation check. All of them run in CI; `.github/workflows/` says which on what.
 
 | Suite | What it covers | Run it with |
 | :--- | :--- | :--- |
 | Engine and language | `tests/`: unit tests, success cases, error cases, the examples | `bash tests/run.sh` |
 | Shell | `cli/tests/`: the interactive shell, on a real pseudo-terminal | `cli/tests/run_tests.sh` |
+| Formatter | `formatter/tests/`: `cufffmt` on its own cases and on every program of the repository | `python3 formatter/tests/run.py formatter/cufffmt` |
 | Documentation | Generated pages, links, the examples in the docs | `python3 tools/docs.py check` |
 
-Build first: `make` for the first two, plus `cli/build.sh` for the shell tests.
+Build first: `make` for the first two, plus `cli/build.sh` for the shell tests and `formatter/build.sh` for the formatter's.
 
 ## Everything at once
 
@@ -20,13 +21,14 @@ bash run_all_tests.sh               # Linux, macOS
 powershell -File run_all_tests.ps1  # Windows
 ```
 
-It builds `cuffc` and `cuffsh`, runs each suite of this page in turn and ends with a table of the results. The names of suites run only those: `bash run_all_tests.sh engine docs`.
+It builds `cuffc`, `cuffsh` and `cufffmt`, runs each suite of this page in turn and ends with a table of the results. The names of suites run only those: `bash run_all_tests.sh engine docs`.
 
 | Suite | Runs |
 | :--- | :--- |
 | `engine` | [The engine and language suite](#the-engine-and-language-suite) |
 | `coverage` | [What the tests leave out](#what-the-tests-leave-out) |
 | `shell` | [The shell suite](#the-shell-suite) |
+| `formatter` | [The formatter suite](#the-formatter-suite) |
 | `sandbox` | [The sandbox on random paths](#the-sandbox-on-random-paths) |
 | `patterns` | [Patterns against Python](#patterns-against-python) |
 | `docs` | [The documentation checks](#documentation-checks) |
@@ -143,6 +145,25 @@ suites need a Unix pseudo-terminal and assert Unix behaviour (the terminal modes
 checks and the manual checklist it prints at the end cover the shell. CI runs the native checks on Windows
 (`.github/workflows/repl-test.yaml`).
 
+## The formatter suite
+
+```sh
+formatter/build.sh
+python3 formatter/tests/run.py formatter/cufffmt [--variants N] [--seed S]
+```
+
+`run.py` needs only the Python standard library. It has four parts, and any failure makes the exit status 1:
+
+| Part | What it requires |
+| :--- | :--- |
+| cases | Each `formatter/tests/cases/NAME.cuff` formats to `NAME.expected`, and `NAME.expected` is left as it is. |
+| corpus | Every program under `examples/` and `tests/` that parses is already formatted, so the house style of the repository and the formatter's rules cannot drift apart. `formatter/tests/unformatted.txt` lists the programs left unformatted on purpose (a test of how the engine reads tabs, say); each must still format without a failed check, and one that is formatted after all must be taken out of the list. A file that does not parse (the error cases) must be refused with the engine's syntax error; a refusal by one of the [checks](../reference/cufffmt.md#how-a-result-is-checked) is a bug in the formatter. |
+| variants | Each formatted corpus program is written again with other whitespace between its tokens: two-space or tab indentation, more spaces where there is one, spaces at the ends of lines, CRLF line ends. A small scanner finds the strings, patterns and comments first, and nothing inside them changes, nor a line that starts inside one, nor the indentation of a line that opens a block comment. Formatting a variant must give the program back. `--variants` sets how many per program (4 by default) and `--seed` gives other ones; the summary line says how many were compared and how many the engine refused to parse. |
+| command | The options, the exit status, standard input, the refusal of several files without `-i` or `--check`, rewriting in place (only files that change, never one that does not parse or is not `.cuff`, nothing left behind), CRLF and a byte order mark kept, and a file in the way of the temporary file. |
+
+A new test program that is not formatted fails the corpus part: run `cufffmt -i` on it. A change to the rules that is meant
+to change the house style needs the same over the whole repository, and the expected files of `cases/` again.
+
 ## Documentation checks
 
 `python3 tools/docs.py check` verifies the documentation against the code and runs its examples. [Documentation](documentation.md#what-the-check-covers) lists what it looks at.
@@ -173,7 +194,8 @@ g++ -std=c++17 -O1 -g -fsanitize=thread -pthread -I. tests/unit/threads_test.cpp
 g++ -std=c++17 -O1 -g -fsanitize=thread -pthread -I. tests/unit/tasks_test.cpp -o /tmp/tasks && /tmp/tasks
 ```
 
-The `Sanitizers` workflow runs the first two of these on every change to the engine or the tests. MinGW has no sanitizers, so neither is
+The `Sanitizers` workflow runs the first two of these on every change to the engine or the tests; `Formatter Build and Test`
+runs [the formatter suite](#the-formatter-suite) on a `cufffmt` built with the same flags. MinGW has no sanitizers, so neither is
 available through `run.ps1`.
 
 ## The machine's other routes
@@ -256,11 +278,11 @@ EXCLUDED_DLC="network hardware" bash tests/run.sh
 A test that stops because one of them is unknown (`use DLC:network` is `E5-004`, or `--hardware` is not an option) is counted as
 left out, and every other test must pass exactly as in the full build. A unit test that names one of the libraries is not built.
 The runner first checks that the binary really is without them, so a binary built without `EXCLUDE_DLC` cannot pass for one.
-`Build and test` runs this on Linux with every library that can be left out left out.
+`Build and Test` runs this on Linux with every library that can be left out left out; `REPL Build and Test` builds `cuffsh` without `network` and `hardware`.
 
 ## macOS without a Mac
 
-`tests/macos/compile.py` compiles and links `cuffc`, `cuffsh`, the embedding example and every unit test for macOS, for Apple silicon and
+`tests/macos/compile.py` compiles and links `cuffc`, `cuffsh`, `cufffmt`, the embedding example and every unit test for macOS, for Apple silicon and
 for Intel, on Windows or Linux. It uses [Zig](https://ziglang.org), whose C++ compiler is Clang with the macOS headers and libc++:
 
 ```sh

@@ -121,6 +121,23 @@ measurements and the alternatives that were tried.
 - **One class for hosts, `Engine`, and one kind of value.** A stack of slots as in Lua's API suits C, where a value cannot be held; in C++ it can. [72]
 - **Every text given to one engine is part of one program,** so a later text cannot declare a name again. [78]
 
+## The tools
+
+- **The formatter lives beside the engine and is built from its headers.** It scans with the tokenizer's own functions and checks
+  with the parser and the syntax-tree printer, so a change to the grammar reaches it in the same commit, and its version is the
+  engine's. [91]
+- **A formatted file is proved, not trusted.** The result must parse to the same tokens and the same tree, differ only in
+  whitespace and be stable; anything else is refused and left as it was. Rules can be wrong; a refused file costs a report, a
+  changed program costs a bug. [91]
+- **The formatter keeps every line where it is.** Line numbers are what an error report and `err.line` name, and the engine allows
+  a line break only in some places, so joining or wrapping lines would change both. [91]
+- **The repository is formatted by its own formatter,** and a test fails on a program that is not, so the house style is one set
+  of rules and not a habit. [91]
+- **One version for everything, set in one place.** The programs are thin over the engine, so a number of their own would say
+  nothing the engine's does not. `VERSION.txt` at the root holds it; `engine/Version.h` keeps a copy, so that `engine/` works
+  with nothing but its own folder, and `npm/package.json` another, because npm reads nothing else. `sync-version.py` writes
+  both and the documentation check compares them. [91]
+
 ## How a change is judged
 
 - **Count instructions, not seconds,** for anything the loop of the machine runs: two runs of one binary differ by up to 5% in time. The

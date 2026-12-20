@@ -7,6 +7,12 @@ name: Build and Test
         paths-ignore:
             - "docs/CHANGELOG.md"
             - ".workflowignore"
+            # The formatter and the IDE have workflows of their own, and nothing here builds them.
+            - "formatter/**"
+            - "ide/**"
+            - ".github/workflows/formatter-test.yaml"
+            - ".github/workflows/ide-build.yaml"
+            - ".github/workflows/repl-test.yaml"
     pull_request: null # no paths-ignore: the rules of main require these jobs, and a pull request would wait for them
 
 permissions:
@@ -79,9 +85,6 @@ jobs:
                     all=$(sed -n 's/^DLC_NAMES = //p' engine/dlc/libraries.txt) # every library that can be left out
                     make -B TARGET=cuffc-reduced EXCLUDE_DLC="$all"
                     EXCLUDED_DLC="$all" CUFFC=./cuffc-reduced bash tests/run.sh
-                    EXCLUDE_DLC="network hardware" bash cli/build.sh
-                    ./cli/cuffsh --help | grep -q -- --no-filesystem
-                    ! ./cli/cuffsh --help | grep -q -- --hardware
 
     build-and-test-windows:
         needs: ignore
@@ -124,20 +127,12 @@ jobs:
                 shell: pwsh
                 run: python tests/regex_fuzz.py ./cuffc.exe
             -
-                name: Build the interactive shell
-                shell: cmd
-                run: cli\build.bat
-            -
                 name: Build without some libraries
                 shell: cmd
                 run: |
                     mingw32-make -f Makefile.win -B TARGET=cuffc-reduced.exe EXCLUDE_DLC="network hardware"
                     if errorlevel 1 exit /b 1
                     cuffc-reduced.exe --help | findstr /c:"--hardware" && exit /b 1
-                    set "EXCLUDE_DLC=network hardware"
-                    call cli\build.bat
-                    if errorlevel 1 exit /b 1
-                    cli\cuffsh.exe --help | findstr /c:"--hardware" && exit /b 1
                     exit /b 0
 
     build-android:

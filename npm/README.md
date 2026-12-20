@@ -1,8 +1,8 @@
 # cuffscript-wasm
 
 Prebuilt WebAssembly build of the [CuffScript](https://github.com/cuffscript/cuffscript)
-language engine (tokenizer → parser → bytecode compiler → machine), compiled with
-[Emscripten](https://emscripten.org) from `engine/` and `wasm/bindings.cpp` in
+language engine (tokenizer → parser → bytecode compiler → machine) and its formatter, compiled with
+[Emscripten](https://emscripten.org) from `engine/`, `formatter/` and `wasm/bindings.cpp` in
 the main repository.
 
 It contains `cuffscript.mjs` (an ES module) and `cuffscript.wasm` (the compiled
@@ -43,6 +43,8 @@ then pass the entry file's directory as `scriptDir`.
 | `mod.cuffRun(source, scriptDir)` | Parses and runs the program. `scriptDir` is the directory in the virtual file system that `use <name> from <path>` is resolved against. Returns `{ success, error, exited, exitStatus }`; on failure `error` is the complete report, with the source line and a caret. |
 | `mod.cuffDump(source)` | Parses without running and writes the token and syntax-tree dump through `print`. Returns `{ success, error, exited, exitStatus }`. |
 | `mod.cuffBytecode(source, scriptDir)` | Runs the script and writes each piece of bytecode through `print` at the moment it is compiled, in order with what the program prints, like `cuffc --bytecode`. Returns `{ success, error, exited, exitStatus }`. |
+| `mod.cuffFormat(source)` | Formats the source as [`cufffmt`](https://github.com/cuffscript/cuffscript/blob/main/docs/reference/cufffmt.md) does, with the same checks; nothing is run or printed. Returns `{ success, text, error }`: the formatted source, or on failure the reason (a syntax error with its source line, or a failed check) and an empty `text`. |
+| `mod.cuffVersion()` | The version of the engine in the module, such as `"6.11.0"`; the package's own version. |
 | `mod.FS` | Emscripten's virtual file system, for the files of a multi-file project. |
 
 The module configuration takes `print` (called once per line a program prints), `printErr`, `stdin` (called once per byte that `input()` reads; return a byte from 0 to 255, or `null` at the end of the input) and `locateFile` (to fetch the `.wasm` file from somewhere else). Full types: `dist/cuffscript.d.ts`.

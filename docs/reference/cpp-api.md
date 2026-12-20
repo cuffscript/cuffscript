@@ -15,6 +15,7 @@ a host, read [Embedding the engine](../guide/embedding.md); [`examples/embedding
 | `engine/common/CuffError.h` | The error classes the engine throws internally. |
 | `engine/common/Limits.h` | The `cuff::limits` constants. |
 | `engine/common/SourceText.h` | `SourceText`, `SourceRef` and `makeSourceRef`. |
+| `engine/Version.h` | `kVersion` and its parts (see [the version](#the-version)); `CuffEngine.h` includes it. |
 
 ## `cuff::Engine`
 
@@ -229,7 +230,26 @@ trailing text and overflow. The flags themselves are described on the [`cuffc`](
 `engine/common/Limits.h` defines the constants in `cuff::limits` that bound a program (sizes, depths, recursion, tasks, pattern work, HTTP). The values and the error each one raises are on the
 [limits](limits.md) page, which is generated from that header.
 
+## The version
+
+`engine/Version.h` gives the version of CuffScript, the one that `cuffc --version`, `cuffsh --version` and `cufffmt --version`
+print and that the npm package and the Windows installer carry:
+
+| Name | Type | Example |
+| :--- | :--- | :--- |
+| `cuff::kVersion` | `const char *` | `"6.11.0"` |
+| `cuff::kVersionMajor`, `cuff::kVersionMinor`, `cuff::kVersionPatch` | `int` | `6`, `11`, `0` |
+
+All four are `constexpr`, so a host can test them at compile time:
+
+```cpp
+static_assert(cuff::kVersionMajor == 6 && cuff::kVersionMinor >= 11, "needs CuffScript 6.11 or later");
+```
+
+The numbers are read from `kVersion` when the header is compiled, and a version not written `MAJOR.MINOR.PATCH` stops the build.
+What each part of the number means for a program is in [Releasing](../contributing/releasing.md#versioning).
+
 ## WebAssembly
 
-The Emscripten binding in `wasm/bindings.cpp` exposes `cuffRun(source, scriptDir)`, `cuffDump(source)` and `cuffBytecode(source, scriptDir)` and returns `{ success, error }`. See
+The Emscripten binding in `wasm/bindings.cpp` exposes `cuffRun(source, scriptDir)`, `cuffDump(source)` and `cuffBytecode(source, scriptDir)`, which return `{ success, error, exited, exitStatus }`, `cuffFormat(source)`, which returns `{ success, text, error }`, and `cuffVersion()`. See
 [Embedding the engine](../guide/embedding.md#webassembly-and-npm) and the [npm package](../../npm/README.md).

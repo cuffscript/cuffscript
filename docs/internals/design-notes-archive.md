@@ -1,7 +1,7 @@
 # Design notes: the archive
 
-The record of the decisions from 1.x to 6.8.0, one numbered item at a time, as each was written. It is closed: nothing is added to it and it
-is not kept up to date, so it names files, functions and spellings that no longer exist. What holds today is in the
+The record of the decisions since 1.x, one numbered item at a time, as each was written. A release adds an item and an item is not
+kept up to date afterwards, so the older ones name files, functions and spellings that no longer exist. What holds today is in the
 [design notes](design-notes.md), which point here by item number for the measurements and the alternatives.
 
 Items 1 to 45 were written for the 3.x language. Where they show code with `set func`, `returnable`, `find ... from`,
@@ -2508,3 +2508,62 @@ from before the libraries counted calls 5.1% fewer; that arrangement of the loop
 - **Checked:** 3,000 random programs each give the same output on 6.9.1 and 6.9.2, and on 6.9.2's builds that look names up at
   run time and dispatch through a `switch`; 3,200 `csv_parse` and 600 `csv_write` calls on random input give what 6.9.1 gives,
   errors and their line numbers included.
+
+## 91. v6.11.0: the formatter in the repository, one place for the version, and the installer
+
+- **Where the formatter lives.** `cufffmt` was written in a repository of its own, built against a checkout of this one
+  (`make CUFF=...`). It uses the engine's tokenizer, parser and syntax-tree printer directly, so each change to the grammar had to
+  be matched by a change there, and each build of it had to name the engine it was built against. It moved to `formatter/`,
+  beside `cli/`, with its own build scripts, tests, README and workflow, and the engine's version. A repository of tools (the
+  formatter with the VS Code extension) was considered and not chosen: the extension is TypeScript, built and published on its
+  own, and the formatter would still have depended on the engine's headers.
+- **Proof instead of rules.** The rules decide the indentation of each row and the space between its pieces; the checks decide
+  whether the result is written. The input and the result must parse, give the same tokens (apart from `INDENT` and `DEDENT`)
+  and the same tree as `ASTPrinter` prints it, differ only in whitespace, and format to themselves. The first version of the
+  rules already passed on every program of the repository; the checks exist for the layouts nobody has written yet.
+- **Rows, not statements.** The text is cut into rows exactly as the tokenizer reads lines, and no piece leaves its row. A
+  multi-line string or block comment belongs to the row it starts on, so the formatter never has to know what is inside one.
+- **The engine's indentation rules shape two of the formatter's.** A body must be deeper than the line ending in `do:`, so a
+  header continued over lines gets its body two levels in. The parser finds an assignment by looking for `=` outside brackets,
+  and a decrease of indentation inside its target ends that search, so lines there never move left.
+- **One input when printing.** Printing several files one after another gave text that could not be told apart, so without
+  `-i` or `--check` only one input is accepted.
+- **The repository follows the formatter.** Two test programs wrote a slice as `t[1 ~ 3]` where the house style, as every page
+  of the documentation writes it, is `t[1~3]`; they were formatted, and the formatter suite fails on any program under
+  `examples/` or `tests/` that is not, apart from those listed in `formatter/tests/unformatted.txt` for a test about an unusual
+  layout. The suite also rewrites the whitespace between the tokens of those programs at random and requires each rewrite to
+  format back. The first version of that part skipped every program with a string or a comment, 170 rewrites, and so missed
+  the whitespace beside them that real programs are full of; a small scanner now finds the literals and comments and leaves
+  them alone. Four rewrites of each of the 309 programs make about 1,150, eight about 2,300; all formatted back, also under
+  AddressSanitizer and UndefinedBehaviorSanitizer.
+- **Everywhere a program is edited.** The npm package has `cuffFormat`, which returns the text or the reason it was refused;
+  `wasm/` may include `formatter/`, and nothing else of a tool. The IDE has **Edit > Format Document** (Shift+Alt+F), which
+  runs `cufffmt` on the editor's text and replaces it as one step of Undo, keeping the cursor; a file that does not parse or
+  fails a check is left alone and the status bar says why. It finds `cufffmt` as it finds `cuffc`.
+- **One place to set the version.** It was written in `cli/Version.h`, as the shell's, and in `npm/package.json`; `cuffc` had
+  no `--version`. It is set in `VERSION.txt` at the root, one line, which the installer and the IDE's About box read.
+  `engine/Version.h` keeps a copy as `cuff::kVersion`, with `kVersionMajor`, `kVersionMinor` and `kVersionPatch` read from it
+  at compile time so that they cannot disagree with it; `cuffc --version` (new), `cuffsh`, `cufffmt` and the npm package's
+  `cuffVersion()` print it. `npm/package.json` keeps the other copy, because npm reads nothing else. `sync-version.py` writes
+  all three and the documentation check fails when a copy differs. Two ways were tried and left: the engine including the
+  root file as a quoted string made `engine/` depend on a file outside it, which a host that copies only `engine/` would not
+  have; and a file named `VERSION` in a folder on the include path stood in for the standard header `<version>` on a file
+  system that ignores case, which the macOS compile check found when libc++ included `<version>`. The documentation check
+  now fails when a file in `engine/` includes one outside it.
+- **One workflow for each program.** The engine and `cuffc` have `Build and Test` and `Sanitizers`, `cuffsh` has `REPL Build
+  and Test`, `cufffmt` has `Formatter Build and Test`, and the IDE has `IDE Build`, so a failure names the program it is
+  about and a change to one program does not wait for the others' runners. The build of `cuffsh` without some libraries moved
+  to the shell's workflow. The formatter's starts on changes to `examples/` and `tests/` too, since its suite reads them.
+- **The installer** asks before a newer installed version is replaced by an older setup (a silent setup replaces it), and its
+  uninstaller asks for a running CuffScript program to be closed instead of leaving its files behind (a silent uninstall stops
+  with exit code 1). `cufffmt` is installed and put on the `PATH` with the other two programs, and the Start menu has a link to
+  the documentation. Removing an install for all users leaves an empty folder in `Program Files`: Inno Setup's uninstaller
+  does so on its own, and a setup for the current user, which runs without administrator rights, cannot remove it.
+- **Found on the way.** `path::u8string()` is a `std::u8string` under C++20, so the formatter did not compile as C++20 or
+  C++23; it uses `utf8OfPath`, as the engine does. A batch file checked out with LF line ends made `cmd` misread a line of
+  `formatter\build.bat` (`'ORLEVEL' is not recognized`); `.gitattributes` gives every `.bat` CRLF.
+- **The IDE in a folder it cannot write to.** Running an installed example under `Program Files` froze the IDE: on Windows
+  `tempfile.mkstemp` treats a denied create as a possible name clash and tries other names thousands of times, on the GUI
+  thread. The IDE creates its temporary files itself and gives up at the first refusal. Running from a temporary file in another
+  folder was rejected, because `use ... from` and the file functions resolve against the script's own folder; a saved, unchanged
+  tab runs from its file instead, and unsaved changes in such a folder are refused with the reason.

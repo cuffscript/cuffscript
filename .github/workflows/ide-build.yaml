@@ -1,0 +1,64 @@
+name: IDE Build
+
+# The IDE has no test suite of its own: this checks that ide.py compiles and that PyInstaller makes the single-file
+# program from it, with VERSION.txt packed in for the About box. The lists of functions it colours are checked against the
+# engine by the documentation check (tools/docs.py), which runs on every change.
+"on":
+    push:
+        branches:
+            - main
+        paths:
+            - "ide/**"
+            - "assets/**"
+            - "VERSION.txt"
+            - ".github/workflows/ide-build.yaml"
+    pull_request:
+        paths:
+            - "ide/**"
+            - "assets/**"
+            - "VERSION.txt"
+            - ".github/workflows/ide-build.yaml"
+
+permissions:
+    contents: read
+
+jobs:
+    ignore:
+        uses: ./.github/workflows/ignore-check.yaml
+        with:
+            workflow: ide-build.yaml
+
+    ide-build:
+        needs: ignore
+        if: needs.ignore.outputs.skip != 'true'
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-latest, windows-latest]
+
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v7
+
+            -   name: Set up Python
+                uses: actions/setup-python@v7
+                with:
+                    python-version: "3.12"
+                    cache: pip
+                    cache-dependency-path: ide/requirements-build.txt
+
+            -   name: Install the build dependencies
+                run: python -m pip install -r ide/requirements-build.txt
+
+            -   name: Compile ide.py
+                run: python -m py_compile ide/ide.py
+
+            -   name: Build the IDE with PyInstaller
+                working-directory: ide
+                run: pyinstaller CuffScriptIDE.spec
+
+            -   name: Check that the program was made
+                shell: bash
+                run: ls -l ide/dist/CuffScriptIDE*

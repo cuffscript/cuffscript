@@ -1,0 +1,114 @@
+name: Formatter Build and Test
+
+# The corpus part of the suite reads every program under examples/ and tests/, and cufffmt is built from the engine's
+# headers, so a change to any of them can fail it.
+"on":
+    push:
+        branches:
+            - main
+        paths:
+            - "formatter/**"
+            - "engine/**"
+            - "examples/**"
+            - "tests/**"
+            - ".github/workflows/formatter-test.yaml"
+    pull_request:
+        paths:
+            - "formatter/**"
+            - "engine/**"
+            - "examples/**"
+            - "tests/**"
+            - ".github/workflows/formatter-test.yaml"
+
+permissions:
+    contents: read
+
+jobs:
+    ignore:
+        uses: ./.github/workflows/ignore-check.yaml
+        with:
+            workflow: formatter-test.yaml
+
+    formatter-test:
+        needs: ignore
+        if: needs.ignore.outputs.skip != 'true'
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-latest, macos-latest]
+
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v7
+
+            -   name: Build cufffmt
+                shell: bash
+                run: bash formatter/build.sh
+
+            -   name: Test cufffmt
+                shell: bash
+                run: python3 formatter/tests/run.py formatter/cufffmt
+
+            -   name: Compile as C++17, C++20 and C++23 with warnings as errors
+                if: matrix.os == 'ubuntu-latest'
+                shell: bash
+                run: |
+                    for std in c++17 c++20 c++23; do
+                        for cxx in g++ clang++; do
+                            echo "$cxx -std=$std"
+                            "$cxx" -std=$std -Wall -Wextra -Werror -fsyntax-only formatter/main.cpp
+                        done
+                    done
+
+    formatter-sanitizers:
+        needs: ignore
+        if: needs.ignore.outputs.skip != 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v7
+
+            -   name: Test cufffmt under AddressSanitizer and UndefinedBehaviorSanitizer
+                shell: bash
+                env:
+                    SAN: -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
+                    ASAN_OPTIONS: detect_leaks=1
+                    UBSAN_OPTIONS: print_stacktrace=1
+                run: |
+                    g++ -std=c++17 -O1 -g $SAN -o formatter/cufffmt-san formatter/main.cpp
+                    python3 formatter/tests/run.py formatter/cufffmt-san
+
+    formatter-test-windows:
+        needs: ignore
+        if: needs.ignore.outputs.skip != 'true'
+        runs-on: windows-latest
+        timeout-minutes: 20
+
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v7
+
+            -   name: Install MinGW-w64
+                id: msys2
+                uses: msys2/setup-msys2@v2
+                with:
+                    msystem: MINGW64
+                    update: false
+                    install: >-
+                        mingw-w64-x86_64-gcc
+
+            -   name: Put the MinGW tools on PATH
+                shell: pwsh
+                run: Add-Content -Path $env:GITHUB_PATH -Value "${{ steps.msys2.outputs.msys2-location }}\mingw64\bin"
+
+            -   name: Build cufffmt
+                shell: cmd
+                run: formatter\build.bat
+
+            -   name: Test cufffmt
+                shell: pwsh
+                run: python formatter/tests/run.py formatter/cufffmt.exe

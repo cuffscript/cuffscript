@@ -10,6 +10,7 @@ listed because they change; the order is the order a program travels through the
 | `engine/` | The language engine: headers only, C++17, in the `cuff` namespace. |
 | `main.cpp` | `cuffc`, the script runner. |
 | `cli/` | `cuffsh`, the interactive shell, and its tests (`cli/tests/`). |
+| `formatter/` | `cufffmt`, the formatter, and its tests (`formatter/tests/`). |
 | `wasm/` | The Emscripten binding for the browser. |
 | `npm/` | The npm package that ships the WebAssembly build. |
 | `tests/` | The engine and language suite: unit tests, cases, error cases. |
@@ -21,7 +22,8 @@ listed because they change; the order is the order a program travels through the
 | `ide/` | The desktop IDE (`ide.py`, Tkinter) and what PyInstaller builds it with; see [The IDE](../guide/ide.md). |
 | `installer/` | The Windows installer's Inno Setup script; see [Building](../contributing/building.md#the-windows-installer). |
 | `android/` | The Android build (NDK and CMake); see [its README](../../android/README.md). |
-| `sync-version.py` | Writes a release's version into `cli/Version.h` and `npm/package.json`. |
+| `VERSION.txt` | The version of CuffScript; the installer and the IDE read it, and `engine/Version.h` and `npm/package.json` keep copies. |
+| `sync-version.py` | Writes a release's version into `VERSION.txt` and its two copies. |
 
 ## `engine/`: the front end
 
@@ -64,6 +66,7 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `common/Limits.h` | Every limit the engine enforces. The limits page is generated from it. |
 | `common/Attributes.h` | Compiler attributes (`CUFF_NOINLINE` and friends), the Windows macro guards, and the little the engine needs from the platform: the stack it runs on, sleeping, waiting on sockets. |
 | `CuffEngine.h` | The public API, `Engine`: [C++ API](../reference/cpp-api.md). |
+| `Version.h` | `kVersion`, the version (a copy of `VERSION.txt` that `sync-version.py` writes), and its three parts. |
 | `EngineOptionsCli.h` | The command-line flags that fill the options, shared by `cuffc` and `cuffsh`. |
 
 ## `engine/`: patterns, libraries and the network
@@ -82,7 +85,7 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `dlc/FilesystemDLC.h`, `NetworkDLC.h` | The two libraries that act on the outside world. |
 | `net/HttpClient.h` | The plain-HTTP client behind `DLC:network`: a request is a state machine that advances whenever its socket is ready, so that tasks' requests overlap; also the blocked-address check. |
 
-## `main.cpp`, `cli/` and `wasm/`
+## `main.cpp`, `cli/`, `formatter/` and `wasm/`
 
 | File | What it does |
 | :--- | :--- |
@@ -90,9 +93,13 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `cli/main.cpp` | `cuffsh`: parses the shell's options and starts the loop. |
 | `cli/Repl.h` | The read-evaluate-print loop and the `:` commands, over one long-lived `Engine`. |
 | `cli/LineEditor.h` | The prompt editor: cursor movement, history, multi-line entries, paste. |
-| `cli/Terminal.h`, `Platform.h`, `Text.h`, `Width.h`, `Interrupt.h`, `Banner.h`, `Version.h` | Terminal setup and restore, platform differences, text sanitising, Ctrl+C handling, the banner and the version. |
+| `cli/Terminal.h`, `Platform.h`, `Text.h`, `Width.h`, `Interrupt.h`, `Banner.h` | Terminal setup and restore, platform differences, text sanitising, Ctrl+C handling and the banner. |
 | `cli/build.sh`, `build.bat` | Builds `cuffsh` on Linux and macOS, and on Windows. |
-| `wasm/bindings.cpp` | `cuffRun`, `cuffDump` and `cuffBytecode` for the browser. |
+| `formatter/Layout.h` | Reads the source into rows with the tokenizer's own scanning functions, and lays them out: the indentation of each row and the spaces between its pieces. |
+| `formatter/Verify.h` | The checks a formatted text must pass before it is written: the same tokens, the same syntax tree, only whitespace changed, stable. |
+| `formatter/main.cpp` | `cufffmt`: the options, the files and directories, printing, `--check` and rewriting in place. |
+| `formatter/build.sh`, `build.bat` | Builds `cufffmt` on Linux and macOS, and on Windows. |
+| `wasm/bindings.cpp` | `cuffRun`, `cuffDump`, `cuffBytecode` and `cuffFormat` for the browser. |
 
 ## `tests/`, `tools/` and `docs/`
 
@@ -109,6 +116,7 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `tests/regex_fuzz.py` | Compares the pattern engine with Python's `re` on random patterns and texts; see [Testing](../contributing/testing.md#patterns-against-python). |
 | `tests/fuzz.py` | Runs random programs on two builds of `cuffc` and reports where they differ; see [Testing](../contributing/testing.md#the-machines-other-routes). |
 | `cli/tests/` | The shell suites: `run_tests.sh`, `run_tests.ps1`, the Python harness and tests. |
+| `formatter/tests/` | The formatter suite: `run.py` and the expected results in `cases/`; see [Testing](../contributing/testing.md#the-formatter-suite). |
 | `tools/docs.py` | Generates the tables in the documentation and checks it; see [Documentation](../contributing/documentation.md). |
 | `tools/introspect.cpp` | A small program that prints what the engine knows about itself (the libraries and their functions, the built-in methods, the error codes and the limits), so the documentation check reads these from the engine. |
 | `docs/guide/`, `docs/reference/`, `docs/internals/`, `docs/contributing/` | The four kinds of page; see [the documentation index](../README.md). |

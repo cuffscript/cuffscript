@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Builds cuffc and cuffsh and runs every test suite (docs/contributing/testing.md).
-#   bash run_all_tests.sh [engine] [coverage] [shell] [sandbox] [patterns] [docs] [macos]      # no name: all of them
+# Builds cuffc, cuffsh and cufffmt and runs every test suite (docs/contributing/testing.md).
+#   bash run_all_tests.sh [engine] [coverage] [shell] [formatter] [sandbox] [patterns] [docs] [macos]      # no name: all of them
 # PYTHON names the Python to use; without it, .venv/bin/python when it exists, then python3.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-ALL="engine coverage shell sandbox patterns docs macos"
+ALL="engine coverage shell formatter sandbox patterns docs macos"
 WANTED="${*:-$ALL}"
 for name in $WANTED; do
     case " $ALL " in
@@ -24,7 +24,7 @@ export PYTHON
 command -v "$PYTHON" >/dev/null 2>&1 || { echo "$PYTHON not found (set PYTHON to a Python 3 interpreter)" >&2; exit 2; }
 
 echo "== build =="
-{ make && bash cli/build.sh; } || { echo "the build failed, so nothing was tested" >&2; exit 1; }
+{ make && bash cli/build.sh && bash formatter/build.sh; } || { echo "the build failed, so nothing was tested" >&2; exit 1; }
 
 run_one() {
     case "$1" in
@@ -38,6 +38,7 @@ run_one() {
         }
         bash cli/tests/run_tests.sh
         ;;
+    formatter) "$PYTHON" formatter/tests/run.py formatter/cufffmt ;;
     sandbox) "$PYTHON" tests/sandbox_fuzz.py ./cuffc ;;
     patterns) "$PYTHON" tests/regex_fuzz.py ./cuffc ;;
     docs) "$PYTHON" tools/docs.py check --require-binaries ;;

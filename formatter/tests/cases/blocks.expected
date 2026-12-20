@@ -1,0 +1,22 @@
+func area(number w, number h = 2) do:
+    if w * h > 10 do:
+        return w * h - 10  note: over the limit
+    else if w * h is 0 do:
+        return 0
+    else do:
+        return w * h
+    end
+end
+
+class Counter extends Object do:
+    number count = 0
+    private number limit = 10
+
+    func step(number by = 1) do:
+        if by < 0 do: fail "negative step" end
+        self.count = self.count + by
+    end
+end
+loop repeat number i = 1 ~ 3 do:
+    print(area(i, 4))
+end

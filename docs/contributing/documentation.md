@@ -25,7 +25,7 @@ If the same fact is written in two places, one of them goes stale. So every fact
   generated.
 - **Library functions** are discovered from the engine; the [function index](../reference/functions.md) is generated and each library
   page must cover its functions.
-- **Command-line help** is the program's own `--help`, embedded in [`cuffc`](../reference/cuffc.md) and [`cuffsh`](../reference/cuffsh.md).
+- **Command-line help** is the program's own `--help`, embedded in [`cuffc`](../reference/cuffc.md), [`cuffsh`](../reference/cuffsh.md) and [`cufffmt`](../reference/cufffmt.md).
 - **The reason for a decision** lives in the [design notes](../internals/design-notes.md).
 - **The language** is defined once, in the [language reference](../reference/language.md); guides teach it and link to it.
 
@@ -101,9 +101,9 @@ Link to a page, not to a line. When you rename or move a file, `tools/docs.py ch
 - a library function is undocumented, or a page documents one that does not exist;
 - a relative link or a heading anchor does not resolve;
 - an example does not do what the page shows;
-- the version differs between `cli/Version.h`, `npm/package.json` and the changelog;
+- the version differs between `VERSION.txt`, its copies in `engine/Version.h` and `npm/package.json`, and the changelog;
 - the list of libraries that a build can leave out (`engine/dlc/libraries.txt`) disagrees with the engine, or a build file has a list of its own;
-- `engine/`, `main.cpp` or `wasm/` includes a file of `cuffsh` or the IDE.
+- a file in `engine/` includes one outside it (the engine must work with nothing but its folder), `main.cpp` includes a file of `cuffsh`, `cufffmt` or the IDE, or `wasm/` one of `cuffsh` or the IDE.
 
 ## When you change something
 

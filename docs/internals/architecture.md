@@ -2,7 +2,10 @@
 
 CuffScript is a bytecode interpreter written as header-only C++17: a program is parsed into a syntax tree, compiled piece
 by piece into instructions for a register machine, and run by that machine. Everything that defines the language is in
-`engine/`; programs that use it (`main.cpp` for `cuffc`, `cli/` for `cuffsh`, `wasm/` for WebAssembly) are thin.
+`engine/`; programs that use it (`main.cpp` for `cuffc`, `cli/` for `cuffsh`, `formatter/` for `cufffmt`, `wasm/` for
+WebAssembly) are thin. The dependence goes one way: nothing in `engine/` includes a file outside it, so the folder works on
+its own, copied into a host's tree, and the [documentation check](../contributing/documentation.md#what-the-check-covers)
+fails on an include that breaks this.
 
 ## From text to a running program
 
@@ -62,7 +65,8 @@ repository).
 | :--- | :--- | :--- |
 | `cuffc` | `main.cpp` | Reads a file or standard input, runs it once through `Engine::execute`. |
 | `cuffsh` | `cli/` | A long-lived `Engine` with its own line editor. See [shell architecture](shell-architecture.md). |
-| WebAssembly | `wasm/bindings.cpp` | Exposes `execute` to JavaScript. |
+| WebAssembly | `wasm/bindings.cpp` | Exposes `execute` to JavaScript, and the formatter. |
+| `cufffmt` | `formatter/` | The formatter. It reads source with the tokenizer's scanning functions and proves each result with the parser; it runs nothing. See [`cufffmt`](../reference/cufffmt.md). |
 
 ## Where state lives
 

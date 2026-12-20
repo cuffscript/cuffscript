@@ -31,6 +31,7 @@ Usage: cuffc [options] [script.cuff [arguments...]]
   --ast                  print tokens + AST instead of running the script
   --bytecode             run the script, printing each piece of bytecode as it is compiled
   -h, --help             show this help and exit
+  --version              show the version and exit
   --root <dir>           let 'use ... from' and DLC:filesystem reach anywhere under <dir>
   --max-steps <n>        stop after <n> loop iterations + function calls (0 = unlimited)
   --timeout <ms>         stop after <ms> milliseconds of run time (0 = unlimited)

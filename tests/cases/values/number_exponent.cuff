@@ -9,7 +9,7 @@ print(avogadro / 1e23)
 
 note: it is a number wherever a number can stand
 list items = [10, 20, 30]
-print(items[2e0], items[1e0 ~ 2])
+print(items[2e0], items[1e0~2])
 loop repeat number i = 1 ~ 3e0 do:
     print(i)
 end

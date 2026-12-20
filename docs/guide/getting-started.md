@@ -23,8 +23,9 @@ mingw32-make -f Makefile.win
 ```
 
 The result is `cuffc` (`cuffc.exe` on Windows), the program that runs scripts. The interactive shell, `cuffsh`, is built
-separately: `./cli/build.sh` on Linux and macOS, `cli\build.bat` on Windows. [Building](../contributing/building.md)
-describes every target and the build options.
+separately: `./cli/build.sh` on Linux and macOS, `cli\build.bat` on Windows, and so is the formatter, `cufffmt`
+(`./formatter/build.sh`, `formatter\build.bat`), which lays out a program in the house style
+([`cufffmt`](../reference/cufffmt.md)). [Building](../contributing/building.md) describes every target and the build options.
 
 ## Run a script
 

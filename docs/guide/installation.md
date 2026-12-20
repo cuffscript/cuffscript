@@ -1,17 +1,18 @@
 # Installation
 
-CuffScript is built from source: the engine is header-only C++17 with no third-party dependencies, so building is one compiler invocation. On Windows, an installer can be used instead. This page gets you from a fresh machine to a working `cuffc` and `cuffsh`.
+CuffScript is built from source: the engine is header-only C++17 with no third-party dependencies, so building is one compiler invocation. On Windows, an installer can be used instead. This page gets you from a fresh machine to a working `cuffc`, `cuffsh` and `cufffmt`.
 [Building](../contributing/building.md) has every target and option, and the checks contributors run.
 
 ## The Windows installer
 
 On Windows 10 or 11 (64-bit) there is a shorter way: a release's `cuffscript-<version>-windows-x64-setup.exe` installs `cuffc`,
-`cuffsh`, the IDE and the examples, with nothing to build. It installs for your user account without administrator rights,
-puts `cuffc` and `cuffsh` on your `PATH`, and opens `.cuff` files in the IDE; both can be switched off on the page that lists
+`cuffsh`, the formatter `cufffmt`, the IDE and the examples, with nothing to build. It installs for your user account without
+administrator rights, puts the three programs on your `PATH`, and opens `.cuff` files in the IDE; both can be switched off on the page that lists
 them. Open a new terminal after installing, and `cuffc program.cuff` works from any folder. "CuffScript" in the Start menu has
-the IDE, the shell and the examples, and Windows' "Installed apps" removes it. The setup of a newer version removes the one
-that is installed first; close CuffScript before running it. Running the setup of a newer version removes the one installed first. Windows may warn about an installer it has not
-seen before; **More info** and **Run anyway** continue. What else it does is in
+the IDE, the shell, the examples and a link to the documentation, and Windows' "Installed apps" removes it. The setup of a
+newer version removes the one that is installed first; close CuffScript before running it. Windows may warn about an installer it has not
+seen before; **More info** and **Run anyway** continue. An installation for all users puts the examples under Program Files,
+where a program cannot write; [two of them](../../examples/README.md) need a copy in a folder of your own. What else it does is in
 [Building](../contributing/building.md#the-windows-installer).
 
 The rest of this page builds from source, which every platform can do.
@@ -44,11 +45,12 @@ sudo dnf install gcc-c++ make           # Fedora
 sudo pacman -S gcc make                 # Arch
 ```
 
-Then build the script runner and the shell:
+Then build the script runner, the shell and the formatter:
 
 ```sh
 make                  # cuffc, the script runner
 ./cli/build.sh        # cli/cuffsh, the interactive shell
+./formatter/build.sh  # formatter/cufffmt, the formatter
 ```
 
 ## macOS
@@ -59,6 +61,7 @@ The Command Line Tools provide Apple Clang and `make`:
 xcode-select --install
 make
 ./cli/build.sh
+./formatter/build.sh
 ```
 
 ## Windows
@@ -74,9 +77,10 @@ Put `C:\msys64\mingw64\bin` (or wherever MSYS2 is installed) on your `PATH`, the
 ```powershell
 mingw32-make -f Makefile.win       # cuffc.exe
 cli\build.bat                      # cli\cuffsh.exe
+formatter\build.bat                # formatter\cufffmt.exe
 ```
 
-Both programs stand alone: there are no DLLs to ship with them. Run `cuffsh.exe` from cmd, PowerShell or Windows Terminal. Git Bash (mintty) gives
+The programs stand alone: there are no DLLs to ship with them. Run `cuffsh.exe` from cmd, PowerShell or Windows Terminal. Git Bash (mintty) gives
 Windows programs no console, and `cuffsh` says so and exits; `winpty cuffsh.exe` works there.
 
 ## Check that it works

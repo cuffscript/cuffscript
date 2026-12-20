@@ -4,7 +4,7 @@ a = Analysis(
     ['ide.py'],
     pathex=['..'],
     binaries=[],
-    datas=[('../assets/cuffscript_symbol_512.png', 'assets')],
+    datas=[('../assets/cuffscript_symbol_512.png', 'assets'), ('../VERSION.txt', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

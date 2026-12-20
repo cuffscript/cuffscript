@@ -26,6 +26,9 @@ The numbered programs teach the language in order, one subject at a time; the la
 | `20_bmp_image.cuff` | A small picture written as a BMP file with `DLC:pack` (little-endian headers, rows padded to four bytes) and its header read back from the file's bytes |
 | [`embedding/`](embedding/README.md) | A complete C++ program that hosts the engine |
 
+`15_files.cuff` and `20_bmp_image.cuff` write a file into their own folder and remove it at the end, so they need a folder you can
+write to; the copy an all-users Windows installation puts under Program Files is not one.
+
 Run one from the repository root:
 
 ```sh

@@ -6,6 +6,14 @@ export interface RunOutcome {
   exitStatus: number;
 }
 
+export interface FormatOutcome {
+  success: boolean;
+  // The formatted source; empty when `success` is false.
+  text: string;
+  // Why the source was not formatted (a syntax error with its source line, or a failed check); empty on success.
+  error: string;
+}
+
 export interface CuffScriptFS {
   mkdirTree(path: string): void;
   writeFile(path: string, data: string | Uint8Array): void;
@@ -25,6 +33,10 @@ export interface CuffScriptModule {
   cuffDump(source: string): RunOutcome;
   // Runs the script and writes each piece of bytecode through `print` as it is compiled, as `cuffc --bytecode` does.
   cuffBytecode(source: string, scriptDir: string): RunOutcome;
+  // Formats the source as cufffmt does, with the same checks. Nothing is run and nothing is printed.
+  cuffFormat(source: string): FormatOutcome;
+  // The version of the engine in this module, such as "6.11.0"; the same as the package's own version.
+  cuffVersion(): string;
   // Emscripten's virtual filesystem (MEMFS). Available because the module
   // is built with FORCE_FILESYSTEM=1 — use it to mount multi-file projects
   // before calling cuffRun/cuffDump/cuffBytecode.

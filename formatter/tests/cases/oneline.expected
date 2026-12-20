@@ -1,0 +1,4 @@
+if x is 1 do: print("one") end
+func later() do: end
+if ready do: else do: print("not yet") end
+number n = to_number(input()) or_else do: print("bad") end

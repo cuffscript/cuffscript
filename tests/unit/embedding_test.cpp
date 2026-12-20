@@ -313,10 +313,19 @@ namespace
         out = printed([] { Engine::execute("print(args())\n"); });
         check(out == "[]\n", "with no arguments args() is an empty list");
     }
+
+    // A host can read the version of the engine it was built with, as text and as numbers that agree with it.
+    void versionTests()
+    {
+        const std::string parts = std::to_string(cuff::kVersionMajor) + "." + std::to_string(cuff::kVersionMinor) + "." +
+                                  std::to_string(cuff::kVersionPatch);
+        check(parts == cuff::kVersion, "kVersionMajor, kVersionMinor and kVersionPatch are the parts of kVersion");
+    }
 }
 
 int main()
 {
+    versionTests();
     callTests();
     variableTests();
     hostFunctionTests();

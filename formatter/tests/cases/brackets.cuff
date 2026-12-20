@@ -1,0 +1,20 @@
+list rows=[
+[1,2],
+          [3,4],
+]
+print(join_all(
+  "a",
+         "b"
+          ))
+if check(1,
+2) do:
+    print("both")
+end
+if check(1,
+      2
+) do:
+    print("closed on its own line")
+end
+string s = "a
+   b"
+print(s)

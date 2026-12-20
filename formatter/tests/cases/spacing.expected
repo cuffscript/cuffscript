@@ -1,0 +1,13 @@
+use DLC:math, DLC:json
+use helpers from ./lib/v2
+list xs = [1, 2, 3, 4, 5]
+map m = {"a": 1, "b": -2}
+print(xs[2~4], xs[-3~-1], xs[2 ~ length(xs) - 1])
+print(-1, 2 ** -1, !true, -xs[1])
+if xs is not empty and m["a"] > 0 do: print("both") end
+number total = (xs[1] + xs[2]) * 3
+print(m.keys().length(), "text".repeat(3))
+with m do:
+    print(.length())
+end
+return_value = f()[1]

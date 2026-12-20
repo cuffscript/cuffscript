@@ -30,13 +30,13 @@ jobs:
                 with:
                     python-version: "3.12"
 
-            # The examples in the docs are run, and the command-line help is embedded, so both programs are needed.
-            -   name: Build cuffc and cuffsh
+            # The examples in the docs are run, and the command-line help is embedded, so the three programs are needed.
+            -   name: Build cuffc, cuffsh and cufffmt
                 shell: bash
                 run: |
                     make
-                    chmod +x cli/build.sh
-                    ./cli/build.sh
+                    bash cli/build.sh
+                    bash formatter/build.sh
 
             # Fails if a generated page is stale, a link or anchor is broken, a library function is undocumented,
             # a limit's value is written outside docs/reference/limits.md, the versions disagree, or an example's

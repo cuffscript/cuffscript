@@ -12,7 +12,7 @@ moment someone changes the code. So the facts that live in the code are taken fr
     under docs/reference/. A generated part sits between
         <!-- BEGIN GENERATED: <id> -->  and  <!-- END GENERATED: <id> -->
     and is never edited by hand.
-  * The command-line help of cuffc and cuffsh is embedded the same way.
+  * The command-line help of cuffc, cuffsh and cufffmt is embedded the same way.
 
 and what is written by hand is checked against the code:
 
@@ -24,7 +24,7 @@ and what is written by hand is checked against the code:
     ```cuff error E4-006 block must fail with that error; a ```cuff run block must succeed.
 
 `check` needs a C++17 compiler (to ask the engine what it contains) and, for the examples and the help text,
-the built binaries (`make`, `cli/build.sh`). Without them it still does what it can and says what it skipped;
+the built binaries (`make`, `cli/build.sh`, `formatter/build.sh`). Without them it still does what it can and says what it skipped;
 pass --require-binaries (CI does) to make that an error. Only the Python standard library is used.
 """
 import argparse
@@ -277,7 +277,7 @@ def run_help(binary):
 
 def find_binary(name):
     # Only this platform's build: a checkout shared with WSL may hold a Linux binary beside the Windows one.
-    path = {"cuffc": ROOT / "cuffc", "cuffsh": ROOT / "cli" / "cuffsh"}[name]
+    path = {"cuffc": ROOT / "cuffc", "cuffsh": ROOT / "cli" / "cuffsh", "cufffmt": ROOT / "formatter" / "cufffmt"}[name]
     if os.name == "nt":
         path = path.with_suffix(".exe")
     return str(path) if path.exists() else None
@@ -294,6 +294,7 @@ def build_blocks(limits, descriptions, records):
         blocks[("docs/reference/dlc/README.md", "dlc-table")] = block_dlc_table(records)
     blocks[("docs/reference/cuffc.md", "help-cuffc")] = run_help("cuffc")
     blocks[("docs/reference/cuffsh.md", "help-cuffsh")] = run_help("cuffsh")
+    blocks[("docs/reference/cufffmt.md", "help-cufffmt")] = run_help("cufffmt")
     return blocks
 
 
@@ -441,16 +442,26 @@ def anchors_of(path, cache={}):
 
 
 def check_versions():
-    """The version is written in two places that must agree: the shell's banner and the npm package."""
-    header = re.search(r'kVersion\s*=\s*"([^"]+)"', read(ROOT / "cli" / "Version.h"))
-    package = re.search(r'"version"\s*:\s*"([^"]+)"', read(ROOT / "npm" / "package.json"))
-    if not header or not package:
-        problem("could not read the version from cli/Version.h and npm/package.json")
-    elif header.group(1) != package.group(1):
-        problem("cli/Version.h says %s but npm/package.json says %s" % (header.group(1), package.group(1)))
+    """The version is set in VERSION.txt. The engine (engine/Version.h) and npm/package.json keep copies that sync-version.py
+    writes, and the changelog's top entry is the release."""
+    header = re.fullmatch(r"(\d+\.\d+\.\d+)", read(ROOT / "VERSION.txt").strip())
+    if not header:
+        problem("VERSION.txt does not hold one line MAJOR.MINOR.PATCH")
+        return
+    copies = [
+        ("engine/Version.h", r'kVersion\s*=\s*"([^"]+)"'),
+        ("npm/package.json", r'"version"\s*:\s*"([^"]+)"'),
+    ]
+    for rel, pattern in copies:
+        copy = re.search(pattern, read(ROOT / rel))
+        if not copy:
+            problem("could not read the version from %s" % rel)
+        elif copy.group(1) != header.group(1):
+            problem("VERSION.txt says %s but %s says %s (run: python3 sync-version.py %s)"
+                    % (header.group(1), rel, copy.group(1), header.group(1)))
     top = re.search(r"^## v(\d+\.\d+\.\d+)", read(DOCS / "CHANGELOG.md"), re.M)
-    if top and header and top.group(1) != header.group(1):
-        problem("docs/CHANGELOG.md starts with v%s but cli/Version.h says %s" % (top.group(1), header.group(1)))
+    if top and top.group(1) != header.group(1):
+        problem("docs/CHANGELOG.md starts with v%s but VERSION.txt says %s" % (top.group(1), header.group(1)))
 
 
 def check_links():
@@ -599,11 +610,14 @@ def check_dlc_lists():
 
 
 def check_engine_stands_alone():
-    """The engine is the engine; the tools (cli/ for cuffsh, ide/) are built on it. Nothing in engine/, main.cpp (cuffc)
-    or wasm/ may include a file of a tool, so that each of them builds with the tools' folders gone."""
+    """The engine is the engine; the tools (cli/ for cuffsh, formatter/ for cufffmt, ide/) are built on it. A file in
+    engine/ includes only files in engine/, so that the folder works on its own, copied anywhere. main.cpp (cuffc) may not
+    include a file of a tool, so that it builds with the tools' folders gone. wasm/ builds the npm package, which carries
+    the formatter: it may include formatter/ and nothing else of a tool."""
     sources = [ROOT / "main.cpp"] + sorted((ROOT / "engine").rglob("*.h")) + sorted((ROOT / "engine").rglob("*.cpp"))
     sources += sorted((ROOT / "wasm").glob("*.cpp"))
     for path in sources:
+        tools = ("cli", "ide") if path.parent.name == "wasm" else ("cli", "ide", "formatter")
         for no, line in enumerate(read(path).splitlines(), 1):
             m = re.match(r'\s*#\s*include\s*"([^"]+)"', line)
             if not m:
@@ -613,7 +627,10 @@ def check_engine_stands_alone():
                 first = target.relative_to(ROOT).parts[0]
             except ValueError:
                 continue
-            if first in ("cli", "ide"):
+            if path.relative_to(ROOT).parts[0] == "engine" and first != "engine":
+                problem("%s:%d: includes %s, which is outside engine/; the engine must work with nothing but its folder"
+                        % (path.relative_to(ROOT), no, m.group(1)))
+            elif first in tools:
                 problem("%s:%d: includes %s, a file of a tool; the engine and cuffc do not depend on the tools"
                         % (path.relative_to(ROOT), no, m.group(1)))
 
@@ -624,7 +641,7 @@ def main():
             stream.reconfigure(errors="backslashreplace")  # a character the console cannot show is escaped, not fatal
     parser = argparse.ArgumentParser(description="Generate and check the documentation.")
     parser.add_argument("command", choices=["generate", "check"])
-    parser.add_argument("--require-binaries", action="store_true", help="treat a missing cuffc/cuffsh or compiler as an error")
+    parser.add_argument("--require-binaries", action="store_true", help="treat a missing cuffc/cuffsh/cufffmt or compiler as an error")
     args = parser.parse_args()
     os.chdir(ROOT)
 

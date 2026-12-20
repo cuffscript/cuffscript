@@ -1,12 +1,14 @@
 # Continuous integration
 
-Six GitHub Actions workflows live in `.github/workflows/`, beside a seventh file, `ignore-check.yaml`, that four of them call. Five of them check a change before it is merged, and one writes the changelog after a release. This page says what each one does and
+Eight GitHub Actions workflows live in `.github/workflows/`, beside a ninth file, `ignore-check.yaml`, that six of them call. Seven of them check a change before it is merged, and one writes the changelog after a release. Each program has its own: Build and Test and Sanitizers for the engine and `cuffc`, REPL Build and Test for `cuffsh`, Formatter Build and Test for `cufffmt`, and IDE Build for the IDE; Documentation Check builds the three command-line programs, whose help the documentation embeds. This page says what each one does and
 how to reproduce a failure on your own machine.
 
 | Workflow | File | Runs on | What it checks |
 | :--- | :--- | :--- | :--- |
-| Build and Test | `build-and-test.yaml` | Every pull request and every push to `main` that changes more than `docs/CHANGELOG.md` and `.workflowignore` | Builds `cuffc` and runs the engine and language suite on Linux and macOS; builds with MinGW-w64 and runs it on Windows; builds without the libraries that can be left out; builds for Android |
-| REPL Build and Test | `repl-test.yaml` | Changes under `cli/`, `engine/`, `main.cpp`, `Makefile`, `Makefile.win` | Builds `cuffsh` and runs the shell suites |
+| Build and Test | `build-and-test.yaml` | Every pull request, and every push to `main` that changes more than `docs/CHANGELOG.md`, `.workflowignore`, `formatter/`, `ide/` and the other programs' workflows | Builds `cuffc` and runs the engine and language suite on Linux and macOS; builds with MinGW-w64 and runs it on Windows; builds without the libraries that can be left out; builds for Android |
+| Formatter Build and Test | `formatter-test.yaml` | Changes under `formatter/`, `engine/`, `examples/` and `tests/` | Builds `cufffmt` and runs the formatter suite on Linux, macOS and Windows, under the sanitizers, and compiles it as C++17, C++20 and C++23 |
+| REPL Build and Test | `repl-test.yaml` | Changes under `cli/`, `engine/`, `main.cpp`, `Makefile`, `Makefile.win` | Builds `cuffsh` and runs the shell suites, and builds it without some libraries |
+| IDE Build | `ide-build.yaml` | Changes under `ide/`, `assets/` and `VERSION.txt` | Compiles `ide.py` and builds the IDE with PyInstaller on Linux and Windows |
 | Documentation Check | `docs-check.yaml` | Every pull request and every push to `main` | `python3 tools/docs.py check --require-binaries` |
 | Sanitizers | `sanitizers.yaml` | Changes under `engine/`, `tests/`, `examples/`, `main.cpp`, `Makefile` | The engine suite and the pattern comparison under AddressSanitizer and UndefinedBehaviorSanitizer, and the suite on the two other forms of the bytecode machine |
 | PR Conflict Check | `PR-conflict-check.yaml` | A pull request that is opened, updated, reopened or reviewed | Fails when the pull request has merge conflicts, unless it has been approved |
@@ -17,16 +19,36 @@ All of them take their permissions from the workflow file: the checks only read 
 ## Build and Test
 
 - **Linux and macOS** (`ubuntu-latest`, `macos-latest`, not stopped by each other's failure): `make`, then `bash tests/run.sh`, the [sandbox on random paths](testing.md#the-sandbox-on-random-paths) and the [patterns against Python](testing.md#patterns-against-python). macOS first installs GNU coreutils with Homebrew, because the test runner uses `timeout`, which a stock macOS does not have.
-- **Windows** (`windows-latest`): installs MSYS2 with the MinGW-w64 toolchain, puts it on `PATH`, builds with `mingw32-make -f Makefile.win`, runs `tests/run.ps1`, the sandbox on random paths and the patterns against Python, and builds the shell with `cli\build.bat`.
+- **Windows** (`windows-latest`): installs MSYS2 with the MinGW-w64 toolchain, puts it on `PATH`, builds with `mingw32-make -f Makefile.win`, runs `tests/run.ps1`, the sandbox on random paths and the patterns against Python.
 - **Later C++ standards** (Linux): `cuffc` and the embedding example compiled as C++20 and as C++23 with GCC and Clang, warnings as errors, since a host that includes the engine may use either.
-- **Reduced builds**: on Linux, `cuffc` without every library that can be left out, with the suite run on it in its `EXCLUDED_DLC` mode (see [Testing](testing.md#a-reduced-build)), and `cuffsh` without `network` and `hardware`; on Windows, `cuffc.exe` and `cuffsh.exe` without `network` and `hardware`, each checked to have dropped `--hardware` from its help.
+- **Reduced builds**: on Linux, `cuffc` without every library that can be left out, with the suite run on it in its `EXCLUDED_DLC` mode (see [Testing](testing.md#a-reduced-build)); on Windows, `cuffc.exe` without `network` and `hardware`, checked to have dropped `--hardware` from its help.
 - **Android** (`ubuntu-latest`): `android/build.sh` with the NDK that the runner has, for the four ABIs, and once more for arm64-v8a without `network` and `hardware`. A runner with no NDK (a local `act` image) skips the job with a note.
 
-A push to `main` that changes nothing but `docs/CHANGELOG.md` and `.workflowignore`, as merging the changelog pull request after a release does, does not start the workflow: neither file can change a build or a test. Other documents do start it, because `tests/coverage.py` reads some of them. A pull request always starts it, whatever it changes, because the rules of `main` require its jobs and a pull request would wait forever for a job that never starts.
+A push to `main` that changes nothing but `docs/CHANGELOG.md` and `.workflowignore`, as merging the changelog pull request after a release does, does not start the workflow: neither file can change a build or a test. Nor does one that changes only `formatter/`, `ide/` or the workflows of those programs and of the shell, which nothing here builds; `cli/` does start it, because the Android build makes `cuffsh`. Other documents do start it, because `tests/coverage.py` reads some of them. A pull request always starts it, whatever it changes, because the rules of `main` require its jobs and a pull request would wait forever for a job that never starts.
 
 A job that ends with "The job was not acquired by Runner" and has no steps never ran: GitHub had no machine for it, which happens mostly to macOS. It says nothing about the change. Re-run the failed jobs later.
 
 To reproduce locally: `make && bash tests/run.sh` (Windows: `mingw32-make -f Makefile.win` and `powershell -File tests\run.ps1`). [Testing](testing.md) lists every section of the suite.
+
+## Formatter Build and Test
+
+The formatter has its own workflow, as the shell does. Its suite reads every program under `examples/` and `tests/`, and
+`cufffmt` is built from the engine's headers, so a change to any of these starts it.
+
+- **Linux and macOS**: `formatter/build.sh`, then [the formatter suite](testing.md#the-formatter-suite). On Linux,
+  `formatter/main.cpp` is also compiled as C++17, C++20 and C++23 with GCC and Clang, warnings as errors.
+- **Sanitizers** (Linux): the suite on a `cufffmt` built with AddressSanitizer and UndefinedBehaviorSanitizer, leak detection
+  on.
+- **Windows**: `formatter\build.bat` with MinGW-w64, then the suite.
+
+To reproduce locally: `bash formatter/build.sh && python3 formatter/tests/run.py formatter/cufffmt`.
+
+## IDE Build
+
+The IDE has no test suite: on Linux and Windows the workflow installs `ide/requirements-build.txt`, compiles `ide/ide.py`
+and builds the single-file program with `pyinstaller CuffScriptIDE.spec`, as a release does. The function lists that the IDE
+colours are checked against the engine by the [documentation check](documentation.md#what-the-check-covers), which runs on
+every change. To reproduce locally: `python -m py_compile ide/ide.py`, then `pyinstaller CuffScriptIDE.spec` in `ide/`.
 
 ## REPL Build and Test
 
@@ -34,12 +56,13 @@ The shell has its own suites, which need a pseudo-terminal, so they are split by
 
 - **Linux and macOS**: builds `cuffc` and `cuffsh`, prints the versions of Python, `pyte`, `wcwidth`, the compiler and `make`, then runs `cli/tests/run_tests.sh` (the interactive suites, the fuzzer and the comparison with `cuffc`).
 - **Windows**: builds both programs and runs `cli/tests/run_tests.ps1 -Suite native`, the native checks (piped scripts, error text identical to `cuffc`'s, UTF-8 paths, the flags, the limits). The interactive suites assert Unix terminal behaviour and are not run there.
+- **Reduced build** (Linux and Windows): `cuffsh` built without `network` and `hardware`, checked to have dropped `--hardware` from its help (and, on Linux, to have kept `--no-filesystem`).
 
 A shell test that fails only on a CI runner is usually timing; see [When CI fails and it passes for you](testing.md#when-ci-fails-and-it-passes-for-you).
 
 ## Documentation Check
 
-Builds `cuffc` and `cuffsh`, whose help text and examples the check needs, and runs `python3 tools/docs.py check --require-binaries`. To fix a failure, run
+Builds `cuffc`, `cuffsh` and `cufffmt`, whose help text and examples the check needs, and runs `python3 tools/docs.py check --require-binaries`. To fix a failure, run
 `python3 tools/docs.py generate` and then the check; [Documentation](documentation.md#what-the-check-covers) lists what it covers.
 
 ## Sanitizers

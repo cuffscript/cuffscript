@@ -34,6 +34,7 @@ namespace
             << "  --ast                  print tokens + AST instead of running the script\n"
             << "  --bytecode             run the script, printing each piece of bytecode as it is compiled\n"
             << "  -h, --help             show this help and exit\n"
+            << "  --version              show the version and exit\n"
             << cuff::engineOptionsHelp()
             << "By default modules may be loaded from the script's own directory only.\n";
     }
@@ -289,6 +290,11 @@ static int runCli(int argc, char *argv[])
             if (arg == "-h" || arg == "--help")
             {
                 printUsage(std::cout, prog.c_str());
+                return 0;
+            }
+            if (arg == "--version")
+            {
+                std::cout << "cuffc " << cuff::kVersion << "\n";
                 return 0;
             }
             std::string error;

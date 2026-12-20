@@ -1,0 +1,18 @@
+note: a comment on a line of its own
+func f() do:
+    note: inside the body
+    number a = 1       note: one
+    number bb = 22     note: two, lined up
+    string w = "한글"  note: wide text counts as two columns
+    note:
+       a block comment
+         keeps its shape
+    endnote
+    return a
+    note: before end, at the body's level
+end
+list rows = [
+    [1, 2],  note: first
+    note: between rows
+    [3, 4],
+]

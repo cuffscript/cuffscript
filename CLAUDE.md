@@ -33,7 +33,7 @@
 - Organize the project systematically using appropriate directories and file structures.
 - Correct inaccuracies and fill gaps in documentation with sufficient detail.
 - Keep the project version consistent across all three locations:
-    - `cli/Version.h`
+    - `VERSION.txt` (the root file; `python sync-version.py X.Y.Z` also writes `npm/package.json`)
     - `npm/package.json`
     - The latest entry at the top of `CHANGELOG.md`
 

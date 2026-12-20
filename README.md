@@ -12,11 +12,13 @@
     <a href="https://npmjs.com/package/cuffscript-wasm/"><img src="https://img.shields.io/badge/npm-WASM%20package-CB3837?style=flat&logo=npm&logoColor=white" alt="npm WASM package" /></a>
     <img src="https://github.com/cuffscript/cuffscript/actions/workflows/build-and-test.yaml/badge.svg" alt="Build and Test">
     <img src="https://github.com/cuffscript/cuffscript/actions/workflows/repl-test.yaml/badge.svg" alt="REPL Build and Test">
+    <img src="https://github.com/cuffscript/cuffscript/actions/workflows/formatter-test.yaml/badge.svg" alt="Formatter Build and Test">
+    <img src="https://github.com/cuffscript/cuffscript/actions/workflows/ide-build.yaml/badge.svg" alt="IDE Build">
     <img src="https://github.com/cuffscript/cuffscript/actions/workflows/sanitizers.yaml/badge.svg" alt="Sanitizers">
     <img src="https://github.com/cuffscript/cuffscript/actions/workflows/docs-check.yaml/badge.svg" alt="Documentation Check">
 </p>
 
-CuffScript is a lightweight scripting language designed for readable, natural-language-like syntax and simple general-purpose scripting. This repository brings together the language's core source code, documentation, command-line tools (including the REPL), an IDE, example programs, test files, logo assets, and other supporting resources.
+CuffScript is a lightweight scripting language designed for readable, natural-language-like syntax and simple general-purpose scripting. This repository brings together the language's core source code, documentation, command-line tools (including the REPL and the formatter), an IDE, example programs, test files, logo assets, and other supporting resources.
 
 The engine can be used through the command-line interpreter, embedded in a C++ application, or run in a browser through WebAssembly.
 
@@ -129,7 +131,8 @@ Ann has 30 points
 - Error reports with the source line, a caret under the position, and a hint, and a [catalogue](docs/reference/errors.md) of every error code
 - Limits on nesting, recursion, size and matching work, so a script can fail without crashing its host
 - A C++ API for embedding the engine, plus WebAssembly and Android builds, and builds without the libraries a device does not need
-- A desktop [IDE](docs/guide/ide.md), and a Windows installer that sets up `cuffc`, `cuffsh`, the IDE and the examples ([Installation](docs/guide/installation.md#the-windows-installer))
+- A [formatter](docs/reference/cufffmt.md) that proves each result against the engine's parser before writing it
+- A desktop [IDE](docs/guide/ide.md), and a Windows installer that sets up `cuffc`, `cuffsh`, `cufffmt`, the IDE and the examples ([Installation](docs/guide/installation.md#the-windows-installer))
 
 ## Documentation
 
@@ -140,7 +143,7 @@ Everything is under [`docs/`](docs/README.md), organised by what you are trying 
 | Build it and run your first script | [Installation](docs/guide/installation.md), [Getting started](docs/guide/getting-started.md), [the IDE](docs/guide/ide.md)                                                                                                                                                              |
 | Learn the language                 | [A tour of the language](docs/guide/language-tour.md), [classes and objects](docs/guide/classes-and-objects.md), [the cookbook](docs/guide/cookbook.md), [the FAQ](docs/guide/faq.md)                                                                                                   |
 | Look something up                  | [Language reference](docs/reference/language.md), [classes](docs/reference/classes.md), [grammar](docs/reference/grammar.md), [libraries](docs/reference/dlc/README.md), [patterns](docs/reference/patterns.md), [errors](docs/reference/errors.md), [limits](docs/reference/limits.md) |
-| Use the shell or the runner        | [`cuffsh`](docs/reference/cuffsh.md), [`cuffc`](docs/reference/cuffc.md)                                                                                                                                                                                                                |
+| Use the shell, the runner or the formatter | [`cuffsh`](docs/reference/cuffsh.md), [`cuffc`](docs/reference/cuffc.md), [`cufffmt`](docs/reference/cufffmt.md)                                                                                                                                                                         |
 | Embed the engine in a C++ program  | [Embedding the engine](docs/guide/embedding.md), [C++ API](docs/reference/cpp-api.md), [running untrusted scripts](docs/guide/untrusted-scripts.md)                                                                                                                                                         |
 | Understand how it works            | [Architecture](docs/internals/architecture.md), [source map](docs/internals/source-map.md)                                                                                                                                                                                              |
 | Contribute                         | [Contributing](CONTRIBUTING.md)                                                                                                                                                                                                                                                         |
@@ -153,6 +156,7 @@ Runnable programs are in [`examples/`](examples/README.md), and the WebAssembly 
 | :----------------- | :-------------------------------------------------------------- |
 | `engine/`          | The language engine (header-only C++17)                         |
 | `main.cpp`, `cli/` | `cuffc`, the script runner, and `cuffsh`, the interactive shell |
+| `formatter/`       | `cufffmt`, the formatter                                        |
 | `wasm/`, `npm/`    | The WebAssembly binding and the npm package                     |
 | `ide/`             | The desktop IDE                                                 |
 | `installer/`       | The Windows installer (Inno Setup)                              |

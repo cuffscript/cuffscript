@@ -10,7 +10,6 @@
 #include "Platform.h"
 #include "Repl.h"
 #include "Terminal.h"
-#include "Version.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -40,7 +39,7 @@ namespace
         const UINT savedCp = GetConsoleOutputCP();
         const bool cpChanged = savedCp != 0 && savedCp != CP_UTF8 && SetConsoleOutputCP(CP_UTF8);
 #endif
-        std::cout << "CuffScript Interactive Shell " << cuff::cli::kVersion << "\n"
+        std::cout << "CuffScript Interactive Shell " << cuff::kVersion << "\n"
                   << "Enter runs what you've typed; Shift+Enter (or Alt+Enter) inserts a newline\n"
                   << "(for if/loop/func/class/with and other multi-line code) instead of running it yet.\n\n"
                   << "Usage: " << prog << " [options] [file.cuff [arguments...]]\n"
@@ -84,7 +83,7 @@ int main(int argc, char **argv)
         }
         if (arg == "--version")
         {
-            std::cout << "cuffsh " << cuff::cli::kVersion << "\n";
+            std::cout << "cuffsh " << cuff::kVersion << "\n";
             return 0;
         }
         if (arg == "--no-color")

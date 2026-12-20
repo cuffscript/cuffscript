@@ -4,11 +4,15 @@ The conventions the engine is written in. Where a rule is checked by a tool, the
 
 ## Language and layout
 
-- C++17, header-only under `engine/` (and `cli/`). A header is `#pragma once`, with everything `inline` or in a class.
+- C++17, header-only under `engine/` (and `cli/`, `formatter/`). A header is `#pragma once`, with everything `inline` or in a class.
 - Four spaces for indentation, no tabs. `.editorconfig` has the rest; CHANGELOG.md is exempt.
-- Everything is in `namespace cuff` (limits in `cuff::limits`, the shell in `cuff::cli`).
+- Everything is in `namespace cuff` (limits in `cuff::limits`, the shell in `cuff::cli`, the formatter in `cuff::fmt`).
 - No `using namespace std;` in a header.
 - `-Wall -Wextra -Werror` must be clean on GCC and Clang, including with libc++.
+
+CuffScript programs in the repository are written in the house style
+that [`cufffmt`](../reference/cufffmt.md) produces; the [formatter suite](testing.md#the-formatter-suite) fails on a program under
+`examples/` or `tests/` that is not formatted.
 
 ## Names
 

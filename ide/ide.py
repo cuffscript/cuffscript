@@ -5,7 +5,7 @@ import re
 import codecs
 import queue
 import shutil
-import tempfile
+import secrets
 import threading
 import time
 import traceback
@@ -243,6 +243,8 @@ class CuffScriptIDE:
         self.root = root
         self.base_dir = Path(__file__).resolve().parent
         self.engine_path = self.find_engine()
+        self.formatter_path = self.find_formatter()
+        self.version = self.read_version()
         self.doc = None
         self.docs = []
         self.last_run_doc = None
@@ -395,6 +397,42 @@ class CuffScriptIDE:
                 return Path(located).resolve()
         return self.base_dir / names[0]
 
+    def find_formatter(self):
+        """cufffmt: CUFFFMT_PATH, then beside the compiler, beside the IDE, in the repository's formatter/, on PATH."""
+        configured = os.environ.get("CUFFFMT_PATH")
+        if configured:
+            path = Path(configured).expanduser()
+            if path.is_file():
+                return path.resolve()
+        names = ("cufffmt.exe", "cufffmt") if os.name == "nt" else ("cufffmt", "cufffmt.exe")
+        search_dirs = []
+        if self.engine_path:
+            search_dirs.append(Path(self.engine_path).parent)
+        if getattr(sys, "frozen", False):
+            search_dirs.append(Path(sys.executable).resolve().parent)
+        search_dirs += [self.base_dir, self.base_dir.parent / "formatter", Path.cwd()]
+        for directory in search_dirs:
+            for name in names:
+                candidate = directory / name
+                if candidate.is_file():
+                    return candidate.resolve()
+        for name in names:
+            located = shutil.which(name)
+            if located:
+                return Path(located).resolve()
+        return None
+
+    def read_version(self):
+        """The version in VERSION.txt (6.11.0): packed beside the program, or at the repository's root."""
+        for path in (self.base_dir / "VERSION.txt", self.base_dir.parent / "VERSION.txt"):
+            try:
+                text = path.read_text(encoding="utf-8").strip()
+            except OSError:
+                continue
+            if re.fullmatch(r"\d+\.\d+\.\d+", text):
+                return text
+        return ""
+
     def _set_window_icon(self):
         icon_path = self.base_dir / "assets" / "cuffscript_symbol_512.png"
         if not icon_path.is_file():
@@ -506,6 +544,11 @@ class CuffScriptIDE:
             label="Toggle Comment",
             accelerator=modifier_label + "+Shift+C",
             command=self.toggle_comment,
+        )
+        edit_menu.add_command(
+            label="Format Document",
+            accelerator=("⌥⇧F" if sys.platform == "darwin" else "Shift+Alt+F"),
+            command=self.format_document,
         )
         completion_label = (
             "⌥Space" if sys.platform == "darwin" else modifier_label + "+Space"
@@ -3535,6 +3578,9 @@ class CuffScriptIDE:
             f"<{modifier}-Shift-K>": self.delete_line,
             f"<{modifier}-Shift-C>": self.toggle_comment,
             (
+                "<Option-Shift-F>" if sys.platform == "darwin" else "<Alt-Shift-F>"
+            ): self.format_document,
+            (
                 "<Option-space>" if sys.platform == "darwin" else f"<{modifier}-space>"
             ): self.autocomplete,
             (
@@ -4362,6 +4408,20 @@ class CuffScriptIDE:
             return None
 
     @staticmethod
+    def _create_temp(directory, prefix, suffix=""):
+        """Create a new file in directory and return (descriptor, path). tempfile.mkstemp is not used: on Windows it
+        takes a denied create for a name clash and retries thousands of times in a folder the user cannot write
+        to, such as Program Files, which freezes the IDE."""
+        flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0)
+        for _ in range(100):
+            name = os.path.join(str(directory), f"{prefix}{secrets.token_hex(6)}{suffix}")
+            try:
+                return os.open(name, flags, 0o600), name
+            except FileExistsError:
+                continue
+        raise FileExistsError(f"Could not find a free temporary file name in {directory}")
+
+    @staticmethod
     def _write_file(path, text, line_ending, bom):
         """Write via a temporary file and rename, so a crash or full disk cannot leave a
         half-written script. Symlinks are followed and file permissions are kept."""
@@ -4371,8 +4431,8 @@ class CuffScriptIDE:
         target = os.path.realpath(path)
         descriptor, temp_name = None, None
         try:
-            descriptor, temp_name = tempfile.mkstemp(
-                prefix=".cuffscript_save_", dir=os.path.dirname(target)
+            descriptor, temp_name = CuffScriptIDE._create_temp(
+                os.path.dirname(target), ".cuffscript_save_"
             )
             with os.fdopen(descriptor, "wb") as file:
                 descriptor = None
@@ -5235,6 +5295,62 @@ class CuffScriptIDE:
             start_line = end_line = int(self.editor.index(tk.INSERT).split(".")[0])
         return start_line, end_line
 
+    def format_document(self, event=None):
+        """Lays out the whole file with cufffmt, as one step that Undo takes back. A file that does not parse, or a
+        result that fails one of the formatter's checks, is left as it is and the status bar says why."""
+        if self.doc is None:
+            return "break"
+        if self.formatter_path is None or not Path(self.formatter_path).is_file():
+            self.formatter_path = self.find_formatter()
+        if self.formatter_path is None:
+            self.status_var.set("Formatter not found: put cufffmt beside cuffc, or set CUFFFMT_PATH")
+            return "break"
+        editor = self.editor
+        source = editor.get("1.0", "end-1c")
+        options = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+        if os.name == "nt":
+            options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        self.status_var.set("Formatting...")
+        self.root.update_idletasks()
+        try:
+            result = subprocess.run(
+                [str(self.formatter_path), "-"],
+                input=source.encode("utf-8", "surrogatepass"),
+                timeout=60,
+                **options,
+            )
+        except subprocess.TimeoutExpired:
+            self.status_var.set("Not formatted: the formatter did not finish")
+            return "break"
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            self.status_var.set(f"Not formatted: {exc}")
+            return "break"
+        if result.returncode != 0:
+            message = result.stderr.decode("utf-8", "replace")
+            if "it does not parse" in message:
+                self.status_var.set("Not formatted: the file has a syntax error (see Problems)")
+            else:
+                first = message.strip().splitlines()[0] if message.strip() else "the formatter failed"
+                self.status_var.set(first.split(": ", 1)[-1] if first.startswith("<stdin>") else first)
+            return "break"
+        formatted = result.stdout.decode("utf-8", "replace")
+        if formatted == source:
+            self.status_var.set("Already formatted")
+            return "break"
+        line, column = editor.index(tk.INSERT).split(".")
+        top = editor.yview()[0]
+
+        def apply():
+            editor.delete("1.0", "end-1c")
+            editor.insert("1.0", formatted)
+
+        self._edit_as_one_step(apply)
+        editor.tag_remove("sel", "1.0", tk.END)
+        editor.mark_set(tk.INSERT, f"{line}.{column}")
+        editor.yview_moveto(top)
+        self.status_var.set("Formatted")
+        return "break"
+
     def toggle_comment(self, event=None):
         start_line, end_line = self._selected_lines()
         lines = [
@@ -5387,7 +5503,7 @@ class CuffScriptIDE:
         titles.pack(side=tk.LEFT, fill=tk.X, expand=True)
         tk.Label(
             titles,
-            text="CuffScript IDE",
+            text=f"CuffScript IDE {self.version}".rstrip(),
             font=(self.font_family, 16, "bold"),
             background=background,
             foreground=foreground,
@@ -5531,6 +5647,14 @@ class CuffScriptIDE:
         target_path = None
         if path is None:
             target_doc = self.doc
+            # A saved, unchanged tab runs from its file, so nothing is written beside it.
+            if (
+                target_doc is not None
+                and target_doc.path is not None
+                and not target_doc.dirty
+                and target_doc.path.is_file()
+            ):
+                target_doc, target_path = None, target_doc.path
         else:
             open_doc = self._find_document(path)
             if open_doc is not None and open_doc.dirty:
@@ -5546,8 +5670,8 @@ class CuffScriptIDE:
             )
             file_descriptor = None
             try:
-                file_descriptor, temp_name = tempfile.mkstemp(
-                    prefix=".cuffscript_ide_", suffix=".cuff", dir=str(run_dir)
+                file_descriptor, temp_name = self._create_temp(
+                    run_dir, ".cuffscript_ide_", ".cuff"
                 )
                 temp_path = Path(temp_name)
                 with os.fdopen(
@@ -5568,7 +5692,16 @@ class CuffScriptIDE:
                         pass
                 self.temp_path = None
                 self.temp_arg = None
-                self._fail_run(f"Could not create a temporary file.\n{exc}", clear)
+                if isinstance(exc, PermissionError):
+                    self._fail_run(
+                        f"Could not run the unsaved text: {run_dir} cannot be written to, and the text is run from a "
+                        "temporary file beside the script so that its modules are found.\n"
+                        "Save the script in a folder you can write to (File > Save As), or undo the edits to run "
+                        "the saved file.",
+                        clear,
+                    )
+                else:
+                    self._fail_run(f"Could not create a temporary file.\n{exc}", clear)
                 return
             self.temp_path = temp_path
             self.temp_arg = temp_path.name
@@ -5584,8 +5717,8 @@ class CuffScriptIDE:
             if os.name == "nt" and not argument.isascii():
                 file_descriptor = None
                 try:
-                    file_descriptor, temp_name = tempfile.mkstemp(
-                        prefix=".cuffscript_ide_", suffix=".cuff", dir=str(run_dir)
+                    file_descriptor, temp_name = self._create_temp(
+                        run_dir, ".cuffscript_ide_", ".cuff"
                     )
                     os.close(file_descriptor)
                     file_descriptor = None
@@ -5603,14 +5736,17 @@ class CuffScriptIDE:
                             temp_path.unlink(missing_ok=True)
                         except OSError:
                             pass
-                    self.temp_path = None
-                    self.temp_arg = None
-                    self._fail_run(
-                        f"Could not prepare the script for execution.\n{exc}", clear
-                    )
-                    return
+                    temp_path = None
+                    if not isinstance(exc, PermissionError):
+                        self.temp_path = None
+                        self.temp_arg = None
+                        self._fail_run(
+                            f"Could not prepare the script for execution.\n{exc}", clear
+                        )
+                        return
+                    argument = target_path.name  # a read-only folder: pass the real name, which cuffc reads as UTF-16
                 self.temp_path = temp_path
-                self.temp_arg = temp_path.name
+                self.temp_arg = temp_path.name if temp_path else None
             else:
                 self.temp_path = None
                 self.temp_arg = None

@@ -7,7 +7,7 @@ The documentation is organised by what you are trying to do. If you are new, sta
 
 | Page | Covers |
 | :--- | :--- |
-| [Installation](guide/installation.md) | The Windows installer, and building `cuffc` and `cuffsh` on Linux, macOS and Windows |
+| [Installation](guide/installation.md) | The Windows installer, and building `cuffc`, `cuffsh` and `cufffmt` on Linux, macOS and Windows |
 | [Getting started](guide/getting-started.md) | Running a script, your first program, the shell |
 | [The IDE](guide/ide.md) | The desktop editor: tabs, the explorer, search, problems as you type, running a program |
 | [A tour of the language](guide/language-tour.md) | Every part of the language, with examples that run |
@@ -32,6 +32,7 @@ The documentation is organised by what you are trying to do. If you are new, sta
 | [Libraries](reference/dlc/README.md) | One page per `use DLC:...` library |
 | [Built-in functions](reference/builtins.md), [function index](reference/functions.md) | What is always available, and every function in one list |
 | [`cuffc`](reference/cuffc.md), [`cuffsh`](reference/cuffsh.md) | The script runner and the interactive shell |
+| [`cufffmt`](reference/cufffmt.md) | The formatter: its options, its style rules and how each result is checked |
 | [C++ API](reference/cpp-api.md) | `Engine`, host functions, options and error reports |
 | [Error catalogue](reference/errors.md) | Every error code, with an example and a fix |
 | [Limits](reference/limits.md) | Every limit and the error it raises |

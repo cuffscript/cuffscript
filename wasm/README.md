@@ -1,6 +1,7 @@
 # `wasm/`
 
-`bindings.cpp` is the Emscripten entry point. It exposes `cuffRun`, `cuffDump` and `cuffBytecode` to JavaScript; the [package's README](../npm/README.md#api) describes them.
+`bindings.cpp` is the Emscripten entry point. It exposes `cuffRun`, `cuffDump`, `cuffBytecode`, `cuffFormat` (the formatter
+of `formatter/`) and `cuffVersion` to JavaScript; the [package's README](../npm/README.md#api) describes them.
 
 The binding runs programs with the engine's default options; it does not expose the budgets or the switches for the network and file libraries.
 

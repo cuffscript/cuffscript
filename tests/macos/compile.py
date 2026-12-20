@@ -48,7 +48,7 @@ def main():
     args = parser.parse_args()
     zig = find_zig(args.zig)
 
-    sources = ["main.cpp", "cli/main.cpp", "examples/embedding/host.cpp"]
+    sources = ["main.cpp", "cli/main.cpp", "formatter/main.cpp", "examples/embedding/host.cpp"]
     sources += sorted(os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, "tests", "unit", "*.cpp")))
     failed = 0
     with tempfile.TemporaryDirectory(prefix="cuff_macos_") as folder, concurrent.futures.ThreadPoolExecutor(max(1, args.jobs)) as pool:

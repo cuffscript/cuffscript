@@ -49,7 +49,7 @@ EMFLAGS = -std=c++17 -O3 -flto -fexceptions --bind -DNDEBUG \
 	-s NO_EXIT_RUNTIME=1
 EMFLAGS += $(EXTRA_CXXFLAGS) $(DLC_FLAGS)
 
-wasm: $(WASM_ENTRY) $(wildcard engine/**/*.h engine/*.h)
+wasm: $(WASM_ENTRY) $(wildcard engine/**/*.h engine/*.h formatter/*.h)
 	mkdir -p $(WASM_OUT_DIR)
 	$(EMCC) $(EMFLAGS) $(WASM_ENTRY) -o $(WASM_OUT)
 

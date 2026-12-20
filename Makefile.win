@@ -44,7 +44,7 @@ EMFLAGS = -std=c++17 -O3 -flto -fexceptions --bind -DNDEBUG \
 	-s NO_EXIT_RUNTIME=1
 EMFLAGS += $(EXTRA_CXXFLAGS) $(DLC_FLAGS)
 
-wasm: $(WASM_ENTRY) $(wildcard engine/**/*.h engine/*.h)
+wasm: $(WASM_ENTRY) $(wildcard engine/**/*.h engine/*.h formatter/*.h)
 	if not exist npm\dist mkdir npm\dist
 	$(EMCC) $(EMFLAGS) $(WASM_ENTRY) -o $(WASM_OUT)
 

@@ -5,6 +5,7 @@
 #include "common/Limits.h"
 #include "common/SourceText.h"
 #include "common/Token.h"
+#include "Version.h"
 #include "debug/ASTPrinter.h"
 #include "dlc/DLCCommon.h"
 #include "interpreter/Interpreter.h"

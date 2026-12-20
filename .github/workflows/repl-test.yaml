@@ -87,6 +87,14 @@ jobs:
                 timeout-minutes: 25
                 run: PYTHON=python ./tests/run_tests.sh
 
+            -   name: Build cuffsh without some libraries
+                if: matrix.os == 'ubuntu-latest'
+                shell: bash
+                run: |
+                    EXCLUDE_DLC="network hardware" bash cli/build.sh
+                    ./cli/cuffsh --help | grep -q -- --no-filesystem
+                    ! ./cli/cuffsh --help | grep -q -- --hardware
+
     # The interactive suites need a POSIX pseudo-terminal, so on Windows the native checks run: piped scripts, error
     # text, UTF-8 and Korean paths, the flags, the limits, and cuffsh compared with cuffc over every shipped script.
     repl-test-windows:
@@ -132,3 +140,12 @@ jobs:
             -   name: Test cuffsh
                 shell: pwsh
                 run: ./cli/tests/run_tests.ps1 -Suite native -NoChecklist
+
+            -   name: Build cuffsh without some libraries
+                shell: cmd
+                run: |
+                    set "EXCLUDE_DLC=network hardware"
+                    call cli\build.bat
+                    if errorlevel 1 exit /b 1
+                    cli\cuffsh.exe --help | findstr /c:"--hardware" && exit /b 1
+                    exit /b 0

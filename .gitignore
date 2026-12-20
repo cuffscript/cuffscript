@@ -4,6 +4,7 @@ cuffc-asan
 cuffc-dynamic
 cuffc-switch
 cuffsh
+cufffmt
 *.o
 *.exe
 .vscode/

@@ -1,0 +1,10 @@
+# Plain-text files without an extension, which editors may take for Python or shell
+.workflowignore
+.actrc
+VERSION.txt
+
+# Expected outputs and generated files must keep their exact text
+**/*.expected
+**/*.expected_code
+npm/dist/
+docs/CHANGELOG.md

@@ -37,6 +37,12 @@ the one in use. **Settings > Select Compiler...** picks another, and `%ENGINE <p
 - **Edit** has the usual commands and these: **Find** (**Ctrl+F**, then **F3** and **Shift+F3**), **Replace** (**Ctrl+H**),
   **Go to Line** (**Ctrl+G**), **Duplicate Line** (**Ctrl+D**), **Delete Line** (**Ctrl+Shift+K**), **Toggle Comment**
   (**Ctrl+Shift+C**, which puts `note: ` in front of each line or takes it away, and unwraps a `note:` ... `endnote` block), and **Tab** and **Shift+Tab** to indent and outdent the selected lines.
+- **Format Document** (**Edit**, **Shift+Alt+F**; **⌥⇧F** on macOS) lays out the whole file in the house style with
+  [`cufffmt`](../reference/cufffmt.md), as one step that **Undo** takes back; the cursor stays on its line. A file with a syntax
+  error is left as it is (the Problems panel shows the error), and so is one whose result fails one of the formatter's checks;
+  the status bar says which. The IDE uses the `cufffmt` that the `CUFFFMT_PATH` environment variable names, or the one beside
+  the `cuffc` in use, beside the IDE program, in the repository's `formatter/` folder, or on your `PATH`, in that order. The
+  Windows installer puts it beside the IDE.
 - **View** sets the font size (**Ctrl++**, **Ctrl+-**), and **Settings > Theme** switches between a light and a dark theme.
 
 On macOS, **⌘** stands in for **Ctrl** throughout. The IDE does not save its settings: the theme, the font size, the compiler you
@@ -63,9 +69,11 @@ picked and the run options last until it is closed.
 
 ## Running a program
 
-**Run > Run Script** (**F5**; **⌘R** on macOS) runs the current tab, unsaved changes included: the text is written to a temporary
-file in the tab's own folder (`.cuffscript_ide_*.cuff`, removed afterwards), so `use ... from` and the file functions find the
-files beside it, as they would for the saved file. An untitled tab runs in the terminal's working folder.
+**Run > Run Script** (**F5**; **⌘R** on macOS) runs the current tab, unsaved changes included. A saved tab with no changes runs
+from its file. Otherwise the text is written to a temporary file in the tab's own folder (`.cuffscript_ide_*.cuff`, removed
+afterwards), so `use ... from` and the file functions find the files beside it, as they would for the saved file; in a folder you
+cannot write to, such as an all-users installation's examples under Program Files, the IDE says so and asks you to save the
+script elsewhere or undo the changes. An untitled tab runs in the terminal's working folder.
 
 The output goes to the terminal at the bottom, with error reports in colour; clicking the location in an error report goes to the
 line. While the program runs, the terminal's input line is what it reads: each line you enter there is a line for `input()`.

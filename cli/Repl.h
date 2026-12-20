@@ -13,7 +13,7 @@
 #include "Platform.h"
 #include "Terminal.h"
 #include "Text.h"
-#include "Version.h"
+#include "../engine/Version.h"
 
 #include <iostream>
 #include <memory>
