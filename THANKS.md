@@ -1,27 +1,29 @@
 # Thanks
 
-CuffScript started as one person's project, and it is better today because other people took the time to try it, read
-its code and say what was wrong. A report that finds a fault, or a change that makes the engine faster, is work done for
-everyone who runs it. This page names the people who have done that work, and what they did.
+CuffScript began as one person's language, and it has grown better because others were willing to spend their own time
+on it: running it, reading its code closely and saying plainly when something was wrong. A careful report or a good
+change is a gift to everyone who uses the engine after it. This page thanks the people who gave one, and says what each
+of them did.
 
-## Security reports
+---
 
-- **[Parsa Eynali](https://github.com/ParsaEynali)** (@ParsaEynali) read `engine/dlc/JsonDLC.h` and found that `to_json`
-  checked the string limit only after it had written its result, so a string of characters that grow when they are
-  escaped could make the engine build text far past the 128 MiB limit before it noticed
-  ([#112](https://github.com/cuffscript/cuffscript/issues/112)). The report named the place, explained why it mattered
-  and suggested the fix. Following it led to the same problem in `to_str`, f-strings, `csv_write`, `replace` and error
-  messages, and all of them were fixed together in v6.9.2.
+## Parsa Eynali ([@ParsaEynali](https://github.com/ParsaEynali))
 
-## Bug reports and code
+Read `engine/dlc/JsonDLC.h` closely and found that `to_json` checked the string limit only after it had written its
+result, so a string of characters that grow when escaped could make the engine build text far past the limit before it
+noticed ([#112](https://github.com/cuffscript/cuffscript/issues/112)). The report named the exact place, explained why
+it mattered and proposed the fix. Following it turned up the same fault in `to_str`, f-strings, `csv_write`, `replace`
+and error messages, and all of them were fixed in v6.9.2.
 
-- **[trokute](https://github.com/trokute)** (@trokute) reported that a fractional index was quietly rounded, so
-  `x[1.5]` gave an item instead of an error ([#18](https://github.com/cuffscript/cuffscript/issues/18)), and wrote the
-  first change from outside the project to be merged: a loop variable bound in one pass over the scope instead of three,
-  and faster build settings ([#34](https://github.com/cuffscript/cuffscript/pull/34)).
+Thank you for looking where few people look, and for a report that made far more than one function safer.
 
-## Being added
+---
 
-If you report a problem, fix one or improve the documentation, you are welcome here. Say in your issue or pull request
-if you would rather not be named, or how you would like to be. Security problems are reported privately, as the
-[Security Policy](SECURITY.md) describes, and are credited here once the fix is released, if you wish.
+## trokute ([@trokute](https://github.com/trokute))
+
+Noticed that a fractional index was quietly rounded, so `x[1.5]` gave an item instead of an error
+([#18](https://github.com/cuffscript/cuffscript/issues/18)), the kind of silent mistake that hides bugs in the programs
+people write. Then sent a change of their own, binding a loop variable in one pass over the scope instead of three and
+tuning the build for speed ([#34](https://github.com/cuffscript/cuffscript/pull/34)).
+
+Thank you for both finding a problem and making the engine faster.
