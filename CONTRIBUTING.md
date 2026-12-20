@@ -15,6 +15,8 @@ Thank you for contributing to CuffScript. This page tells you how to report a pr
 
 Security problems are not reported in public; follow the [Security Policy](SECURITY.md).
 
+People whose reports and changes have improved CuffScript are thanked in [Thanks](THANKS.md); say in your issue or pull request if you would rather not be named there, or how you would like to be.
+
 ---
 
 ## Before you start

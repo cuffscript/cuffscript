@@ -18,7 +18,7 @@ Include:
 
 ## What happens next
 
-We review a report as soon as we can and answer in the advisory. Once a fix is released, the details are published in the advisory and in the release notes. If you wish, you are credited.
+We review a report as soon as we can and answer in the advisory. Once a fix is released, the details are published in the advisory and in the release notes. If you wish, you are credited there and in [Thanks](THANKS.md).
 
 ## Scope
 

@@ -168,7 +168,7 @@ Runnable programs are in [`examples/`](examples/README.md), and the WebAssembly 
 
 ## Getting help and contributing
 
-Questions, bug reports and proposals are welcome: see [Getting help](SUPPORT.md) and [Contributing](CONTRIBUTING.md). Security problems are reported privately; see the [Security Policy](SECURITY.md). Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Questions, bug reports and proposals are welcome: see [Getting help](SUPPORT.md) and [Contributing](CONTRIBUTING.md). Security problems are reported privately; see the [Security Policy](SECURITY.md). Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md). The people who have helped are thanked in [Thanks](THANKS.md).
 
 ## Tests
 
