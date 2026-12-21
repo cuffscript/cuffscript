@@ -284,7 +284,7 @@ namespace
     {
         const auto read = [](const std::string &value)
         {
-            const std::string reply = "HTTP/1.1 200 OK\\r\\nTransfer-Encoding: " + value + "\\r\\n\\r\\n2\\r\\nok\\r\\n0\\r\\n\\r\\n";
+            const std::string reply = "HTTP/1.1 200 OK\r\nTransfer-Encoding: " + value + "\r\n\r\n2\r\nok\r\n0\r\n\r\n";
             cuff::net::detail::ResponseReader reader(1024);
             const auto result = reader.feed(reply.data(), reply.size(), true);
             return std::make_pair(result, reader.response.body);
@@ -300,7 +300,7 @@ namespace
 
         for (const std::string &value : {"notchunked", "chunkedx", "gzip, chunked", "chunked, gzip"})
         {
-            const std::string reply = "HTTP/1.1 200 OK\\r\\nTransfer-Encoding: " + value + "\\r\\n\\r\\nHello";
+            const std::string reply = "HTTP/1.1 200 OK\r\nTransfer-Encoding: " + value + "\r\n\r\nHello";
             cuff::net::detail::ResponseReader reader(1024);
             const auto result = reader.feed(reply.data(), reply.size(), true);
             check(result == cuff::net::detail::ResponseReader::Result::Failed,
