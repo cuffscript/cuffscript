@@ -667,8 +667,15 @@ namespace cuff::net
                         return Result::Complete;
                     const std::string *encoding = findHeader(response, "transfer-encoding");
                     const std::string *length = findHeader(response, "content-length");
-                    if (encoding && toLower(*encoding).find("chunked") != std::string::npos)
+                    if (encoding)
                     {
+                        // This client supports only the single "chunked" transfer coding. Do not
+                        // mistake an extension coding such as "notchunked" for the chunked coding.
+                        const std::string coding = toLower(*encoding);
+                        const size_t first = coding.find_first_not_of(" \t");
+                        const size_t last = coding.find_last_not_of(" \t");
+                        if (first == std::string::npos || coding.substr(first, last - first + 1) != "chunked")
+                            return fail("unsupported transfer encoding in the response");
                         state_ = State::ChunkSize;
                     }
                     else if (length)
