@@ -280,6 +280,34 @@ namespace
         }
     }
 
+    void transferEncodingTokens()
+    {
+        const auto read = [](const std::string &value)
+        {
+            const std::string reply = "HTTP/1.1 200 OK\\r\\nTransfer-Encoding: " + value + "\\r\\n\\r\\n2\\r\\nok\\r\\n0\\r\\n\\r\\n";
+            cuff::net::detail::ResponseReader reader(1024);
+            const auto result = reader.feed(reply.data(), reply.size(), true);
+            return std::make_pair(result, reader.response.body);
+        };
+
+        const auto valid = read("Chunked");
+        check(valid.first == cuff::net::detail::ResponseReader::Result::Complete && valid.second == "ok",
+              "a case-insensitive chunked transfer coding is accepted");
+
+        const auto padded = read(" \\tchunked \\t");
+        check(padded.first == cuff::net::detail::ResponseReader::Result::Complete && padded.second == "ok",
+              "optional whitespace around chunked is accepted");
+
+        for (const std::string &value : {"notchunked", "chunkedx", "gzip, chunked", "chunked, gzip"})
+        {
+            const std::string reply = "HTTP/1.1 200 OK\\r\\nTransfer-Encoding: " + value + "\\r\\n\\r\\nHello";
+            cuff::net::detail::ResponseReader reader(1024);
+            const auto result = reader.feed(reply.data(), reply.size(), true);
+            check(result == cuff::net::detail::ResponseReader::Result::Failed,
+                  "unsupported transfer coding is rejected: " + value);
+        }
+    }
+
     void manyHeaders()
     {
         // The values of one name are joined in place: copying the whole text for each would take minutes.
@@ -304,6 +332,7 @@ int main()
     answersWithoutABody();
     redirects();
     smallChunks();
+    transferEncodingTokens();
     manyHeaders();
     std::cout << pass << " passed, " << fail << " failed\n";
     return fail == 0 ? 0 : 1;
