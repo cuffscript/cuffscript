@@ -294,7 +294,7 @@ namespace
         check(valid.first == cuff::net::detail::ResponseReader::Result::Complete && valid.second == "ok",
               "a case-insensitive chunked transfer coding is accepted");
 
-        const auto padded = read(" \\tchunked \\t");
+        const auto padded = read(" \tchunked \t");
         check(padded.first == cuff::net::detail::ResponseReader::Result::Complete && padded.second == "ok",
               "optional whitespace around chunked is accepted");
 
