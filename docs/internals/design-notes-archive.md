@@ -2620,7 +2620,8 @@ from before the libraries counted calls 5.1% fewer; that arrangement of the loop
     was. The queue holds 64 pieces of 4 KB, and one turn of the event loop shows no more.
 - **CI jobs without a machine.** GitHub gave the macOS jobs of three runs no runner, and the runs failed with no step run. A
   workflow starts such jobs again. It waits for the new attempt itself, since a run started with the workflow's own token starts no
-  other workflow.
+  other workflow. For the same reason the runs of a pull request that the bot opened never call it, not even after somebody
+  approved them, so it also looks for those on a schedule.
 - **Checked:** 1,500 random programs give the same output on 6.11.0 and 6.11.1, and on 6.11.1's builds that look names up at run
   time and dispatch through a `switch`; the suite under AddressSanitizer and UndefinedBehaviorSanitizer, with cycle stress, and
   the task tests under ThreadSanitizer; 1,500 random patterns against Python's `re` under the sanitizers.

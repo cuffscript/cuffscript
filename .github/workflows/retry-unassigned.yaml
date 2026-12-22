@@ -14,16 +14,20 @@ name: Retry Unassigned Jobs
             - Sanitizers
         types:
             - completed
+    # GitHub reports no end of a run that its own bot started, as on the pull request that a release opens: those are
+    # looked for.
+    schedule:
+        -   cron: "17,47 * * * *"
 
 permissions:
     actions: write
 
 concurrency:
-    group: retry-unassigned-${{ github.event.workflow_run.id }}
+    group: retry-unassigned-${{ github.event.workflow_run.id || 'schedule' }}
 
 jobs:
     retry:
-        if: github.event.workflow_run.conclusion == 'failure'
+        if: github.event_name == 'schedule' || github.event.workflow_run.conclusion == 'failure'
         runs-on: ubuntu-latest
         timeout-minutes: 330
 
@@ -34,38 +38,55 @@ jobs:
                 shell: python
                 env:
                     TOKEN: ${{ github.token }}
-                    RUN: ${{ github.api_url }}/repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+                    RUNS: ${{ github.api_url }}/repos/${{ github.repository }}/actions/runs
+                    RUN: ${{ github.event.workflow_run.id }}
                 run: |
-                    import json, os, time, urllib.request
+                    import datetime, json, os, time, urllib.parse, urllib.request
 
                     ATTEMPTS = 4
 
-                    def api(path="", method="GET"):
-                        request = urllib.request.Request(os.environ["RUN"] + path, method=method, headers={
+                    def api(path, method="GET"):
+                        request = urllib.request.Request(os.environ["RUNS"] + path, method=method, headers={
                             "Authorization": "Bearer " + os.environ["TOKEN"], "Accept": "application/vnd.github+json"})
                         with urllib.request.urlopen(request, timeout=60) as answer:
                             return json.loads(answer.read() or b"{}")
 
-                    def unassigned(jobs):
-                        bad = [job for job in jobs if job["conclusion"] not in ("success", "skipped")]
-                        return bool(bad) and all(not job["runner_id"] and not job["steps"] for job in bad)
-
-                    while True:
-                        run = api()
-                        attempt = run["run_attempt"]
-                        if run["status"] != "completed":
-                            time.sleep(60)
-                            continue
+                    def worth_starting(run, attempts):
+                        name = f"{run['name']} {run['id']}, attempt {run['run_attempt']}"
                         if run["conclusion"] != "failure":
-                            print(f"Attempt {attempt} ended with: {run['conclusion']}")
-                            break
-                        if not unassigned(api("/jobs?filter=latest&per_page=100")["jobs"]):
-                            print(f"Attempt {attempt} has a job that ran and failed: not started again")
-                            break
-                        if attempt >= ATTEMPTS:
-                            print(f"::warning::No machine in {attempt} attempts: re-run the failed jobs later")
-                            break
-                        print(f"Attempt {attempt}: no machine for some jobs. Trying again in ten minutes.", flush=True)
-                        time.sleep(600)
-                        api("/rerun-failed-jobs", "POST")
-                        time.sleep(60)
+                            print(f"{name}: {run['conclusion']}")
+                            return False
+                        jobs = api(f"/{run['id']}/jobs?filter=latest&per_page=100")["jobs"]
+                        bad = [job for job in jobs if job["conclusion"] not in ("success", "skipped")]
+                        if not bad or any(job["runner_id"] or job["steps"] for job in bad):
+                            print(f"{name}: a job ran and failed, not started again")
+                            return False
+                        if run["run_attempt"] >= attempts:
+                            print(f"::warning::{name}: still no machine, re-run the failed jobs later")
+                            return False
+                        print(f"{name}: no machine for some jobs, starting them again", flush=True)
+                        return True
+
+                    def follow(run_id):
+                        while True:
+                            run = api(f"/{run_id}")
+                            if run["status"] == "completed":
+                                if not worth_starting(run, ATTEMPTS):
+                                    return
+                                time.sleep(600)
+                                api(f"/{run_id}/rerun-failed-jobs", "POST")
+                            time.sleep(60)
+
+                    def look_for_runs_of_the_bot():
+                        since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=12)
+                        query = urllib.parse.urlencode({"actor": "github-actions[bot]", "event": "pull_request", "status": "failure",
+                                                        "created": since.strftime(">=%Y-%m-%dT%H:%M:%SZ"), "per_page": 20})
+                        for run in api("?" + query)["workflow_runs"]:
+                            # The first attempt of such a run is the one that waited for approval.
+                            if run["pull_requests"] and worth_starting(run, ATTEMPTS + 1):
+                                api(f"/{run['id']}/rerun-failed-jobs", "POST")
+
+                    if os.environ["RUN"]:
+                        follow(os.environ["RUN"])
+                    else:
+                        look_for_runs_of_the_bot()
