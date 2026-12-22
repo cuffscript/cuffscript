@@ -29,10 +29,10 @@ TOKENS = {
     '[num]': '[0-9]', '[let]': '[A-Za-z]', '[low]': '[a-z]', '[up]': '[A-Z]', '[str]': '[A-Za-z0-9]',
     '[word]': '[A-Za-z0-9_]', '[sp]': '[ \t]', '[nl]': '[\n\r]', '[hex]': '[0-9A-Fa-f]', '[any]': '[^\n]',
 }
-SETS = ['abc', 'a-c', 'xA', 'b-x', '1-2_', '-a']
+SETS = ['abc', 'a-c', 'xA', 'b-x', '1-2_', '-a', '\uac00', 'a\uac00-\ub098', 'x-\u00ff']
 LITERALS = ['a', 'b', 'c', 'x', 'A', 'B', ' ', '-', ',', '_', '\uac00']
 WORDS = ['a', 'b', 'ab', 'ba', 'abc', 'x', 'xa', 'c']
-TEXT_CHARS = ['a', 'b', 'c', 'x', 'A', 'B', 'C', '1', '2', ' ', '\t', '-', ',', '_', '\n', '\uac00', '\u00e9']
+TEXT_CHARS = ['a', 'b', 'c', 'x', 'A', 'B', 'C', '1', '2', ' ', '\t', '-', ',', '_', '\n', '\uac00', '\ub098', '\u00e9']
 # A word character to CuffScript: an ASCII letter, digit or underscore, or any character beyond ASCII.
 WORD = '[A-Za-z0-9_\u0080-\U0010ffff]'
 EDGE = '(?:(?<=%s)(?!%s)|(?<!%s)(?=%s))' % (WORD, WORD, WORD, WORD)

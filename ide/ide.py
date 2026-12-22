@@ -3,9 +3,9 @@ import fnmatch
 import os
 import re
 import codecs
+import errno
 import queue
 import shutil
-import secrets
 import threading
 import time
 import traceback
@@ -167,6 +167,9 @@ class CuffScriptIDE:
     AUTO_CLOSE_BEFORE = frozenset(" \t\n)]},;:")
     BRACKET_SCAN_LIMIT = 20000
     MAX_OUTPUT_LINES = 20000
+    # Pieces of output (4 KB at most) that wait for the window. A program that prints faster than they can be shown waits
+    # in its own print, and each turn of the event loop shows no more than these, so Stop always answers.
+    MAX_PENDING_OUTPUT = 64
     IDENTIFIER_START = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
     IDENTIFIER_PART = IDENTIFIER_START + "0123456789"
     OPERATORS = (
@@ -275,7 +278,7 @@ class CuffScriptIDE:
         self.process = None
         self.pending_input_lines = []
         self.stop_event = None
-        self.result_queue = queue.Queue()
+        self.result_queue = queue.Queue(maxsize=self.MAX_PENDING_OUTPUT)
         self.stdin_queue = queue.Queue()
         self.worker_thread = None
         self.temp_path = None
@@ -4408,15 +4411,15 @@ class CuffScriptIDE:
             return None
 
     @staticmethod
-    def _create_temp(directory, prefix, suffix=""):
+    def _create_temp(directory, prefix, suffix="", mode=0o600):
         """Create a new file in directory and return (descriptor, path). tempfile.mkstemp is not used: on Windows it
         takes a denied create for a name clash and retries thousands of times in a folder the user cannot write
         to, such as Program Files, which freezes the IDE."""
         flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0)
         for _ in range(100):
-            name = os.path.join(str(directory), f"{prefix}{secrets.token_hex(6)}{suffix}")
+            name = os.path.join(str(directory), f"{prefix}{os.urandom(6).hex()}{suffix}")
             try:
-                return os.open(name, flags, 0o600), name
+                return os.open(name, flags, mode), name
             except FileExistsError:
                 continue
         raise FileExistsError(f"Could not find a free temporary file name in {directory}")
@@ -4429,37 +4432,43 @@ class CuffScriptIDE:
         if bom:
             data = codecs.BOM_UTF8 + data
         target = os.path.realpath(path)
-        descriptor, temp_name = None, None
         try:
             descriptor, temp_name = CuffScriptIDE._create_temp(
-                os.path.dirname(target), ".cuffscript_save_"
+                os.path.dirname(target),
+                ".cuffscript_save_",
+                mode=0o600 if os.path.exists(target) else 0o666,
             )
-            with os.fdopen(descriptor, "wb") as file:
-                descriptor = None
-                file.write(data)
-                file.flush()
-                os.fsync(file.fileno())
+        except OSError as exc:
+            if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+                raise
+            temp_name = None  # a folder that cannot be written to: the file itself still may be
+        if temp_name is not None:
             try:
-                shutil.copymode(target, temp_name)
-            except OSError:
-                pass
-            os.replace(temp_name, target)
-            temp_name = None
-        except OSError:
-            # Folder not writable, or the file is locked for replacement: fall back to in-place.
-            with open(target, "wb") as file:
-                file.write(data)
-        finally:
-            if descriptor is not None:
+                # A failure here leaves the script as it was: writing into it instead would empty it first.
+                with os.fdopen(descriptor, "wb") as file:
+                    file.write(data)
+                    file.flush()
+                    try:
+                        os.fsync(file.fileno())
+                    except OSError as exc:
+                        if exc.errno not in (errno.EINVAL, errno.ENOTSUP):
+                            raise
                 try:
-                    os.close(descriptor)
+                    shutil.copymode(target, temp_name)
                 except OSError:
                     pass
-            if temp_name is not None:
+                try:
+                    os.replace(temp_name, target)
+                    return
+                except OSError:
+                    pass  # the script is locked against being replaced
+            finally:
                 try:
                     os.unlink(temp_name)
                 except OSError:
                     pass
+        with open(target, "wb") as file:
+            file.write(data)
 
     def save_file(self):
         doc = self.doc
@@ -5828,7 +5837,7 @@ class CuffScriptIDE:
             # The script's own arguments follow it, so it gets them from args(); with none, the command line is the
             # one engines before 6.4.0 understand too.
             command = [str(self.engine_path), *flags, argument]
-            if script_args:
+            if script_args or argument.startswith("-"):
                 command = [str(self.engine_path), *flags, "--", argument, *script_args]
             process = subprocess.Popen(
                 command,
@@ -5903,8 +5912,14 @@ class CuffScriptIDE:
             exit_code = process.wait()
             self.stdin_queue.put(None)
             input_thread.join(timeout=1.0)
-            stdout_thread.join(timeout=2.0)
-            stderr_thread.join(timeout=2.0)
+            # What the program printed last may still be waiting for the window to show what came before it.
+            patience = time.monotonic() + 2.0
+            while (
+                stdout_thread.is_alive() or stderr_thread.is_alive()
+            ) and time.monotonic() < patience:
+                (stdout_thread if stdout_thread.is_alive() else stderr_thread).join(timeout=0.05)
+                if self.result_queue.full():
+                    patience = time.monotonic() + 2.0
             if stdout_thread.is_alive() or stderr_thread.is_alive():
                 self._terminate_process_tree(process, force=True)
                 stdout_thread.join(timeout=1.0)
@@ -6861,7 +6876,7 @@ class CuffScriptIDE:
             return
         finished = None
         grouped = []
-        while True:
+        for _ in range(self.MAX_PENDING_OUTPUT):
             try:
                 event = self.result_queue.get_nowait()
             except queue.Empty:
@@ -6878,13 +6893,13 @@ class CuffScriptIDE:
                 channel = event[1]
                 tag = "error" if channel == "stderr" or channel == "error" else None
                 if grouped and grouped[-1][0] == tag:
-                    grouped[-1][1] += event[2]
+                    grouped[-1][1].append(event[2])
                 else:
-                    grouped.append([tag, event[2]])
+                    grouped.append([tag, [event[2]]])
             elif event[0] == "finished":
                 finished = event[1:]
-        for tag, value in grouped:
-            self._terminal_write(value, tag)
+        for tag, pieces in grouped:
+            self._terminal_write("".join(pieces), tag)
         if finished is None:
             self.poll_job = self.root.after(40, self._poll_run_result)
             return
@@ -7135,6 +7150,11 @@ class CuffScriptIDE:
                         self.process.wait(timeout=0.5)
                     except (OSError, subprocess.TimeoutExpired):
                         self._terminate_process_tree(self.process, force=True)
+            if self.temp_path is not None:
+                try:
+                    self.temp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
         if self.highlight_job is not None:
             try:
                 self.root.after_cancel(self.highlight_job)

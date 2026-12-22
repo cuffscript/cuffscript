@@ -9,7 +9,10 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # Standard modules that PyInstaller finds but the IDE never imports: hashing (OpenSSL's libcrypto is most of it),
+    # sockets, decimals, compression and the Unicode database. shutil and hashlib work without their optional parts.
+    excludes=['_hashlib', '_ssl', 'ssl', 'socket', '_socket', 'decimal', '_decimal', '_pydecimal', 'lzma', '_lzma', 'bz2',
+              '_bz2', 'unicodedata'],
     noarchive=False,
     optimize=0,
 )

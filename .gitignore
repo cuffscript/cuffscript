@@ -6,6 +6,7 @@ cuffc-switch
 cuffsh
 cufffmt
 *.o
+*.obj
 *.exe
 .vscode/
 .venv/

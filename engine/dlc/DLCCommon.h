@@ -486,7 +486,7 @@ namespace cuff
         {
             if (!args[1].isStr())
                 throw TypeError("contains() on a map expects a str key, got " + valueTypeName(args[1].type()), loc);
-            return Value::makeBool(args[0].asMap()->has(args[1].asStr()));
+            return Value::makeBool(args[0].asMap()->has(args[1].asStrData()));
         }
         const std::string &hay = expectStr("contains", args, 0, loc);
         const std::string &needle = expectStr("contains", args, 1, loc);

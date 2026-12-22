@@ -5,6 +5,9 @@
 // the front end: prompt/keys live in LineEditor.h, terminal setup in
 // Terminal.h, platform differences in Platform.h, the session in Repl.h.
 
+#if defined(_MSC_VER) && !defined(_CRT_SECURE_NO_WARNINGS)
+#define _CRT_SECURE_NO_WARNINGS // getenv, strerror and _wfopen are used as the standard defines them
+#endif
 #include "../engine/CuffEngine.h"
 #include "../engine/EngineOptionsCli.h"
 #include "Platform.h"

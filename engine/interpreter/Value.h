@@ -541,6 +541,7 @@ namespace cuff
         }
 
         bool has(const std::string &key) const { return find(key) != kNone; }
+        bool has(const StrData &key) const { return get(key) != nullptr; }
 
         const Value *get(const std::string &key) const
         {
@@ -554,7 +555,10 @@ namespace cuff
             return at == kNone ? nullptr : &values_[at];
         }
 
-        bool remove(const std::string &key)
+        bool remove(const std::string &key) { return removeHashed(key, nullptr); }
+        bool remove(const StrData &key) { return removeHashed(key.text(), &key); }
+
+        bool removeHashed(const std::string &key, const StrData *known)
         {
             if (slots_.empty())
             {
@@ -565,7 +569,7 @@ namespace cuff
                 values_.erase(values_.begin() + static_cast<std::ptrdiff_t>(at));
                 return true;
             }
-            const size_t slot = findSlot(key, hashOf(key));
+            const size_t slot = findSlot(key, known ? known->hash() : hashOf(key));
             if (slot == kNone)
                 return false;
             const size_t at = slots_[slot] - 1;
@@ -1301,8 +1305,8 @@ namespace cuff
 
     inline void CycleLink::enter(void *container, Kind kind)
     {
-        if (CycleHeap *heap = CycleHeap::active())
-            heap->enter(container, kind, *this);
+        if (CycleHeap *books = CycleHeap::active())
+            books->enter(container, kind, *this);
     }
 
     inline void CycleLink::leave() noexcept

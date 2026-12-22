@@ -15,10 +15,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-// windef.h #defines TRUE/FALSE/IN as macros, which would mangle TokenType's enumerators.
-#undef TRUE
-#undef FALSE
-#undef IN
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 #elif defined(__APPLE__)
 #include <pthread.h>
 #elif defined(__linux__) && !defined(__EMSCRIPTEN__)
@@ -63,6 +62,8 @@ namespace cuff
     {
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
         return reinterpret_cast<uintptr_t>(__builtin_frame_address(0));
+#elif defined(_MSC_VER)
+        return reinterpret_cast<uintptr_t>(_AddressOfReturnAddress());
 #else
         volatile char probe = 0;
         return reinterpret_cast<uintptr_t>(&probe);

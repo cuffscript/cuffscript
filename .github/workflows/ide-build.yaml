@@ -1,7 +1,7 @@
 name: IDE Build
 
-# The IDE has no test suite of its own: this checks that ide.py compiles and that PyInstaller makes the single-file
-# program from it, with VERSION.txt packed in for the About box. The lists of functions it colours are checked against the
+# This checks that ide.py compiles, runs its test (ide/tests/run.py) and that PyInstaller makes the single-file program
+# from it, with VERSION.txt packed in for the About box. The lists of functions it colours are checked against the
 # engine by the documentation check (tools/docs.py), which runs on every change.
 "on":
     push:
@@ -54,6 +54,17 @@ jobs:
 
             -   name: Compile ide.py
                 run: python -m py_compile ide/ide.py
+
+            -   name: Run the IDE test (Linux, on a virtual display)
+                if: runner.os == 'Linux'
+                run: |
+                    sudo apt-get update
+                    sudo apt-get install -y --no-install-recommends xvfb
+                    xvfb-run -a python ide/tests/run.py
+
+            -   name: Run the IDE test (Windows)
+                if: runner.os == 'Windows'
+                run: python ide/tests/run.py
 
             -   name: Build the IDE with PyInstaller
                 working-directory: ide

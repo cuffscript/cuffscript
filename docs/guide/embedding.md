@@ -26,7 +26,9 @@ int main()
 g++ -std=c++17 -I/path/to/cuffscript -o host host.cpp
 ```
 
-The headers compile without warnings under `-Wall -Wextra`. The engine uses exceptions internally, so build with exceptions enabled
+With Visual C++: `cl /EHsc /utf-8 /std:c++17 /I\path\to\cuffscript host.cpp` ([Building with MSVC](../contributing/building.md#building-with-msvc)).
+
+The headers compile without warnings under `-Wall -Wextra`, and under `/W4` with Visual C++. The engine uses exceptions internally, so build with exceptions enabled
 (the default); it does not use RTTI-dependent features that need special flags.
 
 ## Input and output

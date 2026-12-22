@@ -1,0 +1,71 @@
+name: Retry Unassigned Jobs
+
+# A job that GitHub finds no machine for ends as cancelled, with no steps, and fails its run ("The job was not acquired
+# by Runner", mostly on macOS). That says nothing about the change, so such jobs are started again. A run in which any
+# job really failed is left as it is.
+"on":
+    workflow_run:
+        workflows:
+            - Build and Test
+            - Formatter Build and Test
+            - REPL Build and Test
+            - IDE Build
+            - Documentation Check
+            - Sanitizers
+        types:
+            - completed
+
+permissions:
+    actions: write
+
+concurrency:
+    group: retry-unassigned-${{ github.event.workflow_run.id }}
+
+jobs:
+    retry:
+        if: github.event.workflow_run.conclusion == 'failure'
+        runs-on: ubuntu-latest
+        timeout-minutes: 330
+
+        steps:
+            # Nothing is checked out: this has a token that can start runs, and the run may be of anybody's pull request.
+            # It waits for the new attempt itself, because an attempt started with this token does not report back here.
+            -   name: Start the jobs that never got a machine again
+                shell: python
+                env:
+                    TOKEN: ${{ github.token }}
+                    RUN: ${{ github.api_url }}/repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+                run: |
+                    import json, os, time, urllib.request
+
+                    ATTEMPTS = 4
+
+                    def api(path="", method="GET"):
+                        request = urllib.request.Request(os.environ["RUN"] + path, method=method, headers={
+                            "Authorization": "Bearer " + os.environ["TOKEN"], "Accept": "application/vnd.github+json"})
+                        with urllib.request.urlopen(request, timeout=60) as answer:
+                            return json.loads(answer.read() or b"{}")
+
+                    def unassigned(jobs):
+                        bad = [job for job in jobs if job["conclusion"] not in ("success", "skipped")]
+                        return bool(bad) and all(not job["runner_id"] and not job["steps"] for job in bad)
+
+                    while True:
+                        run = api()
+                        attempt = run["run_attempt"]
+                        if run["status"] != "completed":
+                            time.sleep(60)
+                            continue
+                        if run["conclusion"] != "failure":
+                            print(f"Attempt {attempt} ended with: {run['conclusion']}")
+                            break
+                        if not unassigned(api("/jobs?filter=latest&per_page=100")["jobs"]):
+                            print(f"Attempt {attempt} has a job that ran and failed: not started again")
+                            break
+                        if attempt >= ATTEMPTS:
+                            print(f"::warning::No machine in {attempt} attempts: re-run the failed jobs later")
+                            break
+                        print(f"Attempt {attempt}: no machine for some jobs. Trying again in ten minutes.", flush=True)
+                        time.sleep(600)
+                        api("/rerun-failed-jobs", "POST")
+                        time.sleep(60)

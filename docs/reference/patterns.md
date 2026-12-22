@@ -143,7 +143,7 @@ brackets are provided.
 > **Unicode handling (implementation note)**
 > Matching is done per **code point (character)**, not per byte. So `[any]5` matches
 > the Hangul string `"안녕하세요"` (15 bytes) as expected, and Hangul written directly
-> inside a pattern (`"안녕"`, `[one:사과|배]`) is compared one character at a time.
+> inside a pattern (`"안녕"`, `[one:사과|배]`, `[가-힣]`) is compared one character at a time.
 > Negated sets such as `[!num]` also match Hangul. On the other hand, the tokens in
 > the table above and `[str]`/`[word]` below are **English-only**, exactly as
 > defined, so `"안녕" matches p"[let]+"` is false — use `[any]` to accept every character,
@@ -348,6 +348,7 @@ inside brackets.
 - `[a-z]` : one character in the lowercase English range
 - `[0-9]` : one character in the digit range (same as `[num]`)
 - `[A-Z]` : one character in the uppercase English range
+- `[가-힣]` : one Hangul syllable; a range runs over the characters' Unicode code points
 
 ```cuff
 note: the digit that identifies gender in a resident registration number (one of 1, 2, 3, 4)

@@ -21,6 +21,9 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "ws2_32") // MinGW is given -lws2_32 by the build
+#endif
 using cuff_socket_t = SOCKET;
 constexpr cuff_socket_t kCuffInvalidSocket = INVALID_SOCKET;
 #else
@@ -431,6 +434,9 @@ namespace cuff::net
                     return true;
                 if (ip[0] == 0xFF) // multicast
                     return true;
+                static const unsigned char localNat64[6] = {0, 0x64, 0xFF, 0x9B, 0, 1}; // a site's own NAT64 (RFC 8215)
+                if (std::memcmp(ip, localNat64, 6) == 0)
+                    return true;
                 // Addresses that carry an IPv4 address and reach it: mapped (::ffff:a.b.c.d), compatible (::a.b.c.d), the
                 // well-known NAT64 prefix (64:ff9b::a.b.c.d) and 6to4 (2002:aabb:ccdd::). The IPv4 address decides.
                 static const unsigned char v4mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF};
@@ -665,9 +671,21 @@ namespace cuff::net
                     }
                     if (head_ || response.status == 204 || response.status == 304)
                         return Result::Complete;
-                    const std::string *encoding = findHeader(response, "transfer-encoding");
+                    // "chunked", once, is the one transfer coding this client reads; "identity" (RFC 2616) is none.
+                    bool chunked = false;
+                    for (const auto &header : response.headers)
+                    {
+                        if (header.first != "transfer-encoding")
+                            continue;
+                        const std::string coding = toLower(header.second);
+                        if (coding == "identity")
+                            continue;
+                        if (coding != "chunked" || chunked)
+                            return fail("unsupported transfer encoding in the response");
+                        chunked = true;
+                    }
                     const std::string *length = findHeader(response, "content-length");
-                    if (encoding && toLower(*encoding).find("chunked") != std::string::npos)
+                    if (chunked)
                     {
                         state_ = State::ChunkSize;
                     }
@@ -741,8 +759,9 @@ namespace cuff::net
                     takeBody(std::min(have, missing));
                     forgetUsed();
                     progressed_ = false;
-                    // A server that closes early has sent what it had: the body is what arrived.
-                    return response.body.size() == want_ || closed ? Result::Complete : Result::More;
+                    if (response.body.size() == want_)
+                        return Result::Complete;
+                    return closed ? fail("connection closed before the whole body arrived") : Result::More;
                 }
                 case State::ToClose:
                 {
@@ -987,6 +1006,12 @@ namespace cuff::net
             using namespace detail;
             for (; next_; next_ = next_->ai_next)
             {
+                // The time for the whole request bounds the attempts too, however many addresses the name has.
+                if (Clock::now() > deadline_)
+                {
+                    result.errorMessage = "timed out connecting to " + target();
+                    return false;
+                }
                 if (!opts_.allowPrivateTargets && isPrivateOrLoopback(next_->ai_addr))
                 {
                     blockedByPolicy_ = true;
@@ -1008,7 +1033,7 @@ namespace cuff::net
                 }
                 if (inProgress())
                 {
-                    connectDeadline_ = Clock::now() + std::chrono::milliseconds(opts_.connectTimeoutMs);
+                    connectDeadline_ = std::min(deadline_, Clock::now() + std::chrono::milliseconds(opts_.connectTimeoutMs));
                     phase_ = Phase::Connecting;
                     return true;
                 }
@@ -1017,8 +1042,13 @@ namespace cuff::net
             }
             result.errorMessage = blockedByPolicy_
                                       ? "'" + parsed_.host + "' resolves to a private/loopback address, which DLC:network blocks by default"
-                                      : "could not connect to '" + (parsed_.ipv6Literal ? "[" + parsed_.host + "]" : parsed_.host) + ":" + port_ + "'";
+                                      : "could not connect to " + target();
             return false;
+        }
+
+        CUFF_COLD std::string target() const
+        {
+            return "'" + (parsed_.ipv6Literal ? "[" + parsed_.host + "]" : parsed_.host) + ":" + port_ + "'";
         }
 
         CUFF_COLD void connected()

@@ -31,7 +31,7 @@ namespace cuff
             {"await", TokenType::AWAIT},
             {"use", TokenType::USE},
             {"from", TokenType::FROM},
-            {"in", TokenType::IN},
+            {"in", TokenType::KW_IN},
             {"to", TokenType::TO},
             {"at", TokenType::AT},
             {"do", TokenType::DO},
@@ -54,8 +54,8 @@ namespace cuff
             {"not", TokenType::NOT},
             {"and", TokenType::AND},
             {"or", TokenType::OR},
-            {"true", TokenType::TRUE},
-            {"false", TokenType::FALSE},
+            {"true", TokenType::KW_TRUE},
+            {"false", TokenType::KW_FALSE},
             {"empty", TokenType::EMPTY},
         };
         return m;

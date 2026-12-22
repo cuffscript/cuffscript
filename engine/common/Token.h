@@ -82,10 +82,10 @@ namespace cuff
         NOT,
         AND,
         OR,
-        IN,
+        KW_IN,
 
-        TRUE,  // true
-        FALSE,  // false
+        KW_TRUE,  // true (TRUE, FALSE and IN are macros of <windows.h>)
+        KW_FALSE, // false
 
         IS,
         MATCHES,
@@ -234,11 +234,11 @@ namespace cuff
             return "and";
         case TokenType::OR:
             return "or";
-        case TokenType::IN:
+        case TokenType::KW_IN:
             return "in";
-        case TokenType::TRUE:
+        case TokenType::KW_TRUE:
             return "true";
-        case TokenType::FALSE:
+        case TokenType::KW_FALSE:
             return "false";
         case TokenType::IS:
             return "is";

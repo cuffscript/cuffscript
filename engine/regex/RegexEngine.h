@@ -58,7 +58,7 @@ namespace cuff::regex
             {
                 out[0].addAll(node.bytes[0]);
                 out[1].addAll(node.bytes[1]);
-                if (node.negated) // a character of more than one byte passes a negated test
+                if (node.negated || !node.wide.empty()) // a character of more than one byte may pass
                     for (int b = 0x80; b < 256; ++b)
                     {
                         out[0].add(static_cast<unsigned char>(b));

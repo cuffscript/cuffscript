@@ -186,8 +186,8 @@ namespace cuff::fmt
         case TokenType::STRING:
         case TokenType::FSTRING:
         case TokenType::PATTERN:
-        case TokenType::TRUE:
-        case TokenType::FALSE:
+        case TokenType::KW_TRUE:
+        case TokenType::KW_FALSE:
         case TokenType::EMPTY:
         case TokenType::SELF:
         case TokenType::SUPER:

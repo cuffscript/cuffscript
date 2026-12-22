@@ -153,7 +153,7 @@ namespace cuff
         }
 
         // A number the host gave back, which must be in the range the function promises.
-        [[noreturn]] CUFF_COLD CUFF_NOINLINE inline void outOfRange(const char *fn, const char *what, double v, const char *range, const SourceLocation &loc)
+        [[noreturn]] CUFF_COLD inline void outOfRange(const char *fn, const char *what, double v, const char *range, const SourceLocation &loc)
         {
             failed(fn, std::string("the host gave ") + what + " " + formatCuffNumber(v) + ", which is not from " + range, loc);
         }

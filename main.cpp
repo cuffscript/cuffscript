@@ -21,6 +21,9 @@
 #include <io.h>
 #include <cwchar>
 #include <shellapi.h> // CommandLineToArgvW; <windows.h> itself comes with the engine (engine/common/Attributes.h)
+#ifdef _MSC_VER
+#pragma comment(lib, "shell32")
+#endif
 #endif
 
 namespace
@@ -247,6 +250,56 @@ namespace
 #endif
 }
 
+#if defined(__SANITIZE_ADDRESS__)
+#define CUFF_CLI_TEAR_DOWN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CUFF_CLI_TEAR_DOWN 1
+#endif
+#endif
+
+// Engine::execute, except that the engine is not taken apart afterwards. The process ends right after the run and the
+// system takes its memory back at once, where freeing every value a large program built, one by one, can cost a good
+// part of the run. The pointer keeps the engine reachable, so a leak checker does not count it; an AddressSanitizer
+// build takes it apart, so that the teardown is still checked.
+static cuff::Engine::Outcome runOnce(std::string &&source, const std::string &scriptDir, const cuff::Engine::Options &options)
+{
+    try
+    {
+#ifdef CUFF_CLI_TEAR_DOWN
+        cuff::Engine engine(options);
+        return engine.run(std::move(source), scriptDir);
+#else
+        static cuff::Engine *kept = nullptr;
+        kept = new cuff::Engine(options);
+        return kept->run(std::move(source), scriptDir);
+#endif
+    }
+    catch (...)
+    {
+        cuff::Engine::Outcome outcome;
+        outcome.success = false;
+        outcome.error = cuff::renderCurrentExceptionSafely(nullptr);
+        return outcome;
+    }
+}
+
+// The status to end with, once what is left of the output is written. Output that did not get out (a full disk) is an
+// error, or a script whose results were lost would look like one that ran. A pipe whose reader has left is not: on
+// POSIX the signal has ended cuffc by then, and on Windows it ends as it would have.
+static int finishOutput(int status)
+{
+    std::cout.flush();
+    if (std::cout)
+        return status;
+#ifdef _WIN32
+    if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_PIPE)
+        return status;
+#endif
+    std::cerr << "ERROR: the output could not be written\n";
+    return status == 0 ? 1 : status;
+}
+
 static int runCli(int argc, char *argv[])
 {
     std::ios::sync_with_stdio(false);
@@ -355,19 +408,19 @@ static int runCli(int argc, char *argv[])
     {
         const cuff::Engine::Parsed parsed = cuff::Engine::parse(source);
         cuff::Engine::dump(parsed);
-        return parsed.success ? 0 : 1;
+        return finishOutput(parsed.success ? 0 : 1);
     }
 
-    cuff::Engine::Outcome result = cuff::Engine::execute(std::move(source), scriptDir, options);
+    cuff::Engine::Outcome result = runOnce(std::move(source), scriptDir, options);
     if (!result.success)
     {
         // A report that is empty could not be written: there was no memory left for it.
         if (result.error.empty())
             throw std::bad_alloc();
         std::cerr << "ERROR: " << result.error << "\n";
-        return 1;
+        return finishOutput(1);
     }
-    return result.exited ? result.exitStatus : 0;
+    return finishOutput(result.exited ? result.exitStatus : 0);
 }
 
 int main(int argc, char *argv[])

@@ -1,3 +1,6 @@
+#if defined(_MSC_VER) && !defined(_CRT_SECURE_NO_WARNINGS)
+#define _CRT_SECURE_NO_WARNINGS // getenv, strerror and _wfopen are used as the standard defines them
+#endif
 #include "Verify.h"
 #include "../engine/common/ErrorFormat.h"
 #include "../engine/common/PathSandbox.h"
@@ -18,6 +21,9 @@
 #include <fcntl.h>
 #include <io.h>
 #include <shellapi.h> // after the engine, which includes <windows.h> its own way (engine/common/Attributes.h)
+#ifdef _MSC_VER
+#pragma comment(lib, "shell32")
+#endif
 #else
 #include <sys/stat.h>
 #endif

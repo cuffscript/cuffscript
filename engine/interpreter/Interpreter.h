@@ -1445,7 +1445,7 @@ namespace cuff
         }
 
         // Where the value an error is about was written: the start of its expression, or `loc` without one.
-        CUFF_NOINLINE CUFF_COLD static const SourceLocation &whereIs(const Expr *e, const SourceLocation &loc)
+        CUFF_COLD static const SourceLocation &whereIs(const Expr *e, const SourceLocation &loc)
         {
             return e ? startOf(*e) : loc;
         }
@@ -1587,9 +1587,9 @@ namespace cuff
                 size_t re = resolveIndex1Based(e, n, loc, to, 2);
                 if (rs > re)
                     return Value::makeStr(std::string());
-                size_t from = sd.offsetOf(rs);
-                size_t to = sd.offsetOf(re + 1);
-                return Value::makeStr(sd.text().substr(from, to - from));
+                const size_t first = sd.offsetOf(rs);
+                const size_t end = sd.offsetOf(re + 1);
+                return Value::makeStr(sd.text().substr(first, end - first));
             }
             throw TypeError("cannot slice a " + valueTypeName(target.type()) + " value", loc);
         }
@@ -2208,7 +2208,7 @@ namespace cuff
                 if (!index.isStr())
                     raiseAbout(TypeError("map keys are strings — cannot assign with a " + valueTypeName(index.type()), loc), at, 1);
                 ValueMap &map = *container.asMap();
-                if (map.size() >= limits::kMaxCollectionItems && !map.has(index.asStr()))
+                if (map.size() >= limits::kMaxCollectionItems && !map.has(index.asStrData()))
                     throwSizeLimit("collection", loc);
                 map.set(index.asStrData(), std::move(newVal));
                 return;
@@ -2298,7 +2298,7 @@ namespace cuff
                     throw TypeError("'remove at' needs a list, got a map", co.loc, "remove a key with `remove \"key\" from map`");
                 if (!operand.isStr())
                     throw TypeError("map keys are strings; cannot remove using a " + typeNameOf(operand), co.loc);
-                target.asMap()->remove(operand.asStr());
+                target.asMap()->remove(operand.asStrData());
             }
             else
             {
@@ -4013,6 +4013,29 @@ namespace cuff
                 ~Nesting() { --count; }
             } nesting(nestedRuns_);
 #endif
+#if defined(_MSC_VER)
+            // MSVC runs a catch block on top of the frames the exception came from and frees them only when the
+            // block ends, so each nested run's catch that throws again would keep every deeper run's frames: an
+            // E4-017 from deep in to_str or default values overflowed the stack on its way out. Taking it here and
+            // throwing it again after the catch block lets the frames go at each level.
+            std::exception_ptr failed;
+            try
+            {
+                runNested(stopCount);
+            }
+            catch (...)
+            {
+                failed = std::current_exception();
+            }
+            if (failed)
+                std::rethrow_exception(failed);
+#else
+            runNested(stopCount);
+#endif
+        }
+
+        void runNested(size_t stopCount)
+        {
             while (!runLoop(stopCount))
             {
                 try

@@ -28,7 +28,8 @@ namespace cuff
         {
             expectArgCount("map_has_key", args, 2, loc);
             const ValueMap &m = expectMap("map_has_key", args, 0, loc);
-            return Value::makeBool(m.has(expectStr("map_has_key", args, 1, loc)));
+            expectStr("map_has_key", args, 1, loc);
+            return Value::makeBool(m.has(args[1].asStrData()));
         };
         reg["map_entries"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
         {

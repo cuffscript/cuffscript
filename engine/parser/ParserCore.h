@@ -238,7 +238,7 @@ namespace cuff
             {
             case TokenType::ADD:
             case TokenType::TO:
-            case TokenType::IN:
+            case TokenType::KW_IN:
             case TokenType::GLOBAL:
             case TokenType::NOT:
             case TokenType::FROM:

@@ -131,7 +131,7 @@ namespace cuff
             return single ? "field " + *field.name : "field " + std::to_string(number) + " (" + *field.name + ")";
         }
 
-        [[noreturn]] CUFF_COLD CUFF_NOINLINE inline void badField(const char *fn, const std::string &name, size_t item, const SourceLocation &loc)
+        [[noreturn]] CUFF_COLD inline void badField(const char *fn, const std::string &name, size_t item, const SourceLocation &loc)
         {
             std::string hint = "a field is u8 or i8; u16, u32 or u64, i16, i32 or i64, or f32 or f64 followed by le or be (u32le); "
                                "or bytesN, strN or padN with N from 1 to " + std::to_string(limits::kMaxStringBytes);
@@ -141,7 +141,7 @@ namespace cuff
                                  (item ? " (format item " + std::to_string(item) + ")" : std::string()), loc, 1, hint);
         }
 
-        [[noreturn]] CUFF_COLD CUFF_NOINLINE inline void badFormat(const char *fn, const Value &spec, const SourceLocation &loc)
+        [[noreturn]] CUFF_COLD inline void badFormat(const char *fn, const Value &spec, const SourceLocation &loc)
         {
             if (spec.isList())
             {
@@ -154,7 +154,7 @@ namespace cuff
             throw TypeError(std::string(fn) + "() expects argument 1 to be a str or a list of str, got " + valueTypeName(spec.type()), loc, 1);
         }
 
-        [[noreturn]] CUFF_COLD CUFF_NOINLINE inline void badNumber(const char *fn, const Field &field, bool single, size_t number, const Value &value,
+        [[noreturn]] CUFF_COLD inline void badNumber(const char *fn, const Field &field, bool single, size_t number, const Value &value,
                                                                    const SourceLocation &loc)
         {
             const std::string label = valueLabel(single, number, field);
@@ -171,7 +171,7 @@ namespace cuff
             throw ValueError(std::string(fn) + "() " + label + " is " + wholeText(d) + ", outside " + wholeText(lo) + " to " + wholeText(hi), loc, 2);
         }
 
-        [[noreturn]] CUFF_COLD CUFF_NOINLINE inline void badBytes(const char *fn, const Field &field, bool single, size_t number, const Value &value,
+        [[noreturn]] CUFF_COLD inline void badBytes(const char *fn, const Field &field, bool single, size_t number, const Value &value,
                                                                   const SourceLocation &loc)
         {
             const std::string label = valueLabel(single, number, field);
@@ -196,7 +196,7 @@ namespace cuff
                                  ", where reading it back would end the text", loc, 2, "use a bytes field for data that is not text");
         }
 
-        [[noreturn]] CUFF_COLD CUFF_NOINLINE inline void badRead(const char *fn, const Field &field, bool single, size_t number, uint64_t bits,
+        [[noreturn]] CUFF_COLD inline void badRead(const char *fn, const Field &field, bool single, size_t number, uint64_t bits,
                                                                  const SourceLocation &loc)
         {
             const std::string label = fieldLabel(single, number, field);
@@ -409,7 +409,7 @@ namespace cuff
             return Value();
         }
 
-        [[noreturn]] CUFF_COLD CUFF_NOINLINE inline void badValues(const Value &values, size_t want, const SourceLocation &loc)
+        [[noreturn]] CUFF_COLD inline void badValues(const Value &values, size_t want, const SourceLocation &loc)
         {
             if (!values.isList())
                 throw TypeError("pack_encode() expects argument 2 to be a list of values, got " + valueTypeName(values.type()), loc, 2);
@@ -417,7 +417,7 @@ namespace cuff
                                  std::to_string(want) + " field(s) that take one", loc, 2, "a pad field takes no value");
         }
 
-        [[noreturn]] CUFF_COLD CUFF_NOINLINE inline void badPosition(long long position, uint64_t need, size_t have, bool given, const SourceLocation &loc)
+        [[noreturn]] CUFF_COLD inline void badPosition(long long position, uint64_t need, size_t have, bool given, const SourceLocation &loc)
         {
             if (position < 1)
                 throw ValueError("pack_decode() expects a position from 1, got " + std::to_string(position), loc, 3, "the first byte is at position 1");

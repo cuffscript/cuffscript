@@ -21,7 +21,7 @@ The rest of this page builds from source, which every platform can do.
 
 | You need | For |
 | :--- | :--- |
-| A C++17 compiler: GCC, Clang, or MinGW-w64 on Windows | Building everything |
+| A C++17 compiler: GCC, Clang, or MinGW-w64 on Windows ([MSVC](../contributing/building.md#building-with-msvc) builds it too) | Building everything |
 | `make` (`mingw32-make` on Windows) | The `Makefile` |
 | Python 3.8 or later (optional) | The documentation check and the shell tests |
 | The Emscripten SDK (optional) | The WebAssembly build |

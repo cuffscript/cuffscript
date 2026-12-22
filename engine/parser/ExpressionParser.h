@@ -615,7 +615,7 @@ namespace cuff
             const int anchor = name == "match" ? find([](const Token &t) { return t.is(TokenType::FROM); })
                              : name == "split" ? find([](const Token &t) { return t.is(TokenType::IDENTIFIER) && t.value == "by"; })
                              : name == "find" ? find([](const Token &t) { return t.is(TokenType::FROM); })
-                                              : find([](const Token &t) { return t.is(TokenType::IN); });
+                                              : find([](const Token &t) { return t.is(TokenType::KW_IN); });
             if (!rest.empty() && isFlags(*rest.back()) && rest.size() >= 3)
                 flags = rest.back()->value;
 
@@ -786,12 +786,12 @@ namespace cuff
             return parseFString(p);
         case TokenType::PATTERN:
             return makePatternLiteral(p);
-        case TokenType::TRUE:
+        case TokenType::KW_TRUE:
         {
             p.advance();
             return std::make_unique<Expr>(ExprKind::Bool, BoolLiteral(true, tok.location));
         }
-        case TokenType::FALSE:
+        case TokenType::KW_FALSE:
         {
             p.advance();
             return std::make_unique<Expr>(ExprKind::Bool, BoolLiteral(false, tok.location));

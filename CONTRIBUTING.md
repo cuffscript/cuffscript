@@ -62,7 +62,8 @@ One logical change per pull request makes it faster to review and easier to undo
 bash run_all_tests.sh engine coverage docs     # on Windows: powershell -File run_all_tests.ps1 engine coverage docs
 ```
 
-Add `shell` if you touched `cli/`, and `macos` if you touched code that depends on the platform. [Testing](docs/contributing/testing.md) says what each suite covers and how to run
+Add `shell` if you touched `cli/`, `formatter` if you touched `formatter/`, and `macos` if you touched code that depends on the platform;
+for `ide/`, run `python ide/tests/run.py`. [Testing](docs/contributing/testing.md) says what each suite covers and how to run
 one by itself. The same checks run in continuous integration on every pull request (see [Continuous integration](docs/contributing/ci.md)), so a
 change that passes them locally is expected to pass there.
 

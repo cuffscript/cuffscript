@@ -86,7 +86,9 @@ cookie the server sets is sent back only by a script that puts it in a `Cookie` 
 
 ## What comes back
 
-The body of the response is returned as the bytes the server sent, in a `str`. A response sent in chunks is reassembled. The answer to
+The body of the response is returned as the bytes the server sent, in a `str`. A response sent in chunks
+(`Transfer-Encoding: chunked`) is reassembled; one in any other transfer coding is refused. A body that stops before the length
+the server announced is an error too, never a shorter `str`. The answer to
 a `HEAD` and a `204` or `304` have no body, which gives an empty string. A body that the server compressed is not unpacked; the
 library does not ask for one, so leave `Accept-Encoding` out. An interim response (`100 Continue`, `103 Early Hints`) is
 passed over for the one that follows it.
@@ -131,7 +133,7 @@ name is the exception: it holds the whole program up until the system answers.
 
 - `url` must start with `http://`. Any other scheme is `E4-028`, and `https://` gets a message that says so.
 - A connection failure, a timeout, a response over the size limit (its body, or its status line, headers and trailers together), a
-  malformed response, or a blocked address is `E4-028`,
+  response that is malformed or cut short, or a blocked address is `E4-028`,
   which `or_else` can catch. The time and size limits are in [limits](../limits.md).
 - By default the client cannot reach an address that is not on the public internet, which protects a host from
   server-side request forgery. `--allow-private-network` lifts that, which is what lets a script talk to a server on the same machine.
@@ -139,7 +141,8 @@ name is the exception: it holds the whole program up until the system answers.
   - IPv4: `0.0.0.0/8`, loopback `127.0.0.0/8`, private `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`, link-local
     `169.254.0.0/16` (where cloud servers answer metadata requests), shared `100.64.0.0/10`, `192.0.0.0/24`, benchmarking
     `198.18.0.0/15`, and multicast, reserved and broadcast addresses from `224.0.0.0` up.
-  - IPv6: `::` and `::1`, unique-local `fc00::/7`, link-local and site-local `fe80::/9`, and multicast `ff00::/8`; and an
+  - IPv6: `::` and `::1`, unique-local `fc00::/7`, link-local and site-local `fe80::/9`, multicast `ff00::/8`, and
+    a site's own NAT64 prefix `64:ff9b:1::/48`; and an
     IPv6 address that carries an IPv4 address (`::ffff:a.b.c.d`, `::a.b.c.d`, the NAT64 prefix `64:ff9b::/96` and 6to4
     `2002::/16`) is judged by that IPv4 address.
 

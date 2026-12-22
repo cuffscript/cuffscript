@@ -19,7 +19,7 @@ listed because they change; the order is the order a program travels through the
 | `docs/` | The documentation. |
 | `.github/` | Workflows, issue and pull request templates. |
 | `Makefile`, `Makefile.win` | The build for `cuffc` (and `cuffc.exe` with MinGW-w64). |
-| `ide/` | The desktop IDE (`ide.py`, Tkinter) and what PyInstaller builds it with; see [The IDE](../guide/ide.md). |
+| `ide/` | The desktop IDE (`ide.py`, Tkinter), its test (`ide/tests/`) and what PyInstaller builds it with; see [The IDE](../guide/ide.md). |
 | `installer/` | The Windows installer's Inno Setup script; see [Building](../contributing/building.md#the-windows-installer). |
 | `android/` | The Android build (NDK and CMake); see [its README](../../android/README.md). |
 | `VERSION.txt` | The version of CuffScript; the installer and the IDE read it, and `engine/Version.h` and `npm/package.json` keep copies. |
@@ -117,6 +117,7 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `tests/fuzz.py` | Runs random programs on two builds of `cuffc` and reports where they differ; see [Testing](../contributing/testing.md#the-machines-other-routes). |
 | `cli/tests/` | The shell suites: `run_tests.sh`, `run_tests.ps1`, the Python harness and tests. |
 | `formatter/tests/` | The formatter suite: `run.py` and the expected results in `cases/`; see [Testing](../contributing/testing.md#the-formatter-suite). |
+| `ide/tests/run.py` | The IDE test; see [Testing](../contributing/testing.md#the-ide-test). |
 | `tools/docs.py` | Generates the tables in the documentation and checks it; see [Documentation](../contributing/documentation.md). |
 | `tools/introspect.cpp` | A small program that prints what the engine knows about itself (the libraries and their functions, the built-in methods, the error codes and the limits), so the documentation check reads these from the engine. |
 | `docs/guide/`, `docs/reference/`, `docs/internals/`, `docs/contributing/` | The four kinds of page; see [the documentation index](../README.md). |

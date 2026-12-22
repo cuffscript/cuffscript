@@ -673,7 +673,7 @@ namespace cuff
                 loop.kind = LoopStmt::LoopKind::Each;
                 parseVariable(p, loop);
 
-                p.consume(TokenType::IN, "expected 'in' in each loop");
+                p.consume(TokenType::KW_IN, "expected 'in' in each loop");
                 loop.collection = ExpressionParser::parse(p);
 
                 p.consume(TokenType::DO, "expected 'do' for each loop");

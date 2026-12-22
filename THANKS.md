@@ -15,7 +15,12 @@ noticed ([#112](https://github.com/cuffscript/cuffscript/issues/112)). The repor
 it mattered and proposed the fix. Following it turned up the same fault in `to_str`, f-strings, `csv_write`, `replace`
 and error messages, and all of them were fixed in v6.9.2.
 
-Thank you for looking where few people look, and for a report that made far more than one function safer.
+Then read `engine/net/HttpClient.h` and saw that `DLC:network` took any `Transfer-Encoding` that merely contained the word
+`chunked` for the chunked coding ([#119](https://github.com/cuffscript/cuffscript/issues/119)), and sent the fix with its
+tests ([#120](https://github.com/cuffscript/cuffscript/pull/120)). No test had caught it, and reading the rest of the
+project the same way turned up the other faults fixed in v6.11.1.
+
+Thank you for looking where few people look, and for reports that made far more than one function safer.
 
 ---
 

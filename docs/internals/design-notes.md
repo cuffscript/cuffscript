@@ -43,6 +43,8 @@ measurements and the alternatives that were tried.
 - **Patterns use words (`[num]`, `[start]`) and are values of their own type.** The literal is raw, so nothing is escaped twice. `.` is an ordinary
   character, because `[any]` already says "any character". [2, 54]
 - **A run of digits is a count only after something that consumes characters:** `"v2"` is a `v` and a `2`. [40]
+- **A set holds characters, not bytes.** Its ASCII members are a table of bytes and the others ranges of code points, so `[가-힣]`
+  means what it says, and a set of English letters costs one table look-up. [92]
 - **Matching has a budget of steps, time and depth,** so a pattern that backtracks badly ends with an error that can be caught. [10]
 - **A place the rest of a pattern has failed from is not tried again,** outside a repeated group. A pattern has no back-references, so
   nothing else decides it, and a line read with one capture after another costs the size of the pattern times its length instead
@@ -86,6 +88,8 @@ measurements and the alternatives that were tried.
 - **`list_sort_by` takes the name of a key, since a function cannot be handed over.** There is no option for descending order: `reverse` says it, and a `true` in a call would not. Equal items keep their order, which is what
   makes sorting by two keys possible without a second form.
 - **The network is on by default, and private addresses are not reachable.** See [Running untrusted scripts](../guide/untrusted-scripts.md#network). [25]
+- **A response is whole or it is an error.** A body shorter than its `Content-Length`, or in a transfer coding the client does not
+  read, is refused; handing over a part as if it were all would hide the fault from the script. [92]
 - **One `network_request`, not a function for each method.** They would all have taken the same two optional arguments. The headers that
   decide where a request goes and ends are refused, since two answers to that question are how requests are smuggled. A
   redirect to another server takes along only headers known to be harmless, because the client cannot know which of the others are secret. [89]
@@ -120,6 +124,17 @@ measurements and the alternatives that were tried.
   compiled for size (`CUFF_COLD`). Each lambda that captures something costs a copy of `std::function`'s machinery. [79, 88, 89]
 - **One class for hosts, `Engine`, and one kind of value.** A stack of slots as in Lua's API suits C, where a value cannot be held; in C++ it can. [72]
 - **Every text given to one engine is part of one program,** so a later text cannot declare a name again. [78]
+- **`cuffc` does not destroy its engine.** The process ends right after the run, and freeing a large program's values one by one
+  can cost a good part of the run; the system takes the memory back at once. A build with AddressSanitizer destroys it, so the
+  teardown stays tested. [92]
+- **The engine compiles with MSVC as well as GCC and Clang,** because a Windows host is most often built with it. No name is
+  spelt like a macro of `<windows.h>`, and on MSVC a nested run throws its error again only after its `catch` block has ended:
+  MSVC runs a `catch` on top of the frames that threw, so rethrowing inside it keeps every deeper run's frames, and an E4-017
+  from deep nesting overflowed the stack on its way out. [92]
+- **Output that did not get out fails the run.** `cuffc` ends with status 1 when its output could not be written, as Python does;
+  a script whose results a full disk swallowed must not look like one that ran. [92]
+- **The IDE takes output no faster than it can show it.** What a program prints waits in a queue of a fixed size, so a program that
+  never stops printing is held in its own `print`, and the window answers. [92]
 
 ## The tools
 

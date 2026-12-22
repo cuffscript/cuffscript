@@ -13,6 +13,7 @@
 #include <type_traits>
 #include <chrono>
 #include <cstddef>
+#include <cstring>
 #include <algorithm>
 
 namespace cuff::regex
@@ -168,6 +169,8 @@ namespace cuff::regex
             {
                 memo_.clear();
                 memoOff_ = false;
+                run_ = secondRun_ = Run();
+                emailFrom_ = std::string::npos;
             }
             text_ = &text;
             steps_ = 0;
@@ -354,12 +357,17 @@ namespace cuff::regex
                 return pos + lit.size();
             }
 
-            if (len > 1)
+            if (lead >= 0x80)
             {
-                // A multi-byte codepoint can only satisfy a negated set.
-                if (!node.negated)
-                    return std::string::npos;
-                return pos + len;
+                bool named = false;
+                if (!node.wide.empty())
+                {
+                    size_t at = pos;
+                    const char32_t c = cuff::utf8::decode(*text_, at);
+                    for (const auto &range : node.wide)
+                        named = named || (c >= range.first && c <= range.second);
+                }
+                return named != node.negated ? pos + len : std::string::npos;
             }
 
             if (node.hasBytes ? !node.bytes[ci_ ? 1 : 0].has(lead) : !passes(node, lead))
@@ -464,6 +472,66 @@ namespace cuff::regex
             return (static_cast<unsigned char>((*text_)[pos]) & 0xC0) != 0x80;
         }
 
+        // The run of characters a preset scanned last. From every place inside it the run ends at the same place, so a
+        // search that tries a preset from each of them scans the text once. What is scanned counts against the time.
+        struct Run
+        {
+            bool (*accepts)(unsigned char) = nullptr;
+            size_t from = 0, to = 0;
+        };
+        Run run_, secondRun_;
+        size_t emailFrom_ = std::string::npos; // the domain that emailEnds_ is for
+        std::vector<size_t> emailEnds_;        // where an address with that domain can end, the furthest first
+
+        template <bool (*Accepts)(unsigned char)>
+        size_t runEnd(Run &run, size_t pos)
+        {
+            if (run.accepts == Accepts && pos >= run.from && pos < run.to)
+                return run.to;
+            size_t i = pos;
+            while (i < text_->size() && Accepts(static_cast<unsigned char>((*text_)[i])))
+                ++i;
+            if (i - pos > 16) // a shorter one costs less to scan again than to remember
+            {
+                countTime(i - pos);
+                run = Run{Accepts, pos, i};
+            }
+            return i;
+        }
+
+        static bool isLocalChar(unsigned char c)
+        {
+            return classStr(c) || c == '.' || c == '_' || c == '%' || c == '+' || c == '-';
+        }
+        static bool isDomainChar(unsigned char c) { return classStr(c) || c == '.' || c == '-'; }
+        static bool isUrlChar(unsigned char c)
+        {
+            return classStr(c) || (c != 0 && std::strchr(".-_/?=&%#~:+", c) != nullptr);
+        }
+
+        // Every end of the domain at [from, to) at which its last label is two or more letters.
+        void findEmailEnds(size_t from, size_t to)
+        {
+            emailFrom_ = from;
+            emailEnds_.clear();
+            size_t letters = 0; // since the last dot, while nothing but letters followed it
+            bool label = false;
+            for (size_t i = from; i < to; ++i)
+            {
+                const auto c = static_cast<unsigned char>((*text_)[i]);
+                if (c == '.')
+                {
+                    label = true;
+                    letters = 0;
+                }
+                else if (!classLet(c))
+                    label = false;
+                else if (label && ++letters >= 2)
+                    emailEnds_.push_back(i + 1);
+            }
+            std::reverse(emailEnds_.begin(), emailEnds_.end());
+        }
+
         std::vector<size_t> presetLengths(RNode &node, size_t pos)
         {
             const std::string &text = *text_;
@@ -478,8 +546,7 @@ namespace cuff::regex
                 if (i < n && (text[i] == '+' || text[i] == '-'))
                     ++i;
                 size_t digitsStart = i;
-                while (i < n && classNum(static_cast<unsigned char>(text[i])))
-                    ++i;
+                i = runEnd<classNum>(run_, i);
                 if (i == digitsStart)
                     return results;
                 // Backtrack over the digits only; a bare sign is not an integer.
@@ -493,58 +560,28 @@ namespace cuff::regex
                 if (i < n && (text[i] == '+' || text[i] == '-'))
                     ++i;
                 size_t intStart = i;
-                while (i < n && classNum(static_cast<unsigned char>(text[i])))
-                    ++i;
+                i = runEnd<classNum>(run_, i);
                 if (i == intStart)
                     break;
                 if (i >= n || text[i] != '.')
                     break;
-                size_t dotPos = i;
-                ++i;
-                size_t fracStart = i;
-                while (i < n && classNum(static_cast<unsigned char>(text[i])))
-                    ++i;
+                size_t fracStart = ++i;
+                i = runEnd<classNum>(secondRun_, i);
                 if (i == fracStart)
                     break;
-                (void)dotPos;
                 results.push_back(i - pos);
                 break;
             }
             case PresetKind::Email:
             {
-                size_t i = pos;
-                size_t localStart = i;
-                auto isLocalChar = [](unsigned char c)
-                { return classStr(c) || c == '.' || c == '_' || c == '%' || c == '+' || c == '-'; };
-                while (i < n && isLocalChar(static_cast<unsigned char>(text[i])))
-                    ++i;
-                if (i == localStart || i >= n || text[i] != '@')
+                const size_t at = runEnd<isLocalChar>(run_, pos);
+                if (at == pos || at >= n || text[at] != '@')
                     break;
-                ++i;
-                size_t domainStart = i;
-                auto isDomainChar = [](unsigned char c)
-                { return classStr(c) || c == '.' || c == '-'; };
-                while (i < n && isDomainChar(static_cast<unsigned char>(text[i])))
-                    ++i;
-                if (i == domainStart)
-                    break;
-                if (i - pos < 1)
-                    break;
-                for (size_t end = i; end > domainStart; --end)
-                {
-                    size_t dot = text.rfind('.', end - 1);
-                    if (dot == std::string::npos || dot < domainStart || dot == end - 1)
-                        continue;
-                    size_t tldLen = end - dot - 1;
-                    bool allLetters = tldLen >= 2;
-                    for (size_t j = dot + 1; j < end && allLetters; ++j)
-                        if (!classLet(static_cast<unsigned char>(text[j])))
-                            allLetters = false;
-                    if (allLetters)
-                    {
-                        results.push_back(end - pos);
-                    }
-                }
+                const size_t domain = at + 1;
+                if (emailFrom_ != domain)
+                    findEmailEnds(domain, runEnd<isDomainChar>(secondRun_, domain));
+                for (size_t end : emailEnds_)
+                    results.push_back(end - pos);
                 break;
             }
             case PresetKind::Phone:
@@ -586,11 +623,8 @@ namespace cuff::regex
                     if (text.compare(pos, scheme.size(), scheme) == 0)
                     {
                         size_t i = pos + scheme.size();
-                        auto isUrlChar = [](unsigned char c)
-                        { return classStr(c) || c == '.' || c == '-' || c == '_' || c == '/' || c == '?' || c == '=' || c == '&' || c == '%' || c == '#' || c == '~' || c == ':' || c == '+'; };
                         size_t start = i;
-                        while (i < n && isUrlChar(static_cast<unsigned char>(text[i])))
-                            ++i;
+                        i = runEnd<isUrlChar>(run_, i);
                         if (i > start)
                             results.push_back(i - pos);
                         break;

@@ -227,7 +227,7 @@ namespace cuff
             if (c == 'f') { expectWord("false"); return Value::makeBool(false); }
             if (c == 'n') { expectWord("null"); return Value::makeEmpty(); }
             if (c == '-' || (c >= '0' && c <= '9')) return parseNumber();
-            fail(std::string("unexpected character '") + c + "'");
+            fail("unexpected character '" + utf8::charAt(t_, pos_) + "'");
         }
 
         void expectWord(const char *w)
@@ -363,7 +363,7 @@ namespace cuff
                     break;
                 }
                 default:
-                    fail(std::string("invalid escape '\\") + e + "'");
+                    fail("invalid escape '\\" + utf8::charAt(t_, pos_ - 1) + "'");
                 }
             }
             return out;

@@ -280,6 +280,84 @@ namespace
         }
     }
 
+    void transferEncodingTokens()
+    {
+        const auto read = [](const std::string &value)
+        {
+            const std::string reply = "HTTP/1.1 200 OK\r\nTransfer-Encoding: " + value + "\r\n\r\n2\r\nok\r\n0\r\n\r\n";
+            cuff::net::detail::ResponseReader reader(1024);
+            const auto result = reader.feed(reply.data(), reply.size(), true);
+            return std::make_pair(result, reader.response.body);
+        };
+
+        const auto valid = read("Chunked");
+        check(valid.first == cuff::net::detail::ResponseReader::Result::Complete && valid.second == "ok",
+              "a case-insensitive chunked transfer coding is accepted");
+
+        const auto padded = read(" \tchunked \t");
+        check(padded.first == cuff::net::detail::ResponseReader::Result::Complete && padded.second == "ok",
+              "optional whitespace around chunked is accepted");
+
+        const auto identity = std::string("HTTP/1.1 200 OK\r\nTransfer-Encoding: Identity\r\nContent-Length: 2\r\n\r\nok");
+        cuff::net::detail::ResponseReader plain(1024);
+        check(plain.feed(identity.data(), identity.size(), false) == cuff::net::detail::ResponseReader::Result::Complete &&
+                  plain.response.body == "ok",
+              "identity is no transfer coding");
+
+        for (const std::string value : {"notchunked", "chunkedx", "gzip, chunked", "chunked, gzip", "chunked\r\nTransfer-Encoding: gzip",
+                                         "chunked\r\nTransfer-Encoding: chunked"})
+        {
+            const std::string reply = "HTTP/1.1 200 OK\r\nTransfer-Encoding: " + value + "\r\n\r\nHello";
+            cuff::net::detail::ResponseReader reader(1024);
+            const auto result = reader.feed(reply.data(), reply.size(), true);
+            check(result == cuff::net::detail::ResponseReader::Result::Failed,
+                  "unsupported transfer coding is rejected: " + value);
+        }
+    }
+
+    void cutShort()
+    {
+        const auto read = [](const std::string &reply)
+        {
+            cuff::net::detail::ResponseReader reader(1024);
+            return reader.feed(reply.data(), reply.size(), true);
+        };
+        using Result = cuff::net::detail::ResponseReader::Result;
+        check(read("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel") == Result::Failed, "a body shorter than its Content-Length is an error");
+        check(read("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n") == Result::Complete, "an empty body is whole");
+        check(read("HTTP/1.1 200 OK\r\n\r\nhel") == Result::Complete, "a body without a length ends with the connection");
+    }
+
+    // An address that never answers, with a longer time for one connection than for the whole request.
+    void connectingIsBounded()
+    {
+        cuff::net::HttpOptions options;
+        options.connectTimeoutMs = 60000;
+        options.totalTimeoutMs = 300;
+        cuff::net::HttpRequest ask;
+        ask.method = "GET";
+        ask.url = "http://192.0.2.1/"; // reserved for documentation: no host answers there
+        const auto start = std::chrono::steady_clock::now();
+        cuff::net::Request request(ask, options);
+        while (!request.advance() && std::chrono::steady_clock::now() - start < std::chrono::seconds(5))
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        check(!request.result.ok && took < 3, "connecting ends with the time of the whole request: " + std::to_string(took) + " s");
+    }
+
+    void privateAddresses()
+    {
+        const auto refused = [](const char *text)
+        {
+            sockaddr_in6 a{};
+            a.sin6_family = AF_INET6;
+            return inet_pton(AF_INET6, text, &a.sin6_addr) == 1 && cuff::net::detail::isPrivateOrLoopback(reinterpret_cast<const sockaddr *>(&a));
+        };
+        check(refused("::1") && refused("fd00::1") && refused("::ffff:10.0.0.1") && refused("64:ff9b::a9fe:a9fe") && refused("64:ff9b:1::808:808"),
+              "addresses that lead inside a network are private");
+        check(!refused("2606:4700::1111") && !refused("64:ff9b::808:808"), "and public ones are not");
+    }
+
     void manyHeaders()
     {
         // The values of one name are joined in place: copying the whole text for each would take minutes.
@@ -304,6 +382,10 @@ int main()
     answersWithoutABody();
     redirects();
     smallChunks();
+    transferEncodingTokens();
+    cutShort();
+    connectingIsBounded();
+    privateAddresses();
     manyHeaders();
     std::cout << pass << " passed, " << fail << " failed\n";
     return fail == 0 ? 0 : 1;

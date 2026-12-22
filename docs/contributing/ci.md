@@ -1,6 +1,6 @@
 # Continuous integration
 
-Eight GitHub Actions workflows live in `.github/workflows/`, beside a ninth file, `ignore-check.yaml`, that six of them call. Seven of them check a change before it is merged, and one writes the changelog after a release. Each program has its own: Build and Test and Sanitizers for the engine and `cuffc`, REPL Build and Test for `cuffsh`, Formatter Build and Test for `cufffmt`, and IDE Build for the IDE; Documentation Check builds the three command-line programs, whose help the documentation embeds. This page says what each one does and
+Eight GitHub Actions workflows live in `.github/workflows/`, beside a ninth file, `ignore-check.yaml`, that six of them call. Six of them check a change before it is merged, one starts jobs again that GitHub had no machine for, and one writes the changelog after a release. Each program has its own: Build and Test and Sanitizers for the engine and `cuffc`, REPL Build and Test for `cuffsh`, Formatter Build and Test for `cufffmt`, and IDE Build for the IDE; Documentation Check builds the three command-line programs, whose help the documentation embeds. This page says what each one does and
 how to reproduce a failure on your own machine.
 
 | Workflow | File | Runs on | What it checks |
@@ -8,25 +8,25 @@ how to reproduce a failure on your own machine.
 | Build and Test | `build-and-test.yaml` | Every pull request, and every push to `main` that changes more than `docs/CHANGELOG.md`, `.workflowignore`, `formatter/`, `ide/` and the other programs' workflows | Builds `cuffc` and runs the engine and language suite on Linux and macOS; builds with MinGW-w64 and runs it on Windows; builds without the libraries that can be left out; builds for Android |
 | Formatter Build and Test | `formatter-test.yaml` | Changes under `formatter/`, `engine/`, `examples/` and `tests/` | Builds `cufffmt` and runs the formatter suite on Linux, macOS and Windows, under the sanitizers, and compiles it as C++17, C++20 and C++23 |
 | REPL Build and Test | `repl-test.yaml` | Changes under `cli/`, `engine/`, `main.cpp`, `Makefile`, `Makefile.win` | Builds `cuffsh` and runs the shell suites, and builds it without some libraries |
-| IDE Build | `ide-build.yaml` | Changes under `ide/`, `assets/` and `VERSION.txt` | Compiles `ide.py` and builds the IDE with PyInstaller on Linux and Windows |
+| IDE Build | `ide-build.yaml` | Changes under `ide/`, `assets/` and `VERSION.txt` | Compiles `ide.py`, runs the IDE test and builds the IDE with PyInstaller on Linux and Windows |
 | Documentation Check | `docs-check.yaml` | Every pull request and every push to `main` | `python3 tools/docs.py check --require-binaries` |
 | Sanitizers | `sanitizers.yaml` | Changes under `engine/`, `tests/`, `examples/`, `main.cpp`, `Makefile` | The engine suite and the pattern comparison under AddressSanitizer and UndefinedBehaviorSanitizer, and the suite on the two other forms of the bytecode machine |
-| PR Conflict Check | `PR-conflict-check.yaml` | A pull request that is opened, updated, reopened or reviewed | Fails when the pull request has merge conflicts, unless it has been approved |
+| Retry Unassigned Jobs | `retry-unassigned.yaml` | A run of one of the workflows above that failed | Nothing: it starts the jobs that never got a machine again |
 | Update CHANGELOG on Release | `update-changelog.yaml` | A GitHub release being published | Opens a pull request that adds the release notes to the changelog |
 
-All of them take their permissions from the workflow file: the checks only read the repository, and the changelog workflow may write to a branch and open a pull request.
+All of them take their permissions from the workflow file: the checks only read the repository, the retry may start runs and checks nothing out, and the changelog workflow may write to a branch and open a pull request.
 
 ## Build and Test
 
 - **Linux and macOS** (`ubuntu-latest`, `macos-latest`, not stopped by each other's failure): `make`, then `bash tests/run.sh`, the [sandbox on random paths](testing.md#the-sandbox-on-random-paths) and the [patterns against Python](testing.md#patterns-against-python). macOS first installs GNU coreutils with Homebrew, because the test runner uses `timeout`, which a stock macOS does not have.
-- **Windows** (`windows-latest`): installs MSYS2 with the MinGW-w64 toolchain, puts it on `PATH`, builds with `mingw32-make -f Makefile.win`, runs `tests/run.ps1`, the sandbox on random paths and the patterns against Python.
+- **Windows** (`windows-latest`): installs MSYS2 with the MinGW-w64 toolchain, puts it on `PATH`, builds with `mingw32-make -f Makefile.win`, runs `tests/run.ps1`, the sandbox on random paths and the patterns against Python. It then finds Visual Studio with `vswhere`, compiles `main.cpp` as C++20 and the embedding example as C++17 with MSVC (`/W4 /WX /permissive-`), builds `cuffc` with it and runs `tests/run.ps1` on that build ([Building with MSVC](building.md#building-with-msvc)).
 - **Later C++ standards** (Linux): `cuffc` and the embedding example compiled as C++20 and as C++23 with GCC and Clang, warnings as errors, since a host that includes the engine may use either.
 - **Reduced builds**: on Linux, `cuffc` without every library that can be left out, with the suite run on it in its `EXCLUDED_DLC` mode (see [Testing](testing.md#a-reduced-build)); on Windows, `cuffc.exe` without `network` and `hardware`, checked to have dropped `--hardware` from its help.
 - **Android** (`ubuntu-latest`): `android/build.sh` with the NDK that the runner has, for the four ABIs, and once more for arm64-v8a without `network` and `hardware`. A runner with no NDK (a local `act` image) skips the job with a note.
 
 A push to `main` that changes nothing but `docs/CHANGELOG.md` and `.workflowignore`, as merging the changelog pull request after a release does, does not start the workflow: neither file can change a build or a test. Nor does one that changes only `formatter/`, `ide/` or the workflows of those programs and of the shell, which nothing here builds; `cli/` does start it, because the Android build makes `cuffsh`. Other documents do start it, because `tests/coverage.py` reads some of them. A pull request always starts it, whatever it changes, because the rules of `main` require its jobs and a pull request would wait forever for a job that never starts.
 
-A job that ends with "The job was not acquired by Runner" and has no steps never ran: GitHub had no machine for it, which happens mostly to macOS. It says nothing about the change. Re-run the failed jobs later.
+A job that failed with no steps never ran: see [Retry Unassigned Jobs](#retry-unassigned-jobs).
 
 To reproduce locally: `make && bash tests/run.sh` (Windows: `mingw32-make -f Makefile.win` and `powershell -File tests\run.ps1`). [Testing](testing.md) lists every section of the suite.
 
@@ -45,10 +45,11 @@ To reproduce locally: `bash formatter/build.sh && python3 formatter/tests/run.py
 
 ## IDE Build
 
-The IDE has no test suite: on Linux and Windows the workflow installs `ide/requirements-build.txt`, compiles `ide/ide.py`
-and builds the single-file program with `pyinstaller CuffScriptIDE.spec`, as a release does. The function lists that the IDE
-colours are checked against the engine by the [documentation check](documentation.md#what-the-check-covers), which runs on
-every change. To reproduce locally: `python -m py_compile ide/ide.py`, then `pyinstaller CuffScriptIDE.spec` in `ide/`.
+On Linux and Windows the workflow installs `ide/requirements-build.txt`, compiles `ide/ide.py`, runs
+[the IDE test](testing.md#the-ide-test) (on Linux under `xvfb-run`, which gives it a display) and builds the single-file program with
+`pyinstaller CuffScriptIDE.spec`, as a release does. The function lists that the IDE colours are checked against the engine by the
+[documentation check](documentation.md#what-the-check-covers), which runs on every change. To reproduce locally:
+`python ide/tests/run.py`, then `pyinstaller CuffScriptIDE.spec` in `ide/`.
 
 ## REPL Build and Test
 
@@ -72,10 +73,30 @@ Builds `cuffc` with AddressSanitizer and UndefinedBehaviorSanitizer and runs the
 A second job, `other-routes`, builds `cuffc` twice more: with `-DCUFF_DYNAMIC_NAMES`, which looks every name up at run time, and with `-DCUFF_VM_SWITCH`, which jumps between instructions through a `switch`. It runs the whole suite on each, then runs random programs
 through all three builds with `tests/fuzz.py` and fails if any two disagree; the programs that differed are kept as an artifact of the run. [Testing](testing.md#the-machines-other-routes) says what the two builds are for.
 
-## PR Conflict Check
+## Retry Unassigned Jobs
 
-Waits for GitHub to work out whether the pull request can be merged, and fails the check when it has conflicts, so a conflicted pull request is visible in the list of checks. A pull request that has an approving review passes even with conflicts, because the maintainer who
-merges it is expected to resolve them.
+A job that ends with "The job was not acquired by Runner" and has no steps never ran: GitHub had no machine for it, which happens
+mostly to macOS. It says nothing about the change, but it fails its run. When every failed job of a run is of that kind, this
+workflow waits ten minutes and starts them again, up to three times; a run in which any job really failed is left as it is. After
+the third time the run stays failed, with a warning in this workflow's log: use **Re-run failed jobs** later. GitHub takes the
+workflow from `main` whatever branch the failed run was on, so a change to it works only once it is merged.
+
+## What `main` requires
+
+The rules of the `main` branch let a pull request in when:
+
+- `docs-check`, `build-and-test (ubuntu-latest)`, `build-and-test (macos-latest)`, `build-and-test-windows` and `build-android` have
+  passed. A rule names a job as the list of checks shows it, so renaming one of these jobs, or listing `build-and-test.yaml` in
+  `.workflowignore`, leaves every pull request waiting for a check that never comes.
+- Somebody with write access other than its author has approved it. A maintainer who works alone has to bypass this rule for
+  their own pull requests.
+
+**Leave "Require code scanning results" off.** CodeQL's default setup does not analyse a pull request
+[from a fork](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types), so with that rule such a pull
+request waits for a result that never comes, with every check in its list green, and can only be merged by bypassing the rules.
+Without it CodeQL still analyses `main` and the pull requests from the repository's own branches.
+
+Merge with **Squash and merge**, which makes one commit of a pull request. **Rebase and merge** puts each of its commits on `main`.
 
 ## Update CHANGELOG on Release
 
@@ -84,7 +105,7 @@ script as environment variables, never as part of the script text, because a tag
 
 ## Skipping a workflow for one commit
 
-Build and Test, REPL Build and Test, Documentation Check and Sanitizers first call `ignore-check.yaml`, which reads `.workflowignore` as it
+The six workflows that check a change first call `ignore-check.yaml`, which reads `.workflowignore` as it
 is in the commit being checked. The file lists workflow files, one per line (`docs-check.yaml`; a `*` matches any characters, and a
 line that starts with `#` is a comment), and a workflow whose file is listed skips its jobs. It is for a commit that is known to fail a
 check for a reason that the next commit removes, as a release does: see [Releasing](releasing.md#before-you-tag). Leave the file with

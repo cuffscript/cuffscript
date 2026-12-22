@@ -97,6 +97,9 @@ namespace cuff::utf8
         return s.substr(0, keep) + "...";
     }
 
+    // The whole character that begins at s[i], for a message that names it.
+    CUFF_COLD inline std::string charAt(const std::string &s, size_t i) { return s.substr(i, seqLen(static_cast<unsigned char>(s[i]))); }
+
     // How many characters of a value a message quotes.
     constexpr size_t kQuotedChars = 100;
     CUFF_COLD inline std::string quoted(const std::string &s) { return '"' + clip(s, kQuotedChars) + '"'; }

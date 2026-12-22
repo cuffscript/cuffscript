@@ -1,12 +1,13 @@
 # Testing
 
-There are four test suites, one tool test and one documentation check. All of them run in CI; `.github/workflows/` says which on what.
+There are five test suites and one documentation check. All of them run in CI; `.github/workflows/` says which on what.
 
 | Suite | What it covers | Run it with |
 | :--- | :--- | :--- |
 | Engine and language | `tests/`: unit tests, success cases, error cases, the examples | `bash tests/run.sh` |
 | Shell | `cli/tests/`: the interactive shell, on a real pseudo-terminal | `cli/tests/run_tests.sh` |
 | Formatter | `formatter/tests/`: `cufffmt` on its own cases and on every program of the repository | `python3 formatter/tests/run.py formatter/cufffmt` |
+| IDE | `ide/tests/`: saving, running and closing in the IDE's own window | `python3 ide/tests/run.py` |
 | Documentation | Generated pages, links, the examples in the docs | `python3 tools/docs.py check` |
 
 Build first: `make` for the first two, plus `cli/build.sh` for the shell tests and `formatter/build.sh` for the formatter's.
@@ -21,7 +22,7 @@ bash run_all_tests.sh               # Linux, macOS
 powershell -File run_all_tests.ps1  # Windows
 ```
 
-It builds `cuffc`, `cuffsh` and `cufffmt`, runs each suite of this page in turn and ends with a table of the results. The names of suites run only those: `bash run_all_tests.sh engine docs`.
+It builds `cuffc`, `cuffsh` and `cufffmt`, runs each suite of the table below in turn and ends with a table of the results. The names of suites run only those: `bash run_all_tests.sh engine docs`.
 
 | Suite | Runs |
 | :--- | :--- |
@@ -163,6 +164,18 @@ python3 formatter/tests/run.py formatter/cufffmt [--variants N] [--seed S]
 
 A new test program that is not formatted fails the corpus part: run `cufffmt -i` on it. A change to the rules that is meant
 to change the house style needs the same over the whole repository, and the expected files of `cases/` again.
+
+## The IDE test
+
+```sh
+python3 ide/tests/run.py
+```
+
+`ide/tests/run.py` opens the window class of `ide/ide.py`, hidden, and checks what shows only while it runs: that a save which
+fails half way (a full disk) leaves the script as it was, that a program which prints without end leaves the window answering and
+can be stopped, that all a program printed is shown, and that closing the window while a program runs leaves no temporary file.
+Python stands in for `cuffc`, so nothing has to be built. It needs a display; on a server, run it under `xvfb-run -a`. It is not
+part of `run_all_tests`: run it when you touch `ide/`.
 
 ## Documentation checks
 

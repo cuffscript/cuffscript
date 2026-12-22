@@ -6,7 +6,8 @@ wraps it.
 ## Requirements
 
 - A C++17 compiler: GCC, Clang (with libstdc++ or libc++, as on macOS), or MinGW-w64 on Windows. The code is built with
-  `-Wall -Wextra -Werror` on all three, so a warning is a failure.
+  `-Wall -Wextra -Werror` on all three, so a warning is a failure. Microsoft Visual C++ builds it too, with `/W4 /WX`; see
+  [Building with MSVC](#building-with-msvc).
 - `make` (`mingw32-make` on Windows).
 - Optional: Python 3.8 or later for the documentation tool and the shell tests; the Emscripten SDK for the WebAssembly build.
 
@@ -127,6 +128,29 @@ into it, goes through `pathOfUtf8` and `utf8OfPath` (`engine/common/PathSandbox.
 
 Sanitizer builds are described in [Testing](testing.md#sanitizers).
 
+## Building with MSVC
+
+The makefiles and build scripts use MinGW-w64, and the release is built with it. A host program on Windows is more often built
+with Visual C++, so the engine and the three programs compile with it as well, warnings as errors. From a **x64 Native Tools
+Command Prompt** (or after `vcvars64.bat`), in the root of the repository:
+
+```bat
+cl /nologo /EHsc /W4 /WX /permissive- /utf-8 /std:c++17 /O2 /DNDEBUG /Fe:cuffc.exe main.cpp /link /STACK:8388608
+cl /nologo /EHsc /W4 /WX /permissive- /utf-8 /std:c++17 /O2 /DNDEBUG /Fe:cli\cuffsh.exe cli\main.cpp /link /STACK:8388608
+cl /nologo /EHsc /W4 /WX /permissive- /utf-8 /std:c++17 /O2 /DNDEBUG /I. /Fe:formatter\cufffmt.exe formatter\main.cpp /link /STACK:8388608
+```
+
+- `/utf-8`: the sources are UTF-8 without a byte-order mark, which MSVC otherwise reads in the ANSI code page.
+- `/EHsc`: the engine reports errors with C++ exceptions.
+- `/STACK`: the same reason as in `Makefile.win`. A host that runs scripts on a thread of its own gives that thread the stack
+  instead; the engine measures what it has either way ([Resource limits](../internals/resource-limits.md)).
+- The Windows libraries the engine and the programs need (`ws2_32`, `shell32`) are named in the source with `#pragma comment`,
+  so the command line lists none.
+
+`<windows.h>` defines `TRUE`, `FALSE`, `IN`, `ERROR` and other short macros, so no name in the engine is spelt like one
+(the keywords `in`, `true` and `false` are the tokens `KW_IN`, `KW_TRUE` and `KW_FALSE`). `tests\run.ps1` takes the build to
+test from `CUFFC`, as on the other platforms: `$env:CUFFC='.\cuffc.exe'; .\tests\run.ps1`.
+
 ## Line endings
 
 `.gitattributes` fixes the ones that matter: shell scripts, makefiles and test fixtures (`*.cuff`, `*.expected`, `*.expected_code`)
@@ -140,6 +164,6 @@ stray `\r` in its error message, the file was checked out without these rules.
 | :--- | :--- | :--- |
 | Linux | GCC, Clang | |
 | macOS | Apple Clang, libc++ | The Command Line Tools are enough. |
-| Windows | MinGW-w64 (GCC) | Source is read as bytes, so CRLF files and non-ASCII paths behave the same as elsewhere. |
+| Windows | MinGW-w64 (GCC), MSVC | Source is read as bytes, so CRLF files and non-ASCII paths behave the same as elsewhere. MSVC: see [Building with MSVC](#building-with-msvc). |
 | WebAssembly | Emscripten | Has its own default stack budget; see [Resource limits](../internals/resource-limits.md). |
 | Android | NDK r23 or newer (Clang, bionic) | `android/`: `cuffc` and `cuffsh` for arm64-v8a, armeabi-v7a, x86_64 and x86; see `android/README.md`. CI builds it on Linux. |

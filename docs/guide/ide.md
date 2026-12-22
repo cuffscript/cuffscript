@@ -76,7 +76,8 @@ cannot write to, such as an all-users installation's examples under Program File
 script elsewhere or undo the changes. An untitled tab runs in the terminal's working folder.
 
 The output goes to the terminal at the bottom, with error reports in colour; clicking the location in an error report goes to the
-line. While the program runs, the terminal's input line is what it reads: each line you enter there is a line for `input()`.
+line. While the program runs, the terminal's input line is what it reads: each line you enter there is a line for `input()`. A
+program that prints faster than the terminal can show waits for it, so **Stop** works on one that never ends.
 **Stop** (**Shift+F5**; **⌘.** on macOS) ends it. **Run > Show Syntax Tree** and **Run and Show Bytecode** run `cuffc --ast` and
 `cuffc --bytecode` on the tab.
 

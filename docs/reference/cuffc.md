@@ -92,12 +92,16 @@ give it as a file.
 | Status | Meaning |
 | ---: | :--- |
 | 0 | The script ran to the end (or `--help` was asked for, or `--ast` parsed the program). |
-| 1 | The script failed with an error (any error code, including a budget running out), or the file could not be read. |
+| 1 | The script failed with an error (any error code, including a budget running out), the file could not be read, or the output could not be written (a full disk). |
 | 2 | The command line was wrong. |
 | any | The script called [`exit(status)`](builtins.md#arguments-exit-and-assert): `cuffc` ends with that status, from 0 to 255, and prints nothing of its own. |
 
 An error is printed to the standard error stream, starting with `ERROR: `, in the form described in
 [reading an error report](../guide/errors-and-debugging.md#reading-an-error-report). A file that cannot be opened is reported as `Error: Cannot open file '<name>'` and also exits with status 1.
+
+When the script has ended, `cuffc` writes out what is left of its output and exits without taking the program's values apart one
+by one: the operating system takes the memory back at once. A host that embeds the engine destroys its `Engine` as usual
+([memory](cpp-api.md#memory)).
 
 ## Where modules are looked up
 

@@ -4,6 +4,7 @@
 #include "../common/CuffError.h"
 #include "../common/Limits.h"
 #include "../common/SourceText.h"
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -77,6 +78,8 @@ namespace cuff::regex
         ByteSet bytes[2];
         bool hasBytes = false;
         bool negated = false;
+        // The characters beyond ASCII that a set names, as ranges of code points; charTest has its ASCII ones.
+        std::vector<std::pair<char32_t, char32_t>> wide;
         bool isAnyCodepoint = false;
         std::string multiByteLiteral;
         bool isLiteral = false;  // a plain or escaped character: a digit run after it is text, not a repeat count
@@ -166,7 +169,7 @@ namespace cuff::regex
         [[noreturn]] void fail(cuff::ErrorCode code, const std::string &msg, const std::string &hint = "",
                                size_t at = std::string::npos)
         {
-            const std::string shown = text_.size() > 120 ? text_.substr(0, 120) + "..." : text_;
+            const std::string shown = cuff::utf8::clip(text_, 120);
             cuff::RegexSyntaxError e(code, "in pattern \"" + shown + "\": " + msg, loc_, hint);
             e.patternAt = std::min(at == std::string::npos ? pos_ : at, text_.size());
             throw e;
@@ -269,11 +272,12 @@ namespace cuff::regex
                 advance();
                 if (atEnd())
                     fail(cuff::ErrorCode::RegexInvalidEscape, "dangling '\\' at end of pattern", "", open);
+                const size_t escAt = pos_;
                 char esc = advance();
                 static const std::string escapable = "[](){}<>+*?~|.\\:!";
                 if (escapable.find(esc) == std::string::npos)
                     fail(cuff::ErrorCode::RegexInvalidEscape,
-                         std::string("'\\") + esc + "' is not a recognized escape sequence",
+                         "'\\" + cuff::utf8::charAt(text_, escAt) + "' is not a recognized escape sequence",
                          "CuffScript patterns only support escaping literal symbols such as \\. \\+ \\( \\[ — there is no \\d/\\w/\\s style escape",
                          open);
                 return literalNode(static_cast<unsigned char>(esc));
@@ -395,6 +399,7 @@ namespace cuff::regex
                 fail(cuff::ErrorCode::RegexEmptyToken, "empty character set '[" + body + "]'", "", open);
 
             std::function<bool(unsigned char)> base;
+            RNodePtr n = makeNode(RNodeKind::CharTest);
             if (setBody == "num")
                 base = classNum;
             else if (setBody == "let")
@@ -414,44 +419,43 @@ namespace cuff::regex
             else if (setBody == "hex")
                 base = classHex;
             else
-                base = buildLiteralSetPredicate(setBody, bodyStart + (negate ? 1 : 0));
+                base = buildLiteralSetPredicate(setBody, bodyStart + (negate ? 1 : 0), n->wide);
 
             if (negate)
             {
-                RNodePtr n = makeNode(RNodeKind::CharTest);
                 n->negated = true;
                 n->charTest = [base](unsigned char c)
                 { return !base(c); };
                 return n;
             }
-            RNodePtr n = makeNode(RNodeKind::CharTest);
             n->charTest = base;
             return n;
         }
 
-        // `at` is where `body` starts in the pattern.
-        std::function<bool(unsigned char)> buildLiteralSetPredicate(const std::string &body, size_t at)
+        // `at` is where `body` starts in the pattern. The predicate has the ASCII characters of the set, and `wide` gets
+        // the others.
+        std::function<bool(unsigned char)> buildLiteralSetPredicate(const std::string &body, size_t at,
+                                                                    std::vector<std::pair<char32_t, char32_t>> &wide)
         {
             std::vector<std::pair<unsigned char, unsigned char>> ranges;
             size_t i = 0;
             while (i < body.size())
             {
-                unsigned char lo = static_cast<unsigned char>(body[i]);
-                if (i + 2 < body.size() && body[i + 1] == '-')
+                const size_t from = i;
+                const char32_t lo = cuff::utf8::decode(body, i);
+                char32_t hi = lo;
+                if (i + 1 < body.size() && body[i] == '-')
                 {
-                    unsigned char hi = static_cast<unsigned char>(body[i + 2]);
+                    ++i;
+                    hi = cuff::utf8::decode(body, i);
                     if (lo > hi)
                         fail(cuff::ErrorCode::RegexInvalidQuantifierRange,
-                             std::string("invalid character range '") + body[i] + "-" + body[i + 2] + "' (start after end)", "",
-                             at + i);
-                    ranges.emplace_back(lo, hi);
-                    i += 3;
+                             "invalid character range '" + body.substr(from, i - from) + "' (start after end)", "", at + from);
                 }
-                else
-                {
-                    ranges.emplace_back(lo, lo);
-                    i += 1;
-                }
+                if (lo < 0x80)
+                    ranges.emplace_back(static_cast<unsigned char>(lo), static_cast<unsigned char>(std::min<char32_t>(hi, 0x7F)));
+                if (hi >= 0x80)
+                    wide.emplace_back(std::max<char32_t>(lo, 0x80), hi);
             }
             return [ranges](unsigned char c)
             {

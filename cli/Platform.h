@@ -21,9 +21,9 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
-#undef TRUE
-#undef FALSE
-#undef IN
+#ifdef _MSC_VER
+#pragma comment(lib, "shell32")
+#endif
 #else
 #include <fcntl.h>
 #include <sys/stat.h>

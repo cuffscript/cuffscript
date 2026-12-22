@@ -2568,3 +2568,59 @@ from before the libraries counted calls 5.1% fewer; that arrangement of the loop
   thread. The IDE creates its temporary files itself and gives up at the first refusal. Running from a temporary file in another
   folder was rejected, because `use ... from` and the file functions resolve against the script's own folder; a saved, unchanged
   tab runs from its file instead, and unsaved changes in such a folder are refused with the reason.
+
+## 92. v6.11.1: speed where it was left, MSVC, a smaller IDE, and faults no test looked for
+
+- **`cuffc` leaves its engine to the system.** `Engine::execute` destroyed the engine after the run, and with it every value,
+  syntax tree and compiled function, one by one. A program that builds a large structure paid for it twice; in the regex and
+  JSON benchmark it was 18% of the instructions. `cuffc` keeps the engine in a pointer that is never freed and exits; a leak
+  checker sees it as reachable. An AddressSanitizer build still destroys it, so a fault in the teardown is still found. A host
+  that calls `Engine::execute` or destroys its `Engine` is not affected.
+- **Map lookups with a key the engine already has.** `ValueMap::has` and `remove` took a `std::string`, and hashed it again,
+  where the caller held the key as a `str` whose hash is cached. `map_has_key`, `contains`, `remove ... from` and assignment to a
+  full map pass the `str`. Instruction counts, 6.11.0 to 6.11.1, GCC on Linux: maps −4%, strings −7%, patterns and JSON −18%
+  (from the teardown); calls, loops, lists, objects and the libraries within ±1%. The machine's loop had been tuned in earlier
+  versions (items 65, 76, 90); nothing in it was found worth changing.
+- **Scaling.** Each library function on lists, maps and text was timed at one size and at eight times it; all grew linearly.
+- **MSVC.** The engine had been built only with GCC and Clang. With Visual C++ 14.5 (`/W4 /WX /permissive-`) it did not
+  compile: the engine undefined `TRUE`, `FALSE` and `IN` after including `<windows.h>`, so that it could name tokens after
+  them, and `<winsock2.h>` uses `IN` in its declarations. The tokens are `KW_TRUE`, `KW_FALSE` and `KW_IN`, and nothing is
+  undefined. The rest were warnings: a local named as a member, `CUFF_COLD` already meaning `noinline` (C4141), the address of a
+  local as the stack pointer (`_AddressOfReturnAddress` on MSVC), and the C library functions MSVC calls unsafe, which the
+  programs use as the standard defines them (`_CRT_SECURE_NO_WARNINGS`, in the programs and not the engine). The libraries are
+  named with `#pragma comment(lib, ...)`.
+- **E4-017 on MSVC.** A nested run (`to_str` of an object with `to_str`, a default
+  argument) that ran out of stack crashed with a stack overflow instead of reporting E4-017. MSVC runs a `catch` block as a
+  funclet on top of the frames that threw and frees them when the block ends, so each nested run that caught the error and threw
+  it again kept every deeper run's frames. Halving the stack budget did not help, since the frames are kept until the outermost
+  catch. `runToEnd` takes the error as a `std::exception_ptr` and throws it again after the block. GCC and Clang free the frames
+  before the `catch` runs, and keep the plain form. All 395 cases pass with the MSVC build; CI builds and runs it on Windows.
+- **A smaller IDE.** The single-file IDE carried modules it never imports: `ssl` and `hashlib` with their OpenSSL libraries,
+  `decimal`, `lzma`, `bz2`, `socket` and `unicodedata`. `secrets`, used for one temporary file name, pulled in `hashlib`;
+  `os.urandom` does the same. The spec excludes them, and the Windows program is 23% smaller. An import check under `-I -S`
+  showed that only `bz2` and `lzma` are tried, by `shutil`, which works without them.
+- **Tried and not kept.** Linking `libstdc++` statically into the Linux `cuffc`: 0.4 ms less to start, twice the size. Link-time
+  optimisation of the formatter: 1.4% smaller. `-Os` for it: an internal compiler error in MinGW GCC.
+- **Faults no test looked for.** Issue #119 (`Transfer-Encoding: notchunked` read as chunked) had passed every suite, so the code was
+  read again for what the suites could not show. What was found:
+  - *Sets of characters beyond ASCII never matched.* `[가나]` was compiled to a set of its bytes, and the matcher then refused every
+    character of more than one byte for a set that was not negated; `[!가]` matched `가`. Neither gave an error, and
+    `regex_fuzz.py` had generated only ASCII sets. It generates others too.
+  - *`[email]` took quadratic time.* For each possible end of the domain it looked back for the last dot and tested each letter
+    after it, and none of that counted against the time limit: `find("a@b." + 200,000 letters, p"[email]")` took 26 s where the
+    limit is 5. One pass over the domain gives every end, a run of characters is scanned once for all the starts inside it, and
+    what is scanned is counted. The same search takes 6 ms.
+  - *A response cut short was handed over as whole.* "The body is what arrived" had been a choice; a script cannot tell such a body
+    from a good one, so it is an error, as a chunked body cut short already was.
+  - *Connecting was not bounded by the whole request.* Each address had its own 5 s, so a name with many dead addresses could take
+    longer than the 15 s for the request.
+  - *The IDE emptied a script when the disk was full.* A failed write of the temporary file fell through to writing into the script
+    itself, which truncates it first. Only a folder that refuses the file, or a script that cannot be replaced, leads there.
+  - *A program that prints without end froze the IDE.* The window emptied an unbounded queue until it was empty, which it never
+    was. The queue holds 64 pieces of 4 KB, and one turn of the event loop shows no more.
+- **CI jobs without a machine.** GitHub gave the macOS jobs of three runs no runner, and the runs failed with no step run. A
+  workflow starts such jobs again. It waits for the new attempt itself, since a run started with the workflow's own token starts no
+  other workflow.
+- **Checked:** 1,500 random programs give the same output on 6.11.0 and 6.11.1, and on 6.11.1's builds that look names up at run
+  time and dispatch through a `switch`; the suite under AddressSanitizer and UndefinedBehaviorSanitizer, with cycle stress, and
+  the task tests under ThreadSanitizer; 1,500 random patterns against Python's `re` under the sanitizers.

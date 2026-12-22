@@ -1,0 +1,20 @@
+use DLC:json
+use DLC:string
+
+note: a set takes any character, one at a time, and a range runs over code points
+print(count("가나다abc", p"[가나]"), count("가나다라", p"[나-라]"), count("a가~힣z", p"[a-z가-힣]"))
+print(find_all("가나 다라 abc", p"[가-힣]+"), find_all("가나 다라 abc", p"[!가-힣]+"))
+print("각" matches p"[가]", "가" matches p"[!가]", "é" matches p"[à-ÿ]", "😀" matches p"[😀-😎]")
+print(replace_all("naïve café", p"[ïé]", "?"), "가가가" matches p"[가]3")
+
+note: the i flag folds English letters only
+print("aÉ" matches p"[Aé][É]"i, "é" matches p"[É]"i)
+
+note: a message names the whole character
+any parsed = from_json("가") or_else as Error e do: print(e.message) end
+
+note: every place an address can end is tried, the furthest first, and a long text is read once
+print(find("mail a@b.co.uk1 now", p"[email]"), find("a@b.co.uk", p"[email]\.uk"), "a@.com" matches p"[email]")
+str long_text = str_repeat("a", 200000)
+print(find(long_text, p"[email]") is empty, find("a@" + long_text, p"[email]") is empty, length(find("a@b." + long_text, p"[email]")))
+print(find(str_repeat("1", 100000), p"[float]") is empty)
