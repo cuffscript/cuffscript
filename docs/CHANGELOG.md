@@ -1,3 +1,24 @@
+## v6.11.2 - 2026-12-23
+
+## Description
+
+- **Fixed: `DLC:network` lost an answer that came before the whole request was sent.** A server that refuses a large body, with `413` for instance, answers and closes the connection or stops reading. The request failed with "connection error while sending the request", or waited fifteen seconds and timed out. The client reads while it sends, and the answer is returned like any other. When a server closes at once without reading what was on its way, Windows can still discard the answer; that is `E4-028`.
+- **Fixed: some programs took far too long to read, and `--timeout` does not cover reading.** The time grew with the square of the number of variables in one scope, of the parameters of a function and of the expressions in one f-string: 90 KB of `{1}` in one f-string took nine seconds. It grows with the length of the program, whatever the program is made of; the largest source file allowed is read in about three seconds.
+- **Fixed (behavior change): a program with CRLF line ends could give other results than the same program with LF.** A line break after a backslash in a string, and any line break in a pattern, kept its carriage return, so such a pattern did not match a line break. A line break inside a literal is one line feed, however the file ends its lines.
+- **Fixed: an error inside an f-string of several lines was shown at the beginning of the string** when the file had CRLF line ends. It is shown where it is.
+- **Fixed: a file whose line ends had been converted twice (`\r\r\n`) was refused** with "unexpected indentation" after a blank line in a block. It runs, and `cufffmt` writes it back with CRLF.
+- **Fixed (behavior change): `path_normalize("./C:/x")` gave `C:/x`,** which is an absolute path. A relative path stays relative: the result keeps its `./`, and so does that of `path_relative`. `DLC:filesystem` refused such a path before and still does.
+- **Fixed (behavior change): `csv_write` followed by `csv_parse` lost a byte order mark** at the beginning of the first field. Such a field is written in quotes.
+- **Fixed: the IDE said it had deleted a folder link (a junction on Windows) and had not.** It removes the link and leaves the folder it leads to. An item that cannot be deleted is reported. Search in Files does not follow such a link.
+- **Fixed: the IDE coloured the text after `endnote` as code** where the engine ignores it, after a comment that began on a line of its own.
+- **`cuffc` is a little smaller** than in 6.11.1, and runs programs at the same speed.
+- Apart from these fixes, the language, the libraries and their results are those of 6.11.1.
+- **Tests.** The syntax test compares programs with LF, CRLF and doubled line ends and times programs with 100,000 parameters, expressions and blocks; the network test has servers that answer early, in four ways; the IDE test deletes links and removes its own temporary folders; the shell's random-input test can run more than two hundred trials; the engine's suite on Windows leaves no programs behind in the temporary folder.
+- **Documentation.** The language reference says what happens to the text after `endnote` when the comment began behind code, and that a line break in a literal is one line feed. Resource limits and Running untrusted scripts say what `--timeout` does not cover: one long library call, and reading the program. `from_json("-0")` is `-0`, which prints as `0`; the reference said it became `0`. Continuous integration and Releasing say that the scheduled retry of jobs without a machine can take hours.
+- **Checked:** every suite on Windows 11 (MinGW-w64), and on Ubuntu under WSL all but the macOS compile check, which ran on Windows; the suite under AddressSanitizer and UndefinedBehaviorSanitizer, with cycle stress, with names looked up at run time, with `switch` dispatch and without `network` and `hardware`; the task, thread and network tests under ThreadSanitizer; the cases with an MSVC build; 1,500 random programs against 6.11.1, with the same output; random patterns against Python's `re` and random paths, also under the sanitizers; the IDE test on Windows and Linux; and the WebAssembly module in Node.js.
+
+---
+
 ## v6.11.1 - 2026-12-22
 
 ## Description
