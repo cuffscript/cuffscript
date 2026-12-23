@@ -90,11 +90,8 @@ namespace cuff::fmt
             if (atLineStart)
             {
                 const size_t leadAt = static_cast<size_t>(s.offset);
-                while (!s.atEnd() && (s.peek() == ' ' || s.peek() == '\t'))
-                    s.advance();
+                s.skipInlineWhitespace();
                 out.rows.back().lead.assign(text, leadAt, static_cast<size_t>(s.offset) - leadAt);
-                if (s.peek() == '\r' && (s.peek(1) == '\n' || s.peek(1) == -1))
-                    s.advance();
                 if (s.atEnd())
                     break;
                 if (s.peek() == '\n')
@@ -355,7 +352,7 @@ namespace cuff::fmt
     {
         int n = 0;
         for (char c : lead)
-            n += c == '\t' ? kIndent : 1;
+            n += c == '\t' ? kIndent : c == ' ' ? 1 : 0;
         return n;
     }
 

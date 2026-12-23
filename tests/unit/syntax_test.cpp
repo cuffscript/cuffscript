@@ -1,6 +1,7 @@
 // The grammar, production by production: what the parser accepts, what it rejects, and the hint it gives for
 // syntax that no longer exists. The programs are only parsed, never run.
 #include "engine/CuffEngine.h"
+#include <chrono>
 #include <iostream>
 #include <string>
 
@@ -40,6 +41,23 @@ namespace
         check(codeOk, name + ": should fail with " + code + ", got: " + (r.success ? std::string("success") : r.error.substr(0, 200)));
         if (codeOk && !hint.empty())
             check(contains(r.error, "hint: " + hint), name + ": hint should be '" + hint + "', got: " + r.error.substr(0, 300));
+    }
+
+    // The text with every line end written as `eol`.
+    std::string withLineEnds(const std::string &src, const std::string &eol)
+    {
+        std::string out;
+        for (char c : src)
+            out += c == '\n' ? eol : std::string(1, c);
+        return out;
+    }
+
+    std::string tokensOf(const std::string &src)
+    {
+        std::string out;
+        for (const cuff::Token &t : cuff::Tokenizer(src).tokenize())
+            out += std::to_string(static_cast<int>(t.type)) + "<" + t.value + ">";
+        return out;
     }
 
     const std::string kClass = "class Box do:\n    number size = 1\n    func grow() do:\n        self.size = self.size + 1\n    end\nend\n";
@@ -253,13 +271,51 @@ int main()
     const std::string blankInBlocks = "class A do:\n    number n = 0\n\n    func f() do:\n        if true do:\n            print(1)\n"
                                       "\n            print(2)\n        end\n  \n    end\nend\nfunc g() do:\n    print(3)\n\n    print(4)\nend\n"
                                       "note:\nnotes\n\nendnote\nA().f()\ng()\n\n";
-    std::string crlf;
-    for (char c : blankInBlocks)
-        crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
     accepts("blank lines in blocks with \\n", blankInBlocks);
-    accepts("blank lines in blocks with \\r\\n", crlf);
+    accepts("blank lines in blocks with \\r\\n", withLineEnds(blankInBlocks, "\r\n"));
+    // What a file becomes when its line ends are converted twice.
+    accepts("blank lines in blocks with \\r\\r\\n", withLineEnds(blankInBlocks, "\r\r\n"));
     accepts("a \\r at the very end", "if true do:\r\n    print(1)\r\n\r\nend\r\n\r");
     rejects("indentation is still checked with \\r\\n", "if true do:\r\n    print(1)\r\n\r\n      print(2)\r\nend\r\n");
+    // A literal that spans lines is the same value whatever the file's line ends are.
+    for (const std::string text : {"print(\"a\nb\")\n", "print('a\\\nb')\n", "print(f\"a\\\n{1}\nb\")\n", "print(p\"a\nb\")\n", "print(p\"a\\\nb\"i)\n"})
+        check(tokensOf(text) == tokensOf(withLineEnds(text, "\r\n")), "the same tokens with \\r\\n: " + text);
+
+    // ---- many names in one place ------------------------------------------------------------------------------------
+    // Names are kept in another way once there are many: the same rules hold.
+    std::string many, inBlock;
+    for (int k = 0; k < 200; ++k)
+    {
+        const std::string line = "number a" + std::to_string(k) + " = 1\n";
+        many += line;
+        inBlock += "    " + line;
+    }
+    accepts("many names", many);
+    rejects("the first of many names again", many + "number a0 = 1\n", "E2-010");
+    rejects("the last of many names again", many + "number a199 = 1\n", "E2-010");
+    accepts("many names are free again after their block", "if true do:\n" + inBlock + "end\n" + many);
+    rejects("a name from before blocks with many, in the second of them", "number x = 1\nif true do:\n" + inBlock + "end\nif true do:\n    number x = 2\nend\n", "E2-010");
+    accepts("a name of a block with many, in the next block", "number x = 1\nif true do:\n" + inBlock + "end\nif true do:\n    number a7 = 2\nend\n");
+    rejects("a name from before a block with many", "number a7 = 1\nif true do:\n" + inBlock + "end\n", "E2-010");
+    rejects("a name from before a block with many, after it", "number x = 1\nif true do:\n" + inBlock + "end\nnumber x = 2\n", "E2-010");
+    accepts("a function has its own names among many", many + "func f(number a0) do:\n    number a1 = a0\n    return a1\nend\n");
+    rejects("many names around a function are still taken after it", many + "func f() do:\n    number a1 = 1\n    return a1\nend\nnumber a1 = 1\n", "E2-010");
+
+    // The time to read a program grows with its size, whatever it is made of: no time limit covers it.
+    std::string parameters = "func f(any p0", values = "str s = f\"", blocks;
+    for (int k = 1; k < 100000; ++k)
+    {
+        parameters += ", any p" + std::to_string(k);
+        values += "{1}";
+        blocks += "if true do:\nend\n";
+    }
+    for (const auto &[name, text] : {std::pair<std::string, std::string>{"parameters", parameters + ") do:\n    return 1\nend\n"}, {"expressions in an f-string", values + "\"\n"}, {"empty blocks", blocks}})
+    {
+        const auto start = std::chrono::steady_clock::now();
+        accepts("100,000 " + name, text);
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        check(took < 5, "100,000 " + name + " are read in a time that grows with their number: " + std::to_string(took) + " s");
+    }
 
     std::cout << pass << " passed, " << fail << " failed\n";
     return fail == 0 ? 0 : 1;

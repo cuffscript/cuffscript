@@ -7,4 +7,6 @@ notes.md a/b.tar Makefile.bak
 true true false false
  .bashrc .gz .
 /b ../../a . .
+./C:/x ./C:/x C: C:/x
+./C:/x ./C:/x ../C:/x false
 . / a  b

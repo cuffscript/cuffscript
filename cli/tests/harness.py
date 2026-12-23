@@ -6,11 +6,17 @@ import re, wcwidth
 # heavily loaded machine: CUFFSH_TEST_SCALE=3 waits three times as long for the shell to answer.
 TIME_SCALE = float(os.environ.get("CUFFSH_TEST_SCALE", "1"))
 
-# A suite that is still running after CUFFSH_TEST_HANG seconds (default 300, times CUFFSH_TEST_SCALE) has hung: it
-# stops with the line it was on, so a CI run fails there and then, not at the job's time limit with nothing shown.
-faulthandler.dump_traceback_later(
-    float(os.environ.get("CUFFSH_TEST_HANG", "300")) * TIME_SCALE, exit=True
-)
+
+def watch_for_hang():
+    """Starts the time again after which the suite is taken to hang: CUFFSH_TEST_HANG seconds (default 300, times
+    CUFFSH_TEST_SCALE). It then stops with the line it was on, so a CI run fails there and then, not at the job's time
+    limit with nothing shown."""
+    faulthandler.dump_traceback_later(
+        float(os.environ.get("CUFFSH_TEST_HANG", "300")) * TIME_SCALE, exit=True
+    )
+
+
+watch_for_hang()
 
 
 class WideAwareScreen(pyte.Screen):

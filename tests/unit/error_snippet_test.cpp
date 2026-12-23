@@ -322,6 +322,13 @@ int main()
               "CRLF source: the snippet has no carriage return:\n" + r.error);
     }
 
+    // An error inside an f-string is on its own line, whatever ends the lines before it.
+    for (const std::string text : {"print(f\"one\ntwo {1 / 0}\")\n", "print(f\"one\r\ntwo {1 / 0}\")\r\n", "print(f\"one\\\r\ntwo {1 / 0}\")\r\n"})
+    {
+        auto r = runSource(text);
+        check(contains(r.error, "line 2, column 8"), "an error on the second line of an f-string:\n" + r.error);
+    }
+
     // ---- which text the line is taken from ------------------------------------------------------------------
 
     {

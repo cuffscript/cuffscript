@@ -12,6 +12,7 @@ import traceback
 import webbrowser
 import subprocess
 import signal
+import stat
 import sys
 import tkinter as tk
 from pathlib import Path
@@ -1245,7 +1246,7 @@ class CuffScriptIDE:
                 if name.startswith(".") or name in cls.SEARCH_SKIP_DIRS:
                     continue
                 full = os.path.join(dirpath, name)
-                if os.path.islink(full):
+                if cls._is_link(full):
                     continue
                 rel = cls._relative_to(root, full)
                 if rel is not None and prune(rel):
@@ -2303,6 +2304,18 @@ class CuffScriptIDE:
         self.refresh_tree()
 
     @staticmethod
+    def _is_link(path):
+        """True for a symlink, and for a junction, the other kind of link to a folder on Windows."""
+        try:
+            info = os.lstat(path)
+        except OSError:
+            return False
+        junction = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
+        return stat.S_ISLNK(info.st_mode) or (
+            junction is not None and info.st_reparse_tag == junction
+        )
+
+    @staticmethod
     def _is_dir(path):
         try:
             return path.is_dir()
@@ -2674,13 +2687,15 @@ class CuffScriptIDE:
         return "break"
 
     @staticmethod
-    def _force_remove(function, path, _error):
-        # A read-only file blocks deletion on Windows: clear the flag and try once more.
+    def _force_remove(function, path, error):
+        # A read-only file blocks deletion on Windows: clear the flag and try once more. Any other failure is reported.
+        if os.name != "nt" or function not in (os.unlink, os.remove, os.rmdir):
+            raise error if isinstance(error, BaseException) else error[1]
         os.chmod(path, 0o700)
         function(path)
 
     def _delete_path(self, path):
-        if path.is_symlink() or not self._is_dir(path):
+        if self._is_link(path) or not self._is_dir(path):
             try:
                 os.unlink(path)
             except (IsADirectoryError, PermissionError):
@@ -2701,7 +2716,7 @@ class CuffScriptIDE:
             self.status_var.set("Select the files or folders to delete")
             return "break"
         names = [
-            item.name + ("/" if self._is_dir(item) and not item.is_symlink() else "")
+            item.name + ("/" if self._is_dir(item) and not self._is_link(item) else "")
             for item in targets
         ]
         shown = "\n".join("    " + name for name in names[:8])
@@ -2718,6 +2733,8 @@ class CuffScriptIDE:
             what = (
                 "this folder and everything in it"
                 if names[0].endswith("/")
+                else "this link"
+                if self._is_link(targets[0])
                 else "this file"
             )
         else:
@@ -3922,6 +3939,11 @@ class CuffScriptIDE:
                                     break
                                 search_at = found + 7
                             i = end_marker if end_marker is not None else length
+                            line_start = source.rfind("\n", 0, comment_start) + 1
+                            if not source[line_start:comment_start].strip():
+                                # after a comment that began a line, the rest of its last line is ignored
+                                newline = source.find("\n", i)
+                                i = length if newline < 0 else newline
                         else:
                             newline = source.find("\n", cursor)
                             i = length if newline < 0 else newline

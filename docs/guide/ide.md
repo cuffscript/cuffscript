@@ -55,8 +55,10 @@ picked and the run options last until it is closed.
 - **Explorer** (**Ctrl+Shift+E**) shows a folder opened with **File > Open Folder...** (**Ctrl+Shift+O**). Double-click a file to
   open it. The right-click menu makes files and folders, renames (**F2**), duplicates, deletes, copies a path, shows the item in
   your file manager, opens a terminal there, and runs a `.cuff` file. **Delete removes the file for good**, not to the recycle
-  bin, after asking; a tab of a deleted file stays open with its text, as an unsaved document.
-- **Search in Files** (**Ctrl+Shift+F**) searches every file under the open folder, open tabs included with their unsaved text.
+  bin, after asking; a tab of a deleted file stays open with its text, as an unsaved document. Deleting a link (a symbolic link,
+  or a junction on Windows) removes the link and leaves what it leads to.
+- **Search in Files** (**Ctrl+Shift+F**) searches every file under the open folder, open tabs included with their unsaved text,
+  and does not follow links to other folders.
   The three buttons beside the box match case (**Aa**), whole words (**ab**) and a regular expression (**.\***, Python's syntax,
   not CuffScript's [patterns](text-and-patterns.md)). **Files** takes names to include and, after a `!`, to leave out, separated
   by commas: `*.cuff, !build`. A search shows at most five thousand results.

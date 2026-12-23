@@ -24,6 +24,9 @@ namespace cuff
             return s[0];
         }
 
+        // Whether the text begins with a UTF-8 byte order mark.
+        inline bool beginsWithMark(const std::string &text) { return text.compare(0, 3, "\xEF\xBB\xBF") == 0; }
+
         // Reads `text` into rows of fields. A field in quotes may hold the separator, line breaks and quotes (written
         // twice); after its closing quote only a separator or the end of the line may follow. A blank line is no row.
         // Line breaks are LF, CRLF or CR, and a UTF-8 byte order mark at the start is skipped.
@@ -32,7 +35,7 @@ namespace cuff
             std::vector<std::vector<std::string>> rows;
             std::vector<std::string> row;
             std::string field;
-            size_t i = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+            size_t i = beginsWithMark(text) ? 3 : 0;
             const size_t n = text.size();
             size_t line = 1;
             bool rowHasContent = false; // a row of one empty unquoted field is a blank line
@@ -143,7 +146,8 @@ namespace cuff
             const size_t room = out.size() > limits::kMaxStringBytes ? 0 : limits::kMaxStringBytes - out.size();
             if (s.size() + 2 > room)
                 throwStringTooLarge(loc);
-            if (!needsQuotes(s, sep))
+            // At the start of the text a byte order mark would be read as the file's own, and lost.
+            if (!needsQuotes(s, sep) && !(out.empty() && beginsWithMark(s)))
             {
                 out += s;
                 return;

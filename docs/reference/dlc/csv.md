@@ -30,6 +30,8 @@ How text is read:
 How rows are written:
 
 - A field is written as it is, or in quotes when it holds the separator, a quote or a line break, or begins or ends with a space.
+  So is the first field of the text when it begins with a byte order mark, which would be taken for the file's own and skipped
+  when the text is read.
 - A `str` is written as it is, a number as `print` writes it, a boolean as `true` or `false`, and `empty` as an empty field. Any
   other value is `E4-005`.
 - Every line, the last one too, ends in a line feed. A row of one empty field is written `""`, so that it does not read back as

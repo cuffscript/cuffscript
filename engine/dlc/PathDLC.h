@@ -41,9 +41,8 @@ namespace cuff
 
         // `.` parts are dropped, and `..` takes the part before it away. A relative path keeps the `..` it cannot
         // resolve; at a root there is nothing above, so `..` there is dropped.
-        CUFF_NOINLINE inline std::string normalize(const std::string &p)
+        CUFF_NOINLINE inline std::vector<std::string> normalParts(const std::string &p, const std::string &root)
         {
-            const std::string root = rootOf(p);
             std::vector<std::string> out;
             for (std::string &part : partsOf(p, root.size()))
             {
@@ -59,10 +58,19 @@ namespace cuff
                 }
                 out.push_back(std::move(part));
             }
-            std::string result = root;
-            for (size_t k = 0; k < out.size(); ++k)
-                result += (k ? "/" : "") + out[k];
-            return result.empty() ? std::string(".") : result;
+            return out;
+        }
+
+        // The parts below `root` as one path; `.` when there is nothing. A relative path whose first part looks like a
+        // drive (`./C:/x`) keeps its `./`, without which it would be absolute.
+        CUFF_NOINLINE inline std::string joined(const std::string &root, const std::vector<std::string> &parts)
+        {
+            std::string out = root;
+            for (size_t k = 0; k < parts.size(); ++k)
+                out += (k ? "/" : "") + parts[k];
+            if (root.empty() && !rootOf(out).empty())
+                out.insert(0, "./");
+            return out.empty() ? std::string(".") : out;
         }
 
         // The last part, without trailing slashes; nothing for a root or an empty path.
@@ -138,7 +146,9 @@ namespace cuff
         add("path_normalize", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("path_normalize", args, 1, loc);
-            return Value::makeStr(normalize(expectStr("path_normalize", args, 0, loc)));
+            const std::string &p = expectStr("path_normalize", args, 0, loc);
+            const std::string root = rootOf(p);
+            return Value::makeStr(joined(root, normalParts(p, root)));
         });
         add("path_basename", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
         {
@@ -205,29 +215,26 @@ namespace cuff
         add("path_relative", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("path_relative", args, 2, loc);
-            const std::string from = normalize(expectStr("path_relative", args, 0, loc));
-            const std::string to = normalize(expectStr("path_relative", args, 1, loc));
+            const std::string &from = expectStr("path_relative", args, 0, loc);
+            const std::string &to = expectStr("path_relative", args, 1, loc);
             const std::string rootFrom = rootOf(from), rootTo = rootOf(to);
+            std::vector<std::string> a = normalParts(from, rootFrom), b = normalParts(to, rootTo);
             if (rootFrom != rootTo)
-                throw ValueError("path_relative() expects two absolute paths with the same root, or two relative paths, got " + utf8::quoted(from) + " and " + utf8::quoted(to),
+                throw ValueError("path_relative() expects two absolute paths with the same root, or two relative paths, got " +
+                                     utf8::quoted(joined(rootFrom, a)) + " and " + utf8::quoted(joined(rootTo, b)),
                                  loc);
-            std::vector<std::string> a = partsOf(from, rootFrom.size()), b = partsOf(to, rootTo.size());
-            if (a.size() == 1 && a[0] == ".")
-                a.clear();
-            if (b.size() == 1 && b[0] == ".")
-                b.clear();
             size_t common = 0;
             while (common < a.size() && common < b.size() && a[common] == b[common])
                 ++common;
             for (size_t k = common; k < a.size(); ++k)
                 if (a[k] == "..")
-                    throw ValueError("path_relative() cannot tell where " + utf8::quoted(from) + " is, because it leaves its starting folder", loc);
-            std::string out;
+                    throw ValueError("path_relative() cannot tell where " + utf8::quoted(joined(rootFrom, a)) + " is, because it leaves its starting folder", loc);
             for (size_t k = common; k < a.size(); ++k)
-                out += out.empty() ? ".." : "/..";
+                a[k] = "..";
             for (size_t k = common; k < b.size(); ++k)
-                out += (out.empty() ? "" : "/") + b[k];
-            return Value::makeStr(out.empty() ? std::string(".") : out);
+                a.push_back(std::move(b[k]));
+            a.erase(a.begin(), a.begin() + static_cast<std::ptrdiff_t>(common));
+            return Value::makeStr(joined(std::string(), a));
         });
     }
 

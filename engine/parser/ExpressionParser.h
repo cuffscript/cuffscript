@@ -43,7 +43,8 @@ namespace cuff
             // can be placed at its true position and not just "somewhere in the f-string".
             std::vector<uint32_t> offsets;
             const bool mapped = p.source && buildValueOffsets(p.source->text, tok.location.offset, raw, offsets);
-            auto originAt = [&](size_t valueIndex) { return FragmentOrigin{mapped ? &p.source->text : nullptr, &offsets, valueIndex, tok.location}; };
+            SourceLocation reached = tok.location;
+            auto originAt = [&](size_t valueIndex) { return FragmentOrigin{mapped ? &p.source->text : nullptr, &offsets, valueIndex, tok.location, reached}; };
 
             size_t i = 0;
             std::string currentText;
@@ -135,6 +136,7 @@ namespace cuff
             const std::vector<uint32_t> *offsets;
             size_t start;           // index in the value where this fragment's text begins
             SourceLocation literal; // where the literal itself begins (its `f`)
+            SourceLocation &reached; // the last place found in the literal: the next is counted on from there
 
             // The location of a position given relative to the start of the fragment (line 1, column 1, offset 0).
             SourceLocation map(const SourceLocation &inFragment) const
@@ -142,7 +144,9 @@ namespace cuff
                 const size_t index = start + static_cast<size_t>(inFragment.offset);
                 if (!source || index >= offsets->size())
                     return literal;
-                return locationAfter(*source, literal, (*offsets)[index]);
+                const size_t offset = (*offsets)[index];
+                reached = locationAfter(*source, offset < static_cast<size_t>(reached.offset) ? literal : reached, offset);
+                return reached;
             }
         };
 
@@ -159,24 +163,19 @@ namespace cuff
             std::string rebuilt;
             offsets.clear();
             offsets.reserve(value.size() + 1);
-            size_t at = static_cast<size_t>(tokenOffset) + 2;
-            while (at < source.size() && rebuilt.size() < value.size())
+            ScanState s(source);
+            s.offset = tokenOffset + 2;
+            while (!s.atEnd() && rebuilt.size() < value.size())
             {
-                if (source[at] == '\\' && at + 1 < source.size())
-                {
-                    const size_t before = rebuilt.size();
-                    appendEscaped(rebuilt, static_cast<unsigned char>(source[at + 1]));
-                    offsets.insert(offsets.end(), rebuilt.size() - before, static_cast<uint32_t>(at));
-                    at += 2;
-                }
+                const uint32_t at = static_cast<uint32_t>(s.offset);
+                const int c = s.advanceInLiteral();
+                if (c == '\\' && !s.atEnd())
+                    appendEscaped(rebuilt, s.advanceInLiteral());
                 else
-                {
-                    rebuilt += source[at];
-                    offsets.push_back(static_cast<uint32_t>(at));
-                    ++at;
-                }
+                    rebuilt += static_cast<char>(c);
+                offsets.resize(rebuilt.size(), at);
             }
-            offsets.push_back(static_cast<uint32_t>(at));
+            offsets.push_back(static_cast<uint32_t>(s.offset));
             return rebuilt == value;
         }
 

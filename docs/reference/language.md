@@ -50,7 +50,7 @@ program may contain, what each construct means, and what a script can rely on wh
 
 ### 1.1 Source text
 
-A program is UTF-8 text. Lines end with LF or CRLF. A program has a size limit (see [limits](limits.md)). A UTF-8 byte order mark at the start is ignored.
+A program is UTF-8 text. Lines end with LF or CRLF, and another carriage return between tokens is white space. A program has a size limit (see [limits](limits.md)). A UTF-8 byte order mark at the start is ignored.
 Strings and comments may contain any Unicode text; everything else is ASCII. The engine does not check that the text inside a string literal is valid UTF-8, and passes it through unchanged.
 
 ### 1.2 Lines, blocks and indentation
@@ -95,8 +95,22 @@ endnote
 ```
 
 A multi-line comment ends at the **first occurrence of the word `endnote`, wherever it appears**,
-even in the middle of a line; the rest of that line is ignored. Do not write that word inside the
-comment's text. `note` is a reserved word, so it cannot be used as a name.
+even in the middle of a line. What follows the word on its line depends on where the comment began. After a comment
+that began a line, the rest is ignored. After one that began behind code, the statement goes on, as if the comment
+were not there:
+
+```cuff
+number sum = 1  note:
+    the statement is not over
+endnote + 5
+print(sum)
+```
+
+```output
+6
+```
+
+Do not write that word inside the comment's text. `note` is a reserved word, so it cannot be used as a name.
 
 ### 1.4 The colon rule
 
@@ -132,7 +146,7 @@ function of your own with the name of a built-in replaces it.
 | Kind | Form | Notes |
 | :--- | :--- | :--- |
 | number | `42`, `3.14`, `1e6`, `2.5E-3` | Decimal digits with an optional `.` followed by digits, then an optional exponent: `e` or `E`, an optional sign, and digits (`1e6` is a million, `2.5e-3` is 0.0025). There is no leading or trailing `.`, no digit separators and no hexadecimal, binary or octal form; a letter written against a number (`2x`, `1e`, `0x10`, `1_000`) is `E1-003`. A leading `-` is the unary operator. A number too large for a double is `E1-003`. |
-| str | `"text"` or `'text'` | May span lines. Escapes: `\"` `\'` `\\` `\n` `\t` `\r`; any other `\x` is kept as written (backslash and character), which is what lets patterns contain `\.`. |
+| str | `"text"` or `'text'` | May span lines; each line break in it is one line feed, whether the file's lines end in LF or CRLF. Escapes: `\"` `\'` `\\` `\n` `\t` `\r`; any other `\x` is kept as written (backslash and character), which is what lets patterns contain `\.`. |
 | f-string | `f"text {expression} text"` | Double quotes only. See section 4.8. |
 | pattern | `p"[num]+"`, `p"hello"i` | A pattern, written in the pattern language and checked when the program is read. Raw: a backslash is not an escape of the string, and `\"` is a quote. Flags `i` and `m` may follow. See section 4.7 and [patterns](patterns.md). |
 | boolean | `true`, `false` | |

@@ -88,7 +88,7 @@ checker before sending a change. `--list` also prints the first tests that cover
 | File | Protects |
 | :--- | :--- |
 | `regex_test.cpp` | The pattern engine on its own, including what it skips: the places where what follows a repeat cannot begin, and the places it has already failed from. |
-| `syntax_test.cpp` | The grammar, production by production, and the hints for spellings that are refused. |
+| `syntax_test.cpp` | The grammar, production by production, and the hints for spellings that are refused; that a file means the same with LF and CRLF, and that the time to read a program grows with its size and not its square. |
 | `classes_test.cpp` | The object model, and how errors become objects. |
 | `builtins_test.cpp` | `input()` and `DLC:random`. |
 | `error_snippet_test.cpp` | The error report: the line, the caret and the text it is drawn from. |
@@ -98,7 +98,7 @@ checker before sending a change. `--list` also prints the first tests that cover
 | `locale_test.cpp` | That a script means the same in every locale. |
 | `threads_test.cpp` | One `Engine` on each of several threads; build it with `-fsanitize=thread`. |
 | `embedding_test.cpp` | What a host does with an `Engine`. |
-| `network_test.cpp` | `DLC:network` against a server in the test. |
+| `network_test.cpp` | `DLC:network` against a server in the test, one that answers before it has read the request included. |
 | `text_test.cpp` | Finding and counting characters, `list_unique`, and that their time grows with the size and not its square. |
 | `tasks_test.cpp` | Budgets, failures and host calls while tasks wait, and requests that overlap. |
 | `hardware_test.cpp` | `DLC:hardware` from the host's side. |
@@ -129,7 +129,7 @@ both `cuffc` and `cuffsh` and requires identical text (this check is skipped whe
 | :--- | :--- |
 | `PYTHON` | The interpreter to use (default `python3`). |
 | `CUFFSH_TEST_SCALE` | Multiplies every wait, for a slow or heavily loaded machine. `run_tests.ps1 -TimeScale N` sets it. |
-| `CUFFSH_TEST_HANG` | Seconds (default 300, times the scale) after which a suite that is still running stops and prints the line it was on. |
+| `CUFFSH_TEST_HANG` | Seconds (default 300, times the scale) after which a suite that is still running stops and prints the line it was on. The fuzzer has that long for each of its trials. |
 
 The harness (`cli/tests/harness.py`) is written for the differences between operating systems' pseudo-terminals: reading a pty
 whose other end has closed raises an error on Linux and returns end-of-file on macOS, a write to such a pty fails on macOS but is
@@ -160,7 +160,7 @@ python3 formatter/tests/run.py formatter/cufffmt [--variants N] [--seed S]
 | cases | Each `formatter/tests/cases/NAME.cuff` formats to `NAME.expected`, and `NAME.expected` is left as it is. |
 | corpus | Every program under `examples/` and `tests/` that parses is already formatted, so the house style of the repository and the formatter's rules cannot drift apart. `formatter/tests/unformatted.txt` lists the programs left unformatted on purpose (a test of how the engine reads tabs, say); each must still format without a failed check, and one that is formatted after all must be taken out of the list. A file that does not parse (the error cases) must be refused with the engine's syntax error; a refusal by one of the [checks](../reference/cufffmt.md#how-a-result-is-checked) is a bug in the formatter. |
 | variants | Each formatted corpus program is written again with other whitespace between its tokens: two-space or tab indentation, more spaces where there is one, spaces at the ends of lines, CRLF line ends. A small scanner finds the strings, patterns and comments first, and nothing inside them changes, nor a line that starts inside one, nor the indentation of a line that opens a block comment. Formatting a variant must give the program back. `--variants` sets how many per program (4 by default) and `--seed` gives other ones; the summary line says how many were compared and how many the engine refused to parse. |
-| command | The options, the exit status, standard input, the refusal of several files without `-i` or `--check`, rewriting in place (only files that change, never one that does not parse or is not `.cuff`, nothing left behind), CRLF and a byte order mark kept, and a file in the way of the temporary file. |
+| command | The options, the exit status, standard input, the refusal of several files without `-i` or `--check`, rewriting in place (only files that change, never one that does not parse or is not `.cuff`, nothing left behind), CRLF and a byte order mark kept, line ends that were converted twice, and a file in the way of the temporary file. |
 
 A new test program that is not formatted fails the corpus part: run `cufffmt -i` on it. A change to the rules that is meant
 to change the house style needs the same over the whole repository, and the expected files of `cases/` again.
@@ -173,7 +173,8 @@ python3 ide/tests/run.py
 
 `ide/tests/run.py` opens the window class of `ide/ide.py`, hidden, and checks what shows only while it runs: that a save which
 fails half way (a full disk) leaves the script as it was, that a program which prints without end leaves the window answering and
-can be stopped, that all a program printed is shown, and that closing the window while a program runs leaves no temporary file.
+can be stopped, that all a program printed is shown, that closing the window while a program runs leaves no temporary file, and
+that deleting a link removes the link and not what it leads to. It also checks where the highlighting ends a comment of several lines.
 Python stands in for `cuffc`, so nothing has to be built. It needs a display; on a server, run it under `xvfb-run -a`. It is not
 part of `run_all_tests`: run it when you touch `ide/`.
 

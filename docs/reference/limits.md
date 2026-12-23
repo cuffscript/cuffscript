@@ -50,7 +50,8 @@ Two limits are off unless the host or the person running the script sets them:
 | Time | `--timeout <ms>` | `timeoutMs` | [`E6-002`](errors.md#e6-002) |
 
 A step is one loop iteration or one function call. The clock is checked every so often rather than at every
-step, so a run can overshoot its timeout slightly. See [Running untrusted scripts](../guide/untrusted-scripts.md#time-and-memory) for why a host that runs
+step, and not while a library function computes, so a run can pass its timeout: by a moment in the script's own code, and by as long as
+the call takes when one library function works on something very large. See [Running untrusted scripts](../guide/untrusted-scripts.md#time-and-memory) for why a host that runs
 untrusted scripts should always set both.
 
 ## Stack and recursion

@@ -93,6 +93,11 @@ a `HEAD` and a `204` or `304` have no body, which gives an empty string. A body 
 library does not ask for one, so leave `Accept-Encoding` out. An interim response (`100 Continue`, `103 Early Hints`) is
 passed over for the one that follows it.
 
+A server may answer before it has read the whole request, to refuse a body that is too large (`413`) for instance. That answer
+is returned like any other, and what was not yet sent is left out. A server that closes the connection right after such an answer,
+without reading what was already on its way, resets it. The answer is then read if it can be; on Windows the system often
+discards it with the connection, and the request is `E4-028`.
+
 ### Response headers
 
 `"headers"` holds the headers in the order they arrived, with their names in lowercase whatever the server wrote, so that

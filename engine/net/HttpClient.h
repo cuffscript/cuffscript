@@ -120,7 +120,9 @@ namespace cuff::net
             for (size_t k = 0; k < count; ++k)
             {
                 const cuff_socket_t s = static_cast<cuff_socket_t>(items[k].socket);
-                FD_SET(s, items[k].write ? &writeSet : &readSet);
+                FD_SET(s, &readSet);
+                if (items[k].write)
+                    FD_SET(s, &writeSet);
                 FD_SET(s, &failSet);
             }
             struct timeval tv;
@@ -176,7 +178,7 @@ namespace cuff::net
             for (size_t k = 0; k < count; ++k)
             {
                 fds[k].fd = static_cast<int>(items[k].socket);
-                fds[k].events = items[k].write ? POLLOUT : POLLIN;
+                fds[k].events = items[k].write ? POLLIN | POLLOUT : POLLIN;
                 fds[k].revents = 0;
             }
             if (::poll(fds, static_cast<nfds_t>(count), ms) <= 0)
@@ -778,8 +780,7 @@ namespace cuff::net
 
     }
 
-    // The steps that happen once for a request are CUFF_COLD, compiled for size: what they cost is nothing next to the
-    // network's own time.
+    // The steps of a request are CUFF_COLD, compiled for size: what they cost is nothing next to the network's own time.
     //
     // One request, carried out without ever waiting on the network: advance() does what can be done now and says
     // whether the request is over. Between calls the caller waits for socket() to become ready, or for wakeAt().
@@ -802,11 +803,11 @@ namespace cuff::net
         HttpResponse result;
 
         cuff_socket_t socket() const { return sock_; }
-        bool wantsWrite() const { return phase_ == Phase::Connecting || phase_ == Phase::Sending; }
+        bool wantsWrite() const { return phase_ == Phase::Connecting || (phase_ == Phase::Exchanging && sending()); }
         Clock::time_point wakeAt() const { return phase_ == Phase::Connecting ? connectDeadline_ : deadline_; }
 
         // True when the request is over: `result` holds the response, or the reason there is none.
-        bool advance()
+        CUFF_COLD bool advance()
         {
             using namespace detail;
             for (;;)
@@ -830,11 +831,12 @@ namespace cuff::net
                     break;
                 case Phase::Connecting:
                 {
+                    // The error is asked for after the probe: a connection that fails between the two would pass for made.
+                    SocketWait probe{static_cast<long long>(sock_), true, false};
+                    pollSockets(&probe, 1, 0);
                     int err = 0;
                     socklen_t len = sizeof err;
                     const bool known = getsockopt(sock_, SOL_SOCKET, SO_ERROR, reinterpret_cast<char *>(&err), &len) == 0;
-                    SocketWait probe{static_cast<long long>(sock_), true, false};
-                    pollSockets(&probe, 1, 0);
                     if (!known || err != 0)
                     {
                         dropSocket();
@@ -855,37 +857,34 @@ namespace cuff::net
                     }
                     break;
                 }
-                case Phase::Sending:
+                case Phase::Exchanging:
                 {
-                    if (Clock::now() > deadline_)
-                        return fail("timed out sending the request");
-                    const int n = sendAll(sock_, request_.data() + sent_, request_.size() - sent_);
-                    if (n <= 0)
-                    {
-                        if (n < 0 && wouldBlock())
-                            return false;
-                        return fail("connection error while sending the request");
-                    }
-                    sent_ += static_cast<size_t>(n);
-                    if (sent_ == request_.size())
-                        phase_ = Phase::Receiving;
-                    break;
-                }
-                case Phase::Receiving:
-                {
+                    // A server may answer before it has read the whole request, and stop reading or close: what it says
+                    // is looked for before each piece that is sent, and once more when it takes no more.
                     char buf[16384];
                     ResponseReader::Result r;
                     if (Clock::now() > deadline_)
                     {
-                        r = reader_.stopped("timed out reading the response");
+                        r = reader_.stopped(sending() ? "timed out sending the request" : "timed out reading the response");
                     }
                     else
                     {
                         const int n = recvNow(sock_, buf, sizeof buf);
-                        if (n < 0 && wouldBlock())
-                            return false;
+                        if (n < 0 && wouldBlock() && !sendFailed_)
+                        {
+                            if (!sending())
+                                return false;
+                            const int put = sendAll(sock_, request_.data() + sent_, request_.size() - sent_);
+                            if (put < 0 && wouldBlock())
+                                return false;
+                            if (put > 0)
+                                sent_ += static_cast<size_t>(put);
+                            else
+                                sendFailed_ = true;
+                            break;
+                        }
                         if (n < 0)
-                            r = reader_.stopped("connection error while reading the response");
+                            r = reader_.stopped(sending() ? "connection error while sending the request" : "connection error while reading the response");
                         else
                             r = reader_.feed(buf, static_cast<size_t>(n), n == 0);
                         if (n == 0 && r == ResponseReader::Result::More)
@@ -920,8 +919,7 @@ namespace cuff::net
             Resolve,
             NextAddress,
             Connecting,
-            Sending,
-            Receiving,
+            Exchanging, // sending the request and reading the response
             Done
         };
 
@@ -941,7 +939,10 @@ namespace cuff::net
 
         std::string request_;
         size_t sent_ = 0;
+        bool sendFailed_ = false;
         detail::ResponseReader reader_;
+
+        bool sending() const { return sent_ < request_.size(); }
 
         void dropSocket()
         {
@@ -1079,8 +1080,9 @@ namespace cuff::net
             request_ += "\r\n";
             request_ += ask_.body;
             sent_ = 0;
+            sendFailed_ = false;
             reader_ = detail::ResponseReader(opts_.maxResponseBytes, ask_.method == "HEAD");
-            phase_ = Phase::Sending;
+            phase_ = Phase::Exchanging;
         }
 
         CUFF_COLD bool gives(const char *name) const

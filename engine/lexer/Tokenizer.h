@@ -86,6 +86,14 @@ namespace cuff
             return c;
         }
 
+        // The next character of a literal that may span lines: a line break is one "\n" whatever ends the file's lines.
+        int advanceInLiteral()
+        {
+            if (peek() == '\r' && peek(1) == '\n')
+                advance();
+            return advance();
+        }
+
         SourceLocation here() const
         {
             return SourceLocation(line, column, offset);
@@ -240,32 +248,18 @@ namespace cuff
 
         while (!s.atEnd())
         {
-            int c = s.peek();
-
-            if (c == '\\' && !s.atEnd())
+            const int c = s.advanceInLiteral();
+            if (c == '\\')
             {
-                s.advance();
-                int esc = s.advance();
-                appendEscaped(value, esc);
+                appendEscaped(value, s.advanceInLiteral());
                 continue;
             }
-
             if (c == quote)
             {
-                s.advance();
                 TokenType tt = isFString ? TokenType::FSTRING : TokenType::STRING;
                 return Token(tt, value, start, s.pendingSpaceBefore);
             }
-
-            // A line break inside a literal is one "\n" whatever the file's line endings are.
-            if (c == '\r' && s.peek(1) == '\n')
-            {
-                s.advance();
-                continue;
-            }
-
             value += static_cast<char>(c);
-            s.advance();
         }
 
         throw SyntaxError("unterminated string literal", start);
@@ -277,7 +271,7 @@ namespace cuff
     //
     // The text between the quotes is raw: it reaches the pattern parser exactly as written, except that \" stands
     // for a double quote. Any other backslash and the character after it are kept together, so a backslash never
-    // escapes the closing quote unless it is written \".
+    // escapes the closing quote unless it is written \". A line break is one "\n", as in a string.
     inline Token scanPattern(ScanState &s)
     {
         SourceLocation start = s.here();
@@ -289,14 +283,14 @@ namespace cuff
         {
             if (s.atEnd())
                 throw SyntaxError("unterminated pattern literal", start);
-            int c = s.advance();
+            const int c = s.advanceInLiteral();
             if (c == '"')
                 break;
             if (c == '\\')
             {
                 if (s.atEnd())
                     throw SyntaxError("unterminated pattern literal", start);
-                int next = s.advance();
+                const int next = s.advanceInLiteral();
                 if (next != '"')
                     value += '\\';
                 value += static_cast<char>(next);
@@ -545,13 +539,11 @@ namespace cuff
                 if (atLineStart)
                 {
                     int indent = 0;
-                    while (!state_.atEnd() && (state_.peek() == ' ' || state_.peek() == '\t'))
+                    while (isSpace(state_.peek()))
                     {
-                        indent += (state_.peek() == '\t') ? 4 : 1;
-                        state_.advance();
+                        const int c = state_.advance();
+                        indent += c == '\t' ? 4 : c == ' ' ? 1 : 0; // a CR belongs to a line end
                     }
-                    if (state_.peek() == '\r' && (state_.peek(1) == '\n' || state_.peek(1) == -1))
-                        state_.advance();
 
                     if (state_.atEnd() || isNewline(state_.peek()))
                     {

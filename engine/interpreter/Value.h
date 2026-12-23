@@ -807,8 +807,8 @@ namespace cuff
         // True for a wait that opens a socket: the machine keeps the number of those that are open at once bounded,
         // and does not call advance() for the first time before there is room.
         virtual bool usesSocket() const { return false; }
-        // The socket advance() waits on (-1 when it waits for the time only), whether it waits to write to it, and
-        // how to wait on such sockets.
+        // The socket advance() waits to read from (-1 when it waits for the time only), whether it waits to write to it
+        // as well, and how to wait on such sockets.
         virtual long long socket() const { return -1; }
         virtual bool wantsWrite() const { return false; }
         virtual SocketPoller poller() const { return nullptr; }

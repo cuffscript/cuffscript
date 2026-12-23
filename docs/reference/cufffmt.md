@@ -204,7 +204,8 @@ way does not parse and is not formatted.
 ### Line ends and encoding
 
 - A file written with CRLF line ends keeps them, and one written with LF keeps LF. The style is taken from the first line
-  break, and every line break between lines follows it. Line breaks inside strings and patterns are kept as written.
+  break, and every line break between lines follows it, so one that was converted twice (`\r\r\n`) becomes CRLF. Line breaks
+  inside strings and patterns are kept as written.
 - A UTF-8 byte order mark at the start is kept.
 - Spaces and tabs at the ends of lines are removed, blank lines at the end of the file are removed, and the file ends with
   one line break. An empty file stays empty.

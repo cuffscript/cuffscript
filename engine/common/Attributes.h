@@ -120,9 +120,9 @@ namespace cuff
     }
 #endif
 
-    // A socket that something is waiting on, and whether it became ready. A `SocketPoller` blocks until one of a
-    // set does or the time is up. The code that owns the sockets supplies it (net/HttpClient.h), so that the code
-    // that does the waiting needs no platform's socket headers.
+    // A socket that something is waiting on, to read or (with `write`) to read or write, and whether it became ready. A
+    // `SocketPoller` blocks until one of a set does or the time is up. The code that owns the sockets supplies it
+    // (net/HttpClient.h), so that the code that does the waiting needs no platform's socket headers.
     struct SocketWait
     {
         long long socket;

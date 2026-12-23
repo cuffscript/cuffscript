@@ -90,6 +90,8 @@ measurements and the alternatives that were tried.
 - **The network is on by default, and private addresses are not reachable.** See [Running untrusted scripts](../guide/untrusted-scripts.md#network). [25]
 - **A response is whole or it is an error.** A body shorter than its `Content-Length`, or in a transfer coding the client does not
   read, is refused; handing over a part as if it were all would hide the fault from the script. [92]
+- **A request listens while it speaks.** A server that refuses a large body answers before it has read it, and says why. A client
+  that only writes until all is sent reports a broken connection where there was an answer. [93]
 - **One `network_request`, not a function for each method.** They would all have taken the same two optional arguments. The headers that
   decide where a request goes and ends are refused, since two answers to that question are how requests are smuggled. A
   redirect to another server takes along only headers known to be harmless, because the client cannot know which of the others are secret. [89]
@@ -119,6 +121,10 @@ measurements and the alternatives that were tried.
 - **A `str` is shared, immutable to the program, and remembers where it was last read.** Text that is not ASCII gets an index the first time a
   program goes back in it. Walking back byte by byte would need none, but finds other characters in damaged UTF-8 than the walk forward. [24, 89]
 - **A list is an array.** Removing the first item moves the rest; a structure that avoids it would slow down everything else. [89]
+- **Reading a program takes time in proportion to its length.** It happens before the clock of `--timeout` starts, so nothing else
+  bounds it. A list of names is looked through while it is short and has a table beside it once it is long. [93]
+- **Line ends are not part of a program.** A line break inside a literal is one line feed however the file ends its lines, or the
+  same script would give other results after a checkout on Windows. [93]
 - **Numbers are read and written with the C library.** `std::to_chars` is faster and brings 233 KB of tables into a static Windows build. [88]
 - **Plain functions, not one closure type each, are registered** by a library, and code that runs once for a request or an error is
   compiled for size (`CUFF_COLD`). Each lambda that captures something costs a copy of `std::function`'s machinery. [79, 88, 89]

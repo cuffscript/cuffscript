@@ -1,6 +1,7 @@
 note: binary layouts field by field; every result is shown as hexadecimal and read back
 use DLC:pack
 use DLC:hash
+use DLC:json
 
 note: every integer field at both ends of its range, in both byte orders
 list widths = ["u8", "i8", "u16le", "u16be", "i16le", "i16be", "u32le", "u32be", "i32le", "i32be", "u64le", "u64be", "i64le", "i64be"]
@@ -20,9 +21,10 @@ print(hash_hex_encode(pack_encode("f32be", 1.5)), hash_hex_encode(pack_encode("f
 print(pack_decode("f32le", pack_encode("f32le", 0.1)), pack_decode("f64le", pack_encode("f64le", 0.1)), pack_decode("f32be", pack_encode("f32be", 16777217)))
 print(pack_decode("f32le", pack_encode("f32le", 1e-45)), pack_decode("f32le", pack_encode("f32le", 1e-46)), hash_hex_encode(pack_encode("f32be", 3.4028235e38)))
 
-note: -0 prints as 0 and is 0, but a float field keeps its sign bit
+note: -0 prints as 0 and is 0, but a float field keeps its sign bit, and so does JSON
 number minus_zero = -0.0
 print(minus_zero, minus_zero is 0, hash_hex_encode(pack_encode("f64be", minus_zero)), hash_hex_encode(pack_encode("f64be", 0)))
+print(from_json("-0"), hash_hex_encode(pack_encode("f64be", from_json("-0"))), to_json(minus_zero))
 
 note: bytes takes exactly its count, str pads with zero bytes and stops at the first one, pad writes zeros and reads nothing
 list record_format = ["bytes4", "str6", "pad2", "u8"]

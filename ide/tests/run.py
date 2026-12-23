@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Drives the IDE's own window class for the faults that only show in a running IDE: a save that fails half way, a
-program that prints without end, and a window closed while a program runs.
+program that prints without end, a window closed while a program runs, and a link to a folder that is deleted. It also checks where a comment ends.
 
     python ide/tests/run.py
 
@@ -10,6 +10,7 @@ run it under xvfb-run). Exit status 0 when everything passed.
 
 import errno
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -61,6 +62,56 @@ def saving(folder):
         os.replace = replace
     check(script.read_bytes() == b"five", "a script that cannot be replaced is written in place")
     check([item.name for item in folder.iterdir()] == ["keep.cuff"], "no temporary file is left")
+
+
+def deleting(folder):
+    outside = folder / "outside"
+    outside.mkdir()
+    (outside / "kept.cuff").write_bytes(b"kept")
+    link = folder / "link"
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(outside), str(link))
+    else:
+        link.symlink_to(outside, target_is_directory=True)
+    filled = folder / "filled"
+    filled.mkdir()
+    script = filled / "read_only.cuff"
+    script.write_bytes(b"one")
+    script.chmod(0o444)
+    app = ide.CuffScriptIDE.__new__(ide.CuffScriptIDE)
+
+    check(app._is_link(link) and not app._is_link(outside), "a link to a folder is told from a folder")
+    app._delete_path(link)
+    check(not os.path.lexists(link), "deleting a link to a folder removes the link")
+    check((outside / "kept.cuff").read_bytes() == b"kept", "and leaves the folder it leads to")
+    app._delete_path(filled)
+    check(not filled.exists(), "deleting a folder removes a read-only file in it")
+
+    def refused(path, *_args, **_kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+    scandir, os.scandir = os.scandir, refused
+    try:
+        app._delete_path(outside)
+        check(False, "a folder that cannot be read is reported")
+    except OSError as exc:
+        check(exc.errno == errno.EACCES, "a folder that cannot be read is reported")
+    finally:
+        os.scandir = scandir
+
+
+def highlighting(_folder):
+    app = ide.CuffScriptIDE.__new__(ide.CuffScriptIDE)
+
+    def comments(source):
+        return [source[a:b] for a, b, tag in app._scan_highlights(source) if tag == "comment"]
+
+    check(comments("  note:\na\nendnote print(1)\nprint(2)\n") == ["note:\na\nendnote print(1)"],
+          "the line that ends a comment on lines of its own is all comment")
+    check(comments("x = 1 note:\na\nendnote + 5\nprint(2)\n") == ["note:\na\nendnote"],
+          "after a comment that began behind code the statement goes on")
 
 
 def running(folder):
@@ -116,8 +167,15 @@ def main():
     timer = threading.Timer(LIMIT, give_up)
     timer.daemon = True
     timer.start()
-    for test in (saving, running):
-        test(Path(tempfile.mkdtemp(prefix="cuffscript_ide_test_")))
+    for test in (saving, deleting, highlighting, running):
+        folder = Path(tempfile.mkdtemp(prefix="cuffscript_ide_test_"))
+        test(folder)
+        for _ in range(20):  # a program that was stopped a moment ago may still hold its folder on Windows
+            shutil.rmtree(folder, ignore_errors=True)
+            if not folder.exists():
+                break
+            time.sleep(0.1)
+        check(not folder.exists(), "the folder of the test is gone")
     print("failed: %d" % failures if failures else "all passed", flush=True)
     os._exit(1 if failures else 0)
 

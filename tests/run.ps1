@@ -165,11 +165,13 @@ if (-not (Test-Path $Bin)) {
 
 Write-Host '== tests/unit (C++ unit tests) =='
 $tmp = [System.IO.Path]::GetTempPath()
+$unitDir = Join-Path $tmp ('cuff_unit_' + [System.Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $unitDir | Out-Null
 $exeSuffix = if ($OnWindows) { '.exe' } else { '' }
 $linkArgs = @('-pthread')
 if ($OnWindows) { $linkArgs += @('-Wl,--stack,8388608', '-lws2_32') }
 foreach ($src in (Get-ChildItem 'tests/unit/*.cpp' | Sort-Object Name)) {
-    $unitBin = Join-Path $tmp ("cuff_unit_" + $src.BaseName + $exeSuffix)
+    $unitBin = Join-Path $unitDir ($src.BaseName + $exeSuffix)
     $build = Invoke-Program -FilePath $Cxx -TimeoutSeconds 600 -Arguments (@('-std=c++17', '-Wall', '-Wextra') + $UnitFlags + @('-I.', $src.FullName, '-o', $unitBin) + $linkArgs)
     if ($build.ExitCode -ne 0) {
         Write-Host "FAIL (build): $($src.Name)"
@@ -189,6 +191,7 @@ foreach ($src in (Get-ChildItem 'tests/unit/*.cpp' | Sort-Object Name)) {
         Register-Failure $src.Name
     }
 }
+Remove-Item -Recurse -Force $unitDir -ErrorAction SilentlyContinue
 
 Write-Host '== tests/cases (output diff) =='
 foreach ($f in (Get-ChildItem 'tests/cases' -Filter '*.cuff' -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]fixtures[\\/]' } | Sort-Object FullName)) { Invoke-SuccessCase $f.FullName }

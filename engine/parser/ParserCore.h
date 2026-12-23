@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <vector>
 #include <string>
+#include <utility>
 
 namespace cuff
 {
@@ -122,13 +123,56 @@ namespace cuff
 
     class ParserCore;
 
+    // The names that the blocks around the statement being parsed have declared, in their order. Looking through a few is
+    // quickest; once there have been many, `bits` has one set for each of them as well.
+    struct DeclaredNames
+    {
+        std::vector<uint32_t> list;
+        size_t earlier = 0; // how many of them, at the start, earlier texts of the program declared
+
+        CUFF_NOINLINE bool has(uint32_t id) const
+        {
+            if (bits.empty())
+                return std::find(list.begin(), list.end(), id) != list.end();
+            return id / 64 < bits.size() && (bits[id / 64] >> id % 64 & 1) != 0;
+        }
+        CUFF_NOINLINE void add(uint32_t id)
+        {
+            list.push_back(id);
+            if (bits.empty() && list.size() <= kFew)
+                return;
+            for (size_t k = bits.empty() ? 0 : list.size() - 1; k < list.size(); ++k)
+            {
+                if (list[k] / 64 >= bits.size())
+                    bits.resize(list[k] / 64 + 1);
+                bits[list[k] / 64] |= uint64_t{1} << list[k] % 64;
+            }
+        }
+        CUFF_NOINLINE void keepFirst(size_t count)
+        {
+            for (size_t k = count; k < list.size() && !bits.empty(); ++k)
+                bits[list[k] / 64] &= ~(uint64_t{1} << list[k] % 64);
+            list.resize(count);
+        }
+        void swap(DeclaredNames &other) noexcept
+        {
+            list.swap(other.list);
+            bits.swap(other.bits);
+            std::swap(earlier, other.earlier);
+        }
+
+    private:
+        static constexpr size_t kFew = 64;
+        std::vector<uint64_t> bits; // by a name's number; empty until there are many
+    };
+
     // The names a block declares are forgotten when the block ends: a sibling block may use them again.
     struct NameScope
     {
-        std::vector<uint32_t> &names;
+        DeclaredNames &names;
         size_t mark;
-        explicit NameScope(std::vector<uint32_t> &n) : names(n), mark(n.size()) {}
-        ~NameScope() { names.resize(mark); }
+        explicit NameScope(DeclaredNames &n) : names(n), mark(n.list.size()) {}
+        ~NameScope() { names.keepFirst(mark); }
         NameScope(const NameScope &) = delete;
         NameScope &operator=(const NameScope &) = delete;
     };
@@ -137,20 +181,10 @@ namespace cuff
     // earlier texts declared.
     struct FunctionNames
     {
-        std::vector<uint32_t> &names;
-        size_t &earlier;
-        std::vector<uint32_t> saved;
-        size_t savedEarlier;
-        FunctionNames(std::vector<uint32_t> &n, size_t &e) : names(n), earlier(e), saved(std::move(n)), savedEarlier(e)
-        {
-            names.clear();
-            earlier = 0;
-        }
-        ~FunctionNames()
-        {
-            names = std::move(saved);
-            earlier = savedEarlier;
-        }
+        DeclaredNames &names;
+        DeclaredNames saved;
+        explicit FunctionNames(DeclaredNames &n) : names(n) { names.swap(saved); }
+        ~FunctionNames() { names.swap(saved); }
         FunctionNames(const FunctionNames &) = delete;
         FunctionNames &operator=(const FunctionNames &) = delete;
     };
@@ -173,8 +207,7 @@ namespace cuff
         size_t pos = 0;
         SourceRef source; // the text the tokens came from; stamped onto every function declared (see SourceText.h)
         ParseContext ctx;
-        std::vector<uint32_t> declared; // the names that the blocks around the statement being parsed have declared
-        size_t earlierDeclared = 0;     // how many of them, at the start, earlier texts of the program declared
+        DeclaredNames declared;
 
         explicit ParserCore(std::vector<Token> t, SourceRef src = nullptr) : tokens(std::move(t)), source(std::move(src)) {}
 
@@ -390,13 +423,14 @@ namespace cuff
         void declareName(const Token &name)
         {
             const uint32_t id = internName(name.value);
-            const auto it = std::find(declared.begin(), declared.end(), id);
-            if (it != declared.end())
-                throw SyntaxError(ErrorCode::DuplicateDeclaration,
-                                  "'" + name.value + (static_cast<size_t>(it - declared.begin()) < earlierDeclared ? "' is already declared" : "' is already declared here"),
-                                  name.location,
-                                  "give it a new value with `" + name.value + " = ...`, or choose another name");
-            declared.push_back(id);
+            if (declared.has(id))
+            {
+                const auto earlierEnd = declared.list.begin() + static_cast<std::ptrdiff_t>(declared.earlier);
+                const bool here = std::find(declared.list.begin(), earlierEnd, id) == earlierEnd;
+                throw SyntaxError(ErrorCode::DuplicateDeclaration, "'" + name.value + (here ? "' is already declared here" : "' is already declared"),
+                                  name.location, "give it a new value with `" + name.value + " = ...`, or choose another name");
+            }
+            declared.add(id);
         }
 
         // The name after a '.': any word, even one that is a keyword elsewhere (`text.repeat(3)`), because a dot leaves
@@ -406,18 +440,6 @@ namespace cuff
             if (!isWordLikeToken(current()))
                 failUnexpected(errMsg);
             return advance();
-        }
-
-        int currentIndent() const
-        {
-            for (int i = static_cast<int>(pos) - 1; i >= 0; --i)
-            {
-                if (tokens[i].is(TokenType::INDENT))
-                    return tokens[i].indentLevel;
-                if (tokens[i].is(TokenType::DEDENT))
-                    return tokens[i].indentLevel;
-            }
-            return 0;
         }
     };
 

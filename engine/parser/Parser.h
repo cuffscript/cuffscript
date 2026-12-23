@@ -381,7 +381,7 @@ namespace cuff
             decl.source = p.source;
 
             ContextGuard guard(p);
-            FunctionNames names(p.declared, p.earlierDeclared);
+            FunctionNames names(p.declared);
             p.ctx.inMethod = owner.isMethod;
             p.ctx.hasParent = owner.isMethod && owner.classHasParent;
             p.ctx.withDepth = 0;
@@ -418,10 +418,8 @@ namespace cuff
                 decl.hasTypedParams = true;
 
             const Token nameTok = p.consumeName("expected parameter name");
-            for (const auto &existing : decl.params)
-                if (existing == nameTok.value)
-                    throw SyntaxError(ErrorCode::UnexpectedToken, "duplicate parameter name '" + nameTok.value + "'",
-                                      nameTok.location);
+            if (p.declared.has(internName(nameTok.value))) // a function's parameters are the first names it declares
+                throw SyntaxError(ErrorCode::UnexpectedToken, "duplicate parameter name '" + nameTok.value + "'", nameTok.location);
             p.declareName(nameTok);
 
             std::unique_ptr<Expr> fallback;
@@ -1076,8 +1074,8 @@ namespace cuff
         {
             if (earlier)
             {
-                core_.declared = earlier->variables;
-                core_.earlierDeclared = core_.declared.size();
+                core_.declared.list = earlier->variables;
+                core_.declared.earlier = core_.declared.list.size();
                 earlierFunctions_.insert(earlier->functions.begin(), earlier->functions.end());
             }
         }
@@ -1105,7 +1103,8 @@ namespace cuff
                 core_.skipNewlines();
             }
 
-            program->declaredNames.assign(core_.declared.begin() + static_cast<std::ptrdiff_t>(core_.earlierDeclared), core_.declared.end());
+            const DeclaredNames &names = core_.declared;
+            program->declaredNames.assign(names.list.begin() + static_cast<std::ptrdiff_t>(names.earlier), names.list.end());
             return program;
         }
 

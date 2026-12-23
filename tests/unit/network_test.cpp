@@ -2,6 +2,7 @@
 // what is left out when a redirect leads to another server.
 #include "engine/CuffEngine.h"
 #include "engine/net/HttpClient.h"
+#include <atomic>
 #include <functional>
 #include <iostream>
 #include <sstream>
@@ -59,8 +60,39 @@ namespace
                                   });
         }
 
+        enum class Then
+        {
+            ReadOn, // the rest of the request, and send `rest`
+            Close,
+            Hold // the connection open, reading nothing more
+        };
+
+        // Answers one request when it has read the first 1024 bytes of it.
+        void answerEarly(std::string early, Then then, std::string rest = "")
+        {
+            thread_ = std::thread([this, early = std::move(early), then, rest = std::move(rest)]()
+                                  {
+                                      const cuff_socket_t c = accept();
+                                      if (c == kCuffInvalidSocket)
+                                          return;
+                                      std::string request;
+                                      read(c, request, 1024);
+                                      cuff::net::detail::sendAll(c, early.data(), early.size());
+                                      if (then == Then::ReadOn)
+                                      {
+                                          read(c, request, std::string::npos);
+                                          cuff::net::detail::sendAll(c, rest.data(), rest.size());
+                                      }
+                                      while (then == Then::Hold && !stopped_)
+                                          std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                                      requests.push_back(std::move(request));
+                                      cuff::net::detail::closeSocket(c);
+                                  });
+        }
+
         void stop()
         {
+            stopped_ = true;
             if (thread_.joinable())
                 thread_.join();
             if (listener_ != kCuffInvalidSocket)
@@ -71,28 +103,31 @@ namespace
     private:
         cuff_socket_t listener_ = kCuffInvalidSocket;
         bool keepOpen_;
+        std::atomic<bool> stopped_{false};
         std::thread thread_;
 
-        void one(const std::string &reply)
+        cuff_socket_t accept()
         {
             // A request that never comes must fail the test, not hang it.
             cuff::SocketWait wait{static_cast<long long>(listener_), false, false};
             cuff::net::detail::pollSockets(&wait, 1, 5000);
-            if (!wait.ready)
-                return;
-            const cuff_socket_t c = ::accept(listener_, nullptr, nullptr);
-            if (c == kCuffInvalidSocket)
-                return;
-            cuff::net::detail::prepareSocket(c); // on macOS a write to a client that has gone would end the test
-            std::string request;
+            const cuff_socket_t c = wait.ready ? ::accept(listener_, nullptr, nullptr) : kCuffInvalidSocket;
+            if (c != kCuffInvalidSocket)
+                cuff::net::detail::prepareSocket(c); // on macOS a write to a client that has gone would end the test
+            return c;
+        }
+
+        // Reads on until `request` is whole, or holds `limit` bytes.
+        static void read(cuff_socket_t c, std::string &request, size_t limit)
+        {
             char buf[4096];
-            for (;;)
+            while (request.size() < limit)
             {
                 const size_t end = request.find("\r\n\r\n");
                 if (end != std::string::npos)
                 {
                     const size_t at = request.find("Content-Length: ");
-                    const size_t body = at < end ? std::stoul(request.substr(at + 16)) : 0;
+                    const size_t body = at < end ? std::stoul(request.substr(at + 16, 20)) : 0;
                     if (request.size() >= end + 4 + body)
                         break;
                 }
@@ -101,8 +136,18 @@ namespace
                     break;
                 request.append(buf, static_cast<size_t>(n));
             }
+        }
+
+        void one(const std::string &reply)
+        {
+            const cuff_socket_t c = accept();
+            if (c == kCuffInvalidSocket)
+                return;
+            std::string request;
+            read(c, request, std::string::npos);
             requests.push_back(request);
             cuff::net::detail::sendAll(c, reply.data(), reply.size());
+            char buf[4096];
             if (keepOpen_)
                 while (cuff::net::detail::recvNow(c, buf, sizeof buf) > 0)
                 {
@@ -216,6 +261,53 @@ namespace
         s.stop();
         check(r.success && r.out == "200 1234 0\n204 0\n304 \"x\"\n", "HEAD, 204 and 304 have no body: " + r.out + r.error);
         check(took < 5, "and are not waited on: " + std::to_string(took) + " s");
+    }
+
+    // A server may answer before it has read the whole request, one that is too large for it for example.
+    void answersBeforeTheRequestIsRead()
+    {
+        const std::string tooLarge = "HTTP/1.1 413 Content Too Large\r\nContent-Length: 8\r\n\r\ntoo much";
+        const std::string body = "str body = \"0123456789abcdef\"\nloop repeat number k = 1 ~ 19 do:\n    body = body + body\nend\n"; // 8 MiB
+        const auto post = [&](const Server &s, const std::string &show)
+        { return run(body + "map a = network_post(\"" + s.url() + "\", body)\nprint(" + show + ")\n"); };
+        {
+            Server s;
+            if (s.port == 0)
+                return;
+            s.answerEarly(tooLarge, Server::Then::Hold);
+            const auto start = std::chrono::steady_clock::now();
+            const Ran r = post(s, "a[\"status\"], a[\"body\"]");
+            const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            s.stop();
+            check(r.success && r.out == "413 too much\n", "an answer from a server that reads no more: " + r.out + r.error);
+            check(took < 5, "is not waited on: " + std::to_string(took) + " s");
+        }
+#if !defined(_WIN32) // Windows drops what has arrived when the server resets the connection
+        for (int k = 0; k < 10; ++k)
+        {
+            Server s;
+            s.answerEarly(tooLarge, Server::Then::Close);
+            const Ran r = post(s, "a[\"status\"], a[\"body\"]");
+            s.stop();
+            check(r.success && r.out == "413 too much\n", "an answer from a server that closes at once: " + r.out + r.error);
+        }
+#endif
+        {
+            Server s;
+            s.answerEarly("", Server::Then::Close);
+            const Ran r = post(s, "a");
+            s.stop();
+            check(!r.success && has(r.error, "[E4-028]") && has(r.error, "connection"), "no answer at all is an error: " + r.out + r.error);
+        }
+        {
+            // The answer has begun, and what follows depends on the rest of the request: it is still sent.
+            Server s;
+            s.answerEarly("HTTP/1.1 200 OK\r\n\r\nread ", Server::Then::ReadOn, "it all");
+            const Ran r = post(s, "a[\"status\"], a[\"body\"]");
+            s.stop();
+            check(r.success && r.out == "200 read it all\n", "an answer that begins early: " + r.out + r.error);
+            check(s.requests.size() == 1 && s.requests[0].size() > (8u << 20), "and the request arrives whole");
+        }
     }
 
     std::string redirect(int status, const std::string &to)
@@ -380,6 +472,7 @@ int main()
     whatIsSent();
     whatIsRead();
     answersWithoutABody();
+    answersBeforeTheRequestIsRead();
     redirects();
     smallChunks();
     transferEncodingTokens();

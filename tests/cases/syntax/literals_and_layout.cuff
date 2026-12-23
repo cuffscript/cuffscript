@@ -60,3 +60,12 @@ func twice(any x) do: return x * 2 end
 print(twice(4))
 class Marker do: end
 print(Marker() isa Marker)
+
+note: after a block comment that began a line, the rest of its last line is ignored; after one that began behind code, the statement goes on
+number sum = 1  note:
+    the statement is not over
+endnote + 5
+note:
+    this one began the line
+endnote sum = 100
+print(sum)

@@ -69,7 +69,7 @@ reg["my_func"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Valu
 - A function that has to wait (for time, for a socket) must not block, or every task of the
   program waits with it. It describes the wait as a `Wait` (`engine/interpreter/Value.h`:
   `advance()` does what can be done without blocking and says whether the wait is over,
-  `wakeAt()` when to try again anyway, `socket()` and `wantsWrite()` what to poll,
+  `wakeAt()` when to try again anyway, `socket()` what to poll for reading and `wantsWrite()` whether for writing too,
   `finish()` the call's value or its error) and hands it to the machine:
   `if (WaitHook *machine = activeWaitHook()) { machine->waitFor(std::make_unique<MyWait>(...)); return Value(); }`.
   The value returned there is ignored; the call's value is what `finish()` gives. Without a

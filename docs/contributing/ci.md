@@ -11,7 +11,7 @@ how to reproduce a failure on your own machine.
 | IDE Build | `ide-build.yaml` | Changes under `ide/`, `assets/` and `VERSION.txt` | Compiles `ide.py`, runs the IDE test and builds the IDE with PyInstaller on Linux and Windows |
 | Documentation Check | `docs-check.yaml` | Every pull request and every push to `main` | `python3 tools/docs.py check --require-binaries` |
 | Sanitizers | `sanitizers.yaml` | Changes under `engine/`, `tests/`, `examples/`, `main.cpp`, `Makefile` | The engine suite and the pattern comparison under AddressSanitizer and UndefinedBehaviorSanitizer, and the suite on the two other forms of the bytecode machine |
-| Retry Unassigned Jobs | `retry-unassigned.yaml` | A run of one of the workflows above that failed, and twice an hour | Nothing: it starts the jobs that never got a machine again |
+| Retry Unassigned Jobs | `retry-unassigned.yaml` | A run of one of the workflows above that failed, and a schedule | Nothing: it starts the jobs that never got a machine again |
 | Update CHANGELOG on Release | `update-changelog.yaml` | A GitHub release being published | Opens a pull request that adds the release notes to the changelog |
 
 All of them take their permissions from the workflow file: the checks only read the repository, the retry may start runs and checks nothing out, and the changelog workflow may write to a branch and open a pull request.
@@ -82,8 +82,9 @@ the third time the run stays failed, with a warning in this workflow's log: use 
 workflow from `main` whatever branch the failed run was on, so a change to it works only once it is merged.
 
 GitHub does not report the end of a run that its own bot started, as on the pull request that a
-[release](#update-changelog-on-release) opens. Twice an hour the workflow therefore looks for failed runs of that kind from the last twelve hours, on
-pull requests that are still open, and applies the same rule to them.
+[release](#update-changelog-on-release) opens. The workflow is therefore also scheduled for twice an hour: it looks for failed runs of that kind from the last twelve hours, on
+pull requests that are still open, and applies the same rule to them. GitHub starts scheduled runs late and leaves many of them
+out, so hours can pass before it does; **Re-run failed jobs** on the page of the failed run starts the jobs at once.
 
 ## What `main` requires
 

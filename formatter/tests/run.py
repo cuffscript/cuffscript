@@ -269,6 +269,9 @@ def check_command(binary):
 
         crlf = messy.replace(b"\n", b"\r\n")
         expect("CRLF is kept", ["-"], 0, tidy.replace(b"\n", b"\r\n"), crlf)
+        doubled = messy.replace(b"\nend", b"\n\n  print(x)\nend").replace(b"\n", b"\r\r\n")
+        expect("line ends converted twice become CRLF", ["-"], 0,
+               b"if x > 1 do:\r\n    print(x)\r\n\r\n    print(x)\r\nend\r\n", doubled)
         bom = b"\xef\xbb\xbf"
         expect("a byte order mark is kept", ["-"], 0, bom + tidy, bom + messy)
         expect("blank lines at the end are removed", ["-"], 0, tidy, messy + b"\n\n  \n")

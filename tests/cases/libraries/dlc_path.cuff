@@ -13,4 +13,7 @@ print(path_is_absolute("/tmp"), path_is_absolute("C:/tmp"), path_is_absolute("tm
 note: a name that starts with a dot has no extension because of it, and .. at the root stays at the root
 print(path_extension(".bashrc"), path_stem(".bashrc"), path_extension("archive.tar.gz"), path_extension("trailing."))
 print(path_normalize("/../a/../../b"), path_normalize("../../a"), path_normalize(""), path_normalize("./"))
+note: a relative path stays relative when what is left of it would begin like a drive
+print(path_normalize("./C:/x"), path_normalize("a/../C:/x"), path_normalize("./C:"), path_normalize("C:/./x"))
+print(path_relative("a", "a/C:/x"), path_relative(".", "./C:/x"), path_relative("b", "./C:/x"), path_is_absolute(path_normalize("a/../C:/x")))
 print(path_dirname("a"), path_dirname("/a"), path_dirname("a/b/"), path_basename("/"), path_basename("a/b/"))

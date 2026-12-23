@@ -28,3 +28,7 @@ print(csv_parse(csv_write(table, "\t"), "\t") is table)
 note: a byte order mark is skipped, a blank line is no row, and an empty text is no rows
 str marked = hash_hex_decode("efbbbf") + "a,b\r\n\r\nc,d"
 print(csv_parse(marked), csv_parse(""), csv_parse("x,"), csv_write([[""]]))
+
+note: and a first field that begins with one is written in quotes, so that it is not taken for the mark of the file
+list begins = [[hash_hex_decode("efbbbf") + "a", "b"], [hash_hex_decode("efbbbf") + "c", "d"]]
+print(csv_parse(csv_write(begins)) is begins, hash_hex_encode(csv_write(begins)))

@@ -71,6 +71,7 @@ def piece():
 
 crashes = 0
 for t in range(N):
+    watch_for_hang()  # for each trial, so that any number of them can be asked for
     s = Session(
         [BIN, "--no-banner", "--timeout", "500"],
         cols=random.choice([8, 20, 40, 80]),

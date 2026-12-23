@@ -2625,3 +2625,44 @@ from before the libraries counted calls 5.1% fewer; that arrangement of the loop
 - **Checked:** 1,500 random programs give the same output on 6.11.0 and 6.11.1, and on 6.11.1's builds that look names up at run
   time and dispatch through a `switch`; the suite under AddressSanitizer and UndefinedBehaviorSanitizer, with cycle stress, and
   the task tests under ThreadSanitizer; 1,500 random patterns against Python's `re` under the sanitizers.
+
+## 93. v6.11.2: what the full check of 6.11.1 found
+
+After 6.11.1 every suite and random comparison was run at length, and the code was read once more. The suites passed; what follows
+came from the reading and from trials made for it, and each has a test of its own now.
+
+- **An answer before the request is sent.** The client had a phase that only wrote and one that only read. A server that refuses an
+  upload answers after the headers and closes, or answers and stops reading. The first gave "connection error while sending the
+  request", 20 times out of 20 on Linux with 3 MB; the second waited for the whole time limit. Both phases are one: it reads before
+  each piece it sends, waits for either, and after a failed send goes on reading what has already arrived. When the server closes with
+  unread data its system sends a reset. Linux still hands over what came before it. Windows discards it, so there some answers
+  remain lost (8 of 40 with 3 MB, 13 before); a server that shuts its side down and reads on for a moment, as the common ones do,
+  is read every time on both.
+- **A probe before the error.** While connecting, the client asked for the socket's error and then whether the socket was ready. A
+  connection refused between the two looked made. The order is reversed.
+- **Reading a program was quadratic in three places,** found while the speed of the other changes was measured. A new name was
+  compared with every name declared so far, a parameter with every parameter before it, and the place of each token inside an
+  f-string was counted from the beginning of the literal. 90 KB of `{1}` in one f-string took 9 s to read, and `--timeout` does not
+  cover reading. Names are looked through while there are at most 64, and have a table of bits by the name's number beside the
+  list when there are more; a hash set did the same with 2 KB more code. The f-string goes on from the last place it found. A program of
+  the largest size a source file may have, 16 MB, is read in about three seconds at most in each of the three shapes. 60 shapes of
+  program were timed at one size and at four times it, read and run: all grow linearly.
+- **CRLF.** A line break inside a string was one line feed, but not after a backslash, and not in a pattern: `p"a` + line break +
+  `b"` did not match the same text in a file with CRLF. One function reads the characters of every literal. The table that
+  places errors inside an f-string had its own reading and lost its way at the first CRLF, so an error in a long f-string was
+  shown at its beginning; it uses the same function. A file with `\r\r\n`, which a program that converts line ends twice leaves,
+  was refused after a blank line inside a block.
+- **`endnote` behind code stays as it is.** The rest of the last line of a comment that began behind code belongs to the
+  statement. Ignoring it, as after a comment on a line of its own, would have changed programs that work, so the reference says what happens.
+- **`-0` from JSON stays `-0`,** as `JSON.parse` in JavaScript has it. The reference had said 0.
+- **`./C:/x` is relative and `C:/x` is not.** Normalizing dropped the `./` and made one of the other. `DLC:filesystem` checks the
+  path it is given, so nothing could be reached that way.
+- **A field that begins with a byte order mark,** first in a CSV text, was read back without it. In quotes it is a field.
+- **A junction is a link.** Python's `islink` says no for one, and `shutil.rmtree` refuses it, and the IDE's retry for files marked
+  read-only took the refusal for such a file and swallowed it. The folder link stayed while the IDE said it was deleted. The IDE asks for the
+  reparse tag, and the retry is only for the calls that remove something.
+- **Size.** The engine's network steps are compiled for size as a whole. `cuffc` is slightly smaller than 6.11.1 with all of the above in it, and the
+  benchmarks run the same number of instructions within 0.3%.
+- **Checked:** 1,500 random programs give the same output on 6.11.1 and 6.11.2, and 400 on a build with AddressSanitizer and
+  UndefinedBehaviorSanitizer; the suite on those builds, with cycle stress, with names looked up at run time, through a `switch`,
+  without `network` and `hardware`, and with MSVC; the task, thread and network tests under ThreadSanitizer.

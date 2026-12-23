@@ -73,8 +73,8 @@ cd npm && npm publish
 The changelog pull request is opened by GitHub's bot, so it needs a maintainer:
 
 1. Its checks wait until somebody with write access approves running them, on the page of the pull request.
-2. A macOS check that ends with no steps got no machine. It is started again on its own
-   ([Retry Unassigned Jobs](ci.md#retry-unassigned-jobs)); **Re-run failed jobs** does the same at once.
+2. A macOS check that ends with no steps got no machine. Start it again with **Re-run failed jobs**; it is also started again
+   on its own, but that can take hours ([Retry Unassigned Jobs](ci.md#retry-unassigned-jobs)).
 3. Approve the pull request, which its author, the bot, cannot do, and merge it with **Squash and merge**.
 
 Then check that `python3 tools/docs.py check` passes on `main`.

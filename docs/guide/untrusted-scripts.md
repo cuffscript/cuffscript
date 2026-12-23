@@ -33,7 +33,8 @@ Switch a library back on only for scripts that need it, after reading its sectio
 ## Time and memory
 
 - **There is no budget unless you set one.** `--max-steps` counts loop iterations and calls of the script's own functions, and `--timeout` measures the time. A script cannot catch the error of either.
-- **The time is looked at between steps,** so one long call of a library function can overrun it: [`hash_pbkdf2_sha256`](../reference/dlc/hash.md#what-this-library-does-not-do) runs to its end, for seconds at the most rounds it allows. For a hard limit, limit the process.
+- **The time is looked at between steps,** so one long call of a library function can overrun it: [`hash_pbkdf2_sha256`](../reference/dlc/hash.md#what-this-library-does-not-do) runs to its end, for seconds at the most rounds it allows, and so does sorting or splitting a value of many megabytes. For a hard limit, limit the process.
+- **Reading the program comes before the clock starts.** The time it takes grows with the length of the program, which the [size limit](../reference/limits.md) of a source file bounds. Refuse a script that is longer than you expect.
 - **One process that runs many scripts** shares two things among them. The table of identifier names grows with every new name and never shrinks, so start a fresh process from time to time. And [`DLC:random`](../reference/dlc/random.md) is one
   generator for the process: one script can set the sequence that another one gets.
 
