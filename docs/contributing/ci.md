@@ -77,8 +77,8 @@ through all three builds with `tests/fuzz.py` and fails if any two disagree; the
 
 A job that ends with "The job was not acquired by Runner" and has no steps never ran: GitHub had no machine for it, which happens
 mostly to macOS. It says nothing about the change, but it fails its run. When every failed job of a run is of that kind, this
-workflow waits ten minutes and starts them again, up to three times; a run in which any job really failed is left as it is. After
-the third time the run stays failed, with a warning in this workflow's log: use **Re-run failed jobs** later. GitHub takes the
+workflow waits ten minutes and starts them again, up to four times; a run in which any job really failed is left as it is. After
+the fourth time the run stays failed, with a warning in this workflow's log: use **Re-run failed jobs** later. GitHub takes the
 workflow from `main` whatever branch the failed run was on, so a change to it works only once it is merged.
 
 GitHub does not report the end of a run that its own bot started, as on the pull request that a

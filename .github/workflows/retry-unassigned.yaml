@@ -43,7 +43,7 @@ jobs:
                 run: |
                     import datetime, json, os, time, urllib.parse, urllib.request
 
-                    ATTEMPTS = 4
+                    ATTEMPTS = 5
 
                     def api(path, method="GET"):
                         request = urllib.request.Request(os.environ["RUNS"] + path, method=method, headers={
