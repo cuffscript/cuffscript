@@ -34,8 +34,9 @@ cannot do yet. Every item links to the page that defines the behaviour. The [des
 - **A word in brackets that is not a token is read as a set of letters**, so a misspelled token is not reported.
 - **`]` cannot be a member of a set**, and a set has no escapes.
 - **`<` and `>` always open and close a named capture**; matching them literally needs `\<` and `\>`.
-- **Case folding is for English letters only** (the `i` flag); `str_upper` and `str_lower` cover English, Latin-1, Latin Extended-A, Greek and Cyrillic (with the Cyrillic Supplement), one character to one character; see [case conversion](dlc/string.md#case-conversion).
-- **`[email]`, `[phone]` and `[url]` are shape checks**, not validation: `[phone]` is the Korean number shape, and `[url]` only knows `http://` and `https://`. See [pattern syntax](patterns.md#19-real-world-format-preset-tokens-email-phone-url).
+- **`[let]`, `[low]`, `[up]`, `[str]` and `[word]` are for English letters only.** The letters of another script are written as a set, such as `[а-я]`.
+- **Letter case knows no language and never changes the length of a text:** `str_upper("i")` is `I` in Turkish too, and `ß` stays `ß`; see [case conversion](dlc/string.md#case-conversion).
+- **`[email]`, `[phone]` and `[url]` are shape checks**, not validation: `[phone]` knows how numbers are written, not which exist, and `[url]` only knows `http://` and `https://`. See [pattern syntax](patterns.md#19-real-world-format-preset-tokens-email-phone-url).
 - Patterns are bounded by a step, time and recursion budget; a pattern that backtracks badly ends with a catchable error rather than running forever.
 
 ## Speed

@@ -2,7 +2,7 @@
 ["가나", "다라"] [" ", " abc"]
 false false true true
 na?ve caf? true
-true false
+true true
 from_json(): unexpected character '가' (at offset 0)
 a@b.co.uk a@b.co.uk true
 true true 200004

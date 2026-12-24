@@ -24,7 +24,7 @@ namespace cuff::regex
         RNodePtr root;
         int groupCount = 0;
         std::string source;
-        // The bytes a match can begin with, exactly and with ASCII case ignored; meaningless when `canBeEmpty`.
+        // The bytes a match can begin with, exactly and with case ignored; meaningless when `canBeEmpty`.
         RNode::ByteSet first[2];
         bool canBeEmpty = true;
         std::vector<std::string> names; // the named captures, by slot
@@ -110,6 +110,7 @@ namespace cuff::regex
         std::vector<std::pair<size_t, size_t>> groupSpans_; // 1-based; index 0 unused
         std::vector<std::pair<size_t, size_t>> namedSpans_; // by slot (RNode::groupIndex of a NamedGroup)
         const std::string *text_ = nullptr;
+        letters::Fold fold_;
 
         // The record of failures. There are no back references, so whether the rest of the match succeeds from child
         // `idx` of a Sequence at a position depends on nothing else when the Sequence is inside no repeat: once it has
@@ -330,7 +331,7 @@ namespace cuff::regex
         }
 
         // Where one character that passes the test ends, or npos when the character at `pos` does not pass.
-        size_t charTestEnd(const RNode &node, size_t pos) const
+        size_t charTestEnd(const RNode &node, size_t pos)
         {
             if (pos >= text_->size())
                 return std::string::npos;
@@ -350,21 +351,24 @@ namespace cuff::regex
             if (!node.multiByteLiteral.empty())
             {
                 const std::string &lit = node.multiByteLiteral;
-                if (pos + lit.size() > text_->size())
+                if (text_->compare(pos, lit.size(), lit) == 0)
+                    return pos + lit.size();
+                if (!ci_ || node.folded == 0 || lead < 0x80)
                     return std::string::npos;
-                if (text_->compare(pos, lit.size(), lit) != 0)
-                    return std::string::npos;
-                return pos + lit.size();
+                size_t at = pos;
+                return fold_(cuff::utf8::decode(*text_, at)) == node.folded ? at : std::string::npos;
             }
 
             if (lead >= 0x80)
             {
                 bool named = false;
-                if (!node.wide.empty())
+                if (!node.wide[0].empty())
                 {
                     size_t at = pos;
-                    const char32_t c = cuff::utf8::decode(*text_, at);
-                    for (const auto &range : node.wide)
+                    char32_t c = cuff::utf8::decode(*text_, at);
+                    if (ci_)
+                        c = fold_(c);
+                    for (const auto &range : node.wide[ci_ ? 1 : 0])
                         named = named || (c >= range.first && c <= range.second);
                 }
                 return named != node.negated ? pos + len : std::string::npos;
@@ -442,27 +446,42 @@ namespace cuff::regex
             for (const std::string &alt : node.alternatives)
             {
                 tick();
-                if (pos + alt.size() > text_->size())
-                    continue;
-                bool ok = true;
-                for (size_t i = 0; i < alt.size() && ok; ++i)
-                {
-                    unsigned char tc = static_cast<unsigned char>((*text_)[pos + i]);
-                    unsigned char pc = static_cast<unsigned char>(alt[i]);
-                    if (tc == pc)
-                        continue;
-                    // Case folding is ASCII-only and must never touch bytes of a multi-byte sequence.
-                    if (ci_ && tc < 0x80 && pc < 0x80 && toggleAsciiCase(tc) == pc)
-                        continue;
-                    ok = false;
-                }
+                size_t end = std::string::npos;
+                if (ci_)
+                    end = anyCaseEnd(alt, pos);
+                else if (text_->compare(pos, alt.size(), alt) == 0)
+                    end = pos + alt.size();
                 // An alternative must end on a codepoint boundary, or it could match a prefix of another character.
-                if (ok && !endsOnCodepointBoundary(pos + alt.size()))
-                    ok = false;
-                if (ok && k(pos + alt.size()))
+                if (end != std::string::npos && endsOnCodepointBoundary(end) && k(end))
                     return true;
             }
             return false;
+        }
+
+        // Where `alt`, in any case, ends in the text when it begins at `pos`, or npos. The two may differ in length.
+        size_t anyCaseEnd(const std::string &alt, size_t pos)
+        {
+            for (size_t i = 0; i < alt.size();)
+            {
+                if (pos >= text_->size())
+                    return std::string::npos;
+                const auto tc = static_cast<unsigned char>((*text_)[pos]);
+                const auto pc = static_cast<unsigned char>(alt[i]);
+                if (tc < 0x80 || pc < 0x80)
+                {
+                    if (tc != pc && (pc >= 0x80 || toggleAsciiCase(tc) != pc))
+                        return std::string::npos;
+                    ++pos;
+                    ++i;
+                    continue;
+                }
+                const size_t from = pos, altFrom = i;
+                const char32_t t = cuff::utf8::decode(*text_, pos), p = cuff::utf8::decode(alt, i);
+                if (t == U'\uFFFD' || p == U'\uFFFD' ? text_->compare(from, pos - from, alt, altFrom, i - altFrom) != 0
+                                                     : t != p && fold_(t) != fold_(p))
+                    return std::string::npos;
+            }
+            return pos;
         }
 
         bool endsOnCodepointBoundary(size_t pos) const
@@ -507,6 +526,101 @@ namespace cuff::regex
         static bool isUrlChar(unsigned char c)
         {
             return classStr(c) || (c != 0 && std::strchr(".-_/?=&%#~:+", c) != nullptr);
+        }
+
+    public:
+        // Whether a match of the preset can begin with `c`; none is empty.
+        static bool presetCanBegin(PresetKind kind, unsigned char c)
+        {
+            switch (kind)
+            {
+            case PresetKind::Int:
+            case PresetKind::Float:
+                return classNum(c) || c == '+' || c == '-';
+            case PresetKind::Email:
+                return isLocalChar(c);
+            case PresetKind::Phone:
+                return classNum(c) || c == '+' || c == '(';
+            case PresetKind::Url:
+                return c == 'h' || c == 'H';
+            }
+            return true;
+        }
+
+    private:
+        // The ways telephone numbers are written, by shape alone: groups of digits with one space, hyphen or dot between
+        // them, where after a hyphen or a dot only the same follows. A number is one with a country code after '+', one
+        // with an area code in parentheses, one that begins with 0, or one whose groups have the lengths listed below. It
+        // neither begins nor ends inside a longer run of digits, which keeps it out of card and order numbers.
+        void findPhoneEnds(size_t pos, std::vector<size_t> &lengths) const
+        {
+            const std::string &text = *text_;
+            const auto at = [&](size_t i) { return i < text.size() ? text[i] : '\0'; };
+            const auto digitAt = [&](size_t i) { return classNum(static_cast<unsigned char>(at(i))); };
+            if (pos > 0 && digitAt(pos - 1) && digitAt(pos))
+                return;
+            constexpr size_t kMostDigits = 15; // of E.164, the country code included
+            const bool international = at(pos) == '+';
+            size_t i = pos + (international ? 1 : 0);
+            const bool zero = at(i) == '0';
+            if (international && zero)
+                return;
+            std::string sizes; // the length of each group, as a digit
+            size_t digits = 0;
+            bool area = false;       // an area code in parentheses has been read
+            bool shortGroup = false; // a group of one digit after the first
+            char separator = ' ';
+            while (true)
+            {
+                const bool parenthesis = at(i) == '(';
+                // Before the area code stands the country code or, without one, at most a single digit.
+                if (parenthesis && (international ? sizes.size() != 1 : !sizes.empty() && sizes != "1"))
+                    return;
+                const size_t from = i + (parenthesis ? 1 : 0);
+                i = from;
+                while (digitAt(i) && i - from <= kMostDigits)
+                    ++i;
+                const size_t size = i - from;
+                digits += size;
+                if (size == 0 || digits > kMostDigits)
+                    return;
+                if (parenthesis)
+                {
+                    if (size > 5 || (size < 2 && !international) || at(i) != ')')
+                        return;
+                    ++i;
+                    area = true;
+                }
+                else
+                    shortGroup = shortGroup || (size == 1 && !sizes.empty());
+                sizes += size < 10 ? static_cast<char>('0' + size) : '9';
+                if (!parenthesis && phoneShape(sizes, digits, international, area, zero, shortGroup))
+                    lengths.push_back(i - pos);
+                const char next = at(i);
+                if ((next == ' ' || next == '-' || next == '.') && (separator == ' ' || next == separator) &&
+                    (digitAt(i + 1) || at(i + 1) == '('))
+                {
+                    separator = next;
+                    ++i;
+                }
+                else if (next != '(' && !(parenthesis && digitAt(i)))
+                    return;
+            }
+        }
+
+        static bool phoneShape(const std::string &sizes, size_t digits, bool international, bool area, bool zero, bool shortGroup)
+        {
+            if (international)
+                return digits >= 7;
+            if (area)
+                return !shortGroup && digits >= 9 && digits <= 12;
+            if (zero && sizes.size() > 1 && sizes[0] != '1' && !shortGroup && digits >= 9 &&
+                (digits <= 11 || sizes == "48" || sizes == "444"))
+                return true;
+            for (const char *shape : {"344", "234", "244", "334", "1334", "13322", "55", "254"})
+                if (sizes == shape)
+                    return true;
+            return false;
         }
 
         // Every end of the domain at [from, to) at which its last label is two or more letters.
@@ -585,51 +699,25 @@ namespace cuff::regex
                 break;
             }
             case PresetKind::Phone:
-            {
-                static const std::vector<std::string> shapes = {
-                    "DDD-DDDD-DDDD",
-                    "DD-DDD-DDDD",
-                    "DD-DDDD-DDDD",
-                    "DDD-DDD-DDDD",
-                };
-                size_t bestLen = 0;
-                for (const auto &shape : shapes)
-                {
-                    size_t len = shape.size();
-                    if (pos + len > n)
-                        continue;
-                    bool ok = true;
-                    for (size_t j = 0; j < len && ok; ++j)
-                    {
-                        char want = shape[j];
-                        char got = text[pos + j];
-                        if (want == 'D')
-                            ok = classNum(static_cast<unsigned char>(got));
-                        else
-                            ok = (got == want);
-                    }
-                    if (ok && len > bestLen)
-                        bestLen = len;
-                }
-                if (bestLen > 0)
-                    results.push_back(bestLen);
+                findPhoneEnds(pos, results);
                 break;
-            }
             case PresetKind::Url:
             {
-                static const std::vector<std::string> schemes = {"https://", "http://"};
-                for (auto &scheme : schemes)
+                const auto begins = [&](size_t from, const char *word)
                 {
-                    if (text.compare(pos, scheme.size(), scheme) == 0)
-                    {
-                        size_t i = pos + scheme.size();
-                        size_t start = i;
-                        i = runEnd<isUrlChar>(run_, i);
-                        if (i > start)
-                            results.push_back(i - pos);
-                        break;
-                    }
-                }
+                    for (; *word; ++word, ++from)
+                        if (from >= n || (ci_ ? ascii::lower(text[from]) : text[from]) != *word)
+                            return false;
+                    return true;
+                };
+                if (!begins(pos, "http"))
+                    break;
+                const size_t colon = pos + (begins(pos + 4, "s") ? 5 : 4);
+                if (!begins(colon, "://"))
+                    break;
+                const size_t end = runEnd<isUrlChar>(run_, colon + 3);
+                if (end > colon + 3)
+                    results.push_back(end - pos);
                 break;
             }
             }

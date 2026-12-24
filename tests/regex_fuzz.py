@@ -11,6 +11,9 @@ character on), applied to the fits that Python finds.
 
     python3 tests/regex_fuzz.py [cuffc] [--count N] [--seed S] [--reference OTHER_CUFFC] [--keep]
 
+The same number of random telephone numbers, most of them nearly right, is given to [phone] and to a second statement of its
+rule, written with Python's `re`.
+
 --reference runs the same programs on another build of the engine as well and requires the very same output from it:
 for checking a change to the matcher against the build before it. A case that stops at the engine's step, time or depth
 budget (E3-101 to E3-103) is counted and not compared. Exit status 0 when nothing differs, 1 otherwise.
@@ -29,10 +32,15 @@ TOKENS = {
     '[num]': '[0-9]', '[let]': '[A-Za-z]', '[low]': '[a-z]', '[up]': '[A-Z]', '[str]': '[A-Za-z0-9]',
     '[word]': '[A-Za-z0-9_]', '[sp]': '[ \t]', '[nl]': '[\n\r]', '[hex]': '[0-9A-Fa-f]', '[any]': '[^\n]',
 }
-SETS = ['abc', 'a-c', 'xA', 'b-x', '1-2_', '-a', '\uac00', 'a\uac00-\ub098', 'x-\u00ff']
-LITERALS = ['a', 'b', 'c', 'x', 'A', 'B', ' ', '-', ',', '_', '\uac00']
-WORDS = ['a', 'b', 'ab', 'ba', 'abc', 'x', 'xa', 'c']
-TEXT_CHARS = ['a', 'b', 'c', 'x', 'A', 'B', 'C', '1', '2', ' ', '\t', '-', ',', '_', '\n', '\uac00', '\ub098', '\u00e9']
+SETS = ['abc', 'a-c', 'xA', 'b-x', '1-2_', '-a', '\uac00', 'a\uac00-\ub098', 'x-\u00ff', '\u00c0-\u00de', '\u03c2',
+        '\u0430-\u044f', 'b\u1e9e', '\u0178\u2c65']
+# Beyond ASCII: Hangul, which has no case, and letters whose cases take as many bytes (e acute, Cyrillic ya), another
+# number of bytes (sharp s, y with diaeresis, a with stroke) or are three (sigma).
+LITERALS = ['a', 'b', 'c', 'x', 'A', 'B', ' ', '-', ',', '_', '\uac00', '\u00e9', '\u042f', '\u00df', '\u03c3']
+WORDS = ['a', 'b', 'ab', 'ba', 'abc', 'x', 'xa', 'c', '\u00c9', 'a\u00df', '\u03c2\u044f', '\u023a']
+TEXT_CHARS = ['a', 'b', 'c', 'x', 'A', 'B', 'C', '1', '2', ' ', '\t', '-', ',', '_', '\n', '\uac00', '\ub098', '\u00e9',
+              '\u00c9', '\u00df', '\u1e9e', '\u03c3', '\u03c2', '\u03a3', '\u044f', '\u042f', '\u00ff', '\u0178', '\u2c65',
+              '\u023a']
 # A word character to CuffScript: an ASCII letter, digit or underscore, or any character beyond ASCII.
 WORD = '[A-Za-z0-9_\u0080-\U0010ffff]'
 EDGE = '(?:(?<=%s)(?!%s)|(?<!%s)(?=%s))' % (WORD, WORD, WORD, WORD)
@@ -134,6 +142,66 @@ class Gen:
         return ''.join(r.choice(TEXT_CHARS) for _ in range(n))
 
 
+PHONE_GROUPS = {(3, 4, 4), (2, 3, 4), (2, 4, 4), (3, 3, 4), (1, 3, 3, 4), (5, 5), (2, 5, 4), (1, 3, 3, 2, 2)}
+
+
+def is_phone(s):
+    """The rule of [phone] (docs/reference/patterns.md, section 19) for a whole text."""
+    m = re.fullmatch(r'(\+?)((?:[0-9]+[ .-]?)?)(?:\(([0-9]+)\)[ .-]?)?([0-9]+(?:[ .-][0-9]+)*)', s)
+    separators = re.sub(r'[^ .-]', '', s).lstrip(' ')
+    if not m or re.search(r'[ .-][ .-]', s) or len(set(separators)) > 1:
+        return False
+    groups = [len(g) for g in re.findall('[0-9]+', s)]
+    digits, zero = sum(groups), re.search('[0-9]', s)[0] == '0'
+    before, area = re.findall('[0-9]+', m[2]), m[3]
+    if m[1]:
+        return not zero and 7 <= digits <= 15 and (area is None or (len(before) == 1 and len(area) <= 5))
+    if area is not None:
+        after = re.findall('[0-9]+', m[4])
+        return (not before or len(before[0]) == 1) and 2 <= len(area) <= 5 and 9 <= digits <= 12 and min(map(len, after)) > 1
+    if zero and len(groups) > 1 and min(groups) > 1 and (9 <= digits <= 11 or groups in ([4, 8], [4, 4, 4])):
+        return True
+    return tuple(groups) in PHONE_GROUPS
+
+
+def random_phone(r):
+    if r.random() < 0.3:
+        sizes = list(r.choice(sorted(PHONE_GROUPS) + [(4, 8), (4, 4, 4), (3, 7), (2, 2, 2, 2, 2)]))
+    else:
+        sizes = [r.choice([1, 2, 2, 3, 3, 4, 4, 4, 5, 8]) for _ in range(r.randint(1, 6))]
+    groups = [''.join(r.choice('0123456789') for _ in range(n)) for n in sizes]
+    if r.random() < 0.3:
+        groups[0] = '0' + groups[0][1:]
+    if r.random() < 0.3:
+        for k in r.sample(range(min(3, len(groups))), r.choice([1, 1, 1, min(2, len(groups))])):
+            groups[k] = '(' + groups[k] + ')'
+    s = '+' if r.random() < 0.4 else ''
+    separator = r.choice(' -.')
+    for i, g in enumerate(groups):
+        s += (r.choice([separator, ' ', '-', '']) if r.random() < 0.3 else separator) * (i > 0) + g
+    if r.random() < 0.1:
+        k = r.randint(0, len(s))
+        s = s[:k] + r.choice('0 -.()+a') + s[k:]
+    return s
+
+
+def phones_differ(cuffc, rnd, count, work):
+    numbers = [random_phone(rnd) for _ in range(count)]
+    path = os.path.join(work, 'phones.cuff')
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        for s in numbers:
+            f.write('print(%s matches p"[phone]")\n' % cuff_str(s))
+    code, out, err = run(cuffc, path)
+    if code != 0:
+        print('the engine stopped on %s (exit %d):\n%s' % (path, code, err[:2000]))
+        return count
+    wrong = [(s, line) for s, line in zip(numbers, out.splitlines()) if line != ('true' if is_phone(s) else 'false')]
+    for s, line in wrong[:10]:
+        print('DIFFER [phone] %s: the engine says %s' % (cuff_str(s), line))
+    print('%d telephone numbers: %d accepted, %d differ' % (count, sum(map(is_phone, numbers)), len(wrong)))
+    return len(wrong)
+
+
 def cuff_str(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\t', '\\t').replace('\r', '\\r') + '"'
 
@@ -145,7 +213,7 @@ def as_json(v):
 def expected(case):
     """What Python says, as the lines the CuffScript program prints for the case."""
     cid, _, py, text, flags, groups, names = case
-    rx = re.compile(py, re.ASCII | (re.IGNORECASE if 'i' in flags else 0))
+    rx = re.compile(py, re.IGNORECASE if 'i' in flags else 0)
     out = ['C%d full %s' % (cid, as_json(rx.fullmatch(text) is not None))]
     m = rx.search(text)
     if m is None:
@@ -285,13 +353,14 @@ def main():
                     for who, lines in problems:
                         for line in lines:
                             print('  %-10s ' % (who.split()[-1] + ':') + line)
+    differ += phones_differ(args.cuffc, rnd, args.count, work)
     if not args.keep:
         for name in os.listdir(work):
             os.remove(os.path.join(work, name))
         os.rmdir(work)
     else:
         print('programs kept in ' + work)
-    print('%d cases (seed %d): %d compared, %d stopped at a matching budget, %d differ' % (args.count, seed, compared, limits, differ))
+    print('%d cases (seed %d): %d compared, %d stopped at a matching budget, %d differ in all' % (args.count, seed, compared, limits, differ))
     return 1 if differ else 0
 
 

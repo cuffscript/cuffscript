@@ -2666,3 +2666,37 @@ came from the reading and from trials made for it, and each has a test of its ow
 - **Checked:** 1,500 random programs give the same output on 6.11.1 and 6.11.2, and 400 on a build with AddressSanitizer and
   UndefinedBehaviorSanitizer; the suite on those builds, with cycle stress, with names looked up at run time, through a `switch`,
   without `network` and `hardware`, and with MSVC; the task, thread and network tests under ThreadSanitizer.
+
+## 94. v6.11.3: letters and telephone numbers of every country
+
+CuffScript handles text of every script, but three things had stopped short of it. `str_upper` and `str_lower` knew Latin up to Extended-A,
+Greek and Cyrillic, so half of a Vietnamese word changed (`ếộữ ĐườNG`). The `i` flag knew English only. `[phone]` knew Korean numbers.
+
+- **Tables in place of ranges written by hand.** The simple case mappings of Unicode 17 are 203 runs of letters for capitals and 185 for
+  small letters, 12 bytes each. A look-up remembers the run it found last, or the gap before it, which answers for most of a text in one
+  script. The tables come from the data of ICU 78 as Node.js has it, and agree with the ICU of Windows (Unicode 15.1) on every
+  character both know.
+- **The rule about capitals that do not turn back is gone.** `ı`, `ſ`, `µ` and `ϑ` used to stay as they were, so that lowering what was
+  raised gave the text back. For Turkish that made `ışık` into `ıŞıK`, which is wrong in every language. They follow Unicode.
+- **One form for all the cases of a letter.** With `i`, characters are compared by the small letter of their capital. A set gets
+  the forms of its letters added when the pattern is compiled, from the tables a run at a time, so that `[!가-힣]` or a range over all of
+  Unicode costs no more than a short one. The two cases can differ in length (`ß` and `ẞ`, `ÿ` and `Ÿ`), so a choice is compared a
+  character at a time, and the bytes a match can begin with are those of every case.
+- **English letters stay among themselves.** By Unicode's folding the Kelvin sign is a `k` and the long `ſ` an `s`. JavaScript without its
+  `u` flag keeps them apart, and so does CuffScript: `p"[a-z0-9]+"i` is how programs check a name, and it must not start to
+  accept characters that look like others. Patterns of English letters behave and cost exactly as before.
+- **`[phone]` by shape.** It takes a country code after `+`, an area code in parentheses, numbers beginning with 0, and the few groupings
+  without either that are in wide use. Dates, network addresses, and card and order numbers were the
+  counter-examples: they decided that a plain run of digits is not a number, that after a hyphen no space follows, and that a number
+  does not begin or end inside a longer run of digits. The last also ended an old fault: `find` took `234-5678-9012` out of a card number.
+- **A search knows what a preset begins with.** `[phone]`, `[int]`, `[float]`, `[email]` and `[url]` were tried at every character. Skipping the
+  places that cannot begin one makes `count` over a text of 1 MB 1.4 to 16 times faster.
+- **`p"[url]"i` did not take `HTTPS://`.** The flag did not reach the scheme.
+- **Checked:** 24,000 random patterns against Python's `re`, with letters of these kinds added to them; every pair of cases of every letter as a
+  character, in a set and in a choice; 180,000 random numbers against a second implementation of the rule for `[phone]`; and a million
+  searches with damaged UTF-8 under AddressSanitizer and UndefinedBehaviorSanitizer, with the same result with and without the
+  skipping of places.
+- **The tests were tested.** The new code was broken in thirty places, one at a time, to see which test notices. Five went
+  unnoticed. One was a condition that another already covered, and is gone; the others have a test: bytes that are not a whole
+  character in `str_upper` and in a choice, an area code that is too long, and the letters whose other case is an English one. The
+  case tables are compared with JavaScript's by a hash in `regex_test.cpp`, so that a wrong entry cannot agree with itself.

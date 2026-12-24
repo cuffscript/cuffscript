@@ -3,11 +3,11 @@ use DLC:string
 print(str_upper("hello World"))
 print(str_lower("HELLO World"))
 
-note: case mapping covers Latin, Greek and Cyrillic; other scripts pass through
+note: letters that have another case change, and everything else passes through
 print(str_upper("café ÿ straße"))
 print(str_lower("ÀÉÎ ΑΒΓ ДЖЯ"))
 print(str_upper("안녕 abc"))
-note: the rest of the Greek block and the Cyrillic Supplement (Ukrainian, Kazakh), and the letters left as they are
+note: the rest of the Greek block and the Cyrillic Supplement (Ukrainian, Kazakh), and letters whose capital belongs to another
 print(str_upper("ґ ө ү ϝ ͱ ϲ ӏ"), str_lower("Ґ Ө Ү Ϝ Ͱ Ϲ Ӏ"))
 print(str_upper("ı ſ µ ϑ ς"), str_lower(str_upper("ґанок ϝαϲ")))
 

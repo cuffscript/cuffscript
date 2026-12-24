@@ -210,7 +210,7 @@ call", like `async` and `pure`.
    `engine/regex/RegexParser.h`.
 3. For a variable-length pattern (like email/phone/URL), add it to `PresetKind` in
    `RegexParser.h` and add the matching logic to `presetLengths()` in
-   `RegexMatcher.h`. For a fixed-length character test, all you need is a
+   `RegexMatcher.h`, and the characters it can begin with to `presetCanBegin()` there. For a fixed-length character test, all you need is a
    `std::function<bool(unsigned char)>`, like the named classes in
    `RegexParser.h`.
 4. Write a small test program, in `/tmp` or similar, that includes only

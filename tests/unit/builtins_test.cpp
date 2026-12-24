@@ -1,4 +1,5 @@
-// The built-in functions that touch the process's streams or its shared state: input() and DLC:random.
+// The built-in functions that touch the process's streams or its shared state, input() and DLC:random, and letter case in
+// text that is not whole UTF-8.
 #include "engine/CuffEngine.h"
 #include <iostream>
 #include <sstream>
@@ -125,10 +126,20 @@ namespace
         check(newline != std::string::npos && drawn.substr(0, newline) == drawn.substr(newline + 1, drawn.size() - newline - 2),
               "seeding in one session reseeds the generator every session draws from");
     }
+
+
+    void caseTests()
+    {
+        // é, a byte that begins a character and one that only continues one, and an overlong form, each between letters.
+        const std::string damaged = "\xC3\xA9x\xC3x\xA9x\xC1\xA1x\xE1\xBA";
+        const cuff::Value upper = cuff::textutil::mapCase(cuff::Value::makeStr(damaged), true);
+        check(upper.asStrData().text() == "\xC3\x89X\xC3X\xA9X\xC1\xA1X\xE1\xBA", "str_upper copies bytes that are not a character as they are");
+    }
 }
 
 int main()
 {
+    caseTests();
     inputTests();
     randomTests();
     std::cout << pass << " passed, " << fail << " failed\n";

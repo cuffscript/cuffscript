@@ -74,7 +74,7 @@ The seven functions are always available and take the text first. A text that is
 
 ## 3. Case sensitivity (the `i` flag)
 
-A pattern distinguishes upper and lower case English letters unless it is given the `i` flag, written right after the closing quote of the literal.
+A pattern distinguishes upper and lower case letters unless it is given the `i` flag, written right after the closing quote of the literal.
 
 ```cuff
 str answer = "Yes"
@@ -94,7 +94,7 @@ end
 passes regardless of case
 ```
 
-The flags are listed in section 28. To compare two strings for equality ignoring case, compare them after changing the case (`str_lower` in `DLC:string`).
+Which letters count as the same is described with the flags, in [section 28](#28-the-flags-system). To compare two strings for equality ignoring case, compare them in capitals (`str_upper` in `DLC:string`).
 
 ---
 
@@ -382,7 +382,7 @@ end
 ```
 
 With the `i` flag a letter is left out when either of its cases is in the set, as in JavaScript: `p"[!ab]"i` matches
-neither `a`, `A`, `b` nor `B`, and `p"[!up]"i` matches no English letter at all, since every letter has an upper case.
+neither `a`, `A`, `b` nor `B`, `p"[!é]"i` matches neither `é` nor `É`, and `p"[!up]"i` matches no English letter at all, since every one has an upper case.
 
 ```cuff
 print("A" matches p"[!ab]"i, "c" matches p"[!ab]"i)
@@ -444,22 +444,47 @@ with a single shortcut token.
 | Preset token | Description                              | Format matched                          |
 | :----------- | :--------------------------------------- | :-------------------------------------- |
 | `[email]`    | A standard internet email address        | `account@domain.top-level-domain`       |
-| `[phone]`    | South Korean landline/mobile number format | `010-XXXX-XXXX`, `02-XXX-XXXX`, etc.  |
+| `[phone]`    | A telephone number of any country        | `+82 10-1234-5678`, `(212) 555-0100`, `020 7946 0958`, etc. |
 | `[url]`      | Web address protocol format              | an address starting with `http://` or `https://` |
 
 The exact shapes are:
 
 - `[email]`: a local part of one or more English letters, digits, `.`, `_`, `%`, `+` or `-`; an `@`; and a domain of English letters, digits, `.` and `-` whose last dot-separated label is two or more English letters. `a@b.co` and `a.b+c@sub.example.org` match; `a@b.c`, `a@b` and an address with Hangul in it do not.
-- `[phone]`: digits and hyphens in one of four shapes, `3-4-4`, `2-3-4`, `2-4-4` and `3-3-4` digits (`010-1234-5678`, `02-123-4567`, `02-1234-5678`, `031-123-4567`). It checks the shape only: the area or carrier prefix is not validated, and a number without hyphens does not match.
-- `[url]`: `http://` or `https://` followed by one or more English letters, digits or any of `. - _ / ? = & % # ~ : +`. A space ends the address, so an address that contains a space does not match as a whole.
+- `[url]`: `http://` or `https://` (in either case with the `i` flag) followed by one or more English letters, digits or any of `. - _ / ? = & % # ~ : +`. A space ends the address, so an address that contains a space does not match as a whole.
+- `[phone]`: groups of digits in one of the four forms below.
 
 ```cuff
-str user_contact = "010-8888-9999"
-
-if user_contact matches p"[phone]" do:
-    print("A valid South Korean phone number format.")
+list contacts = ["+44 20 7946 0958", "(212) 555-0100", "010-8888-9999", "2026-12-23"]
+loop each str contact in contacts do:
+    print(contact, contact matches p"[phone]")
 end
+print(find_all("Seoul +82 2-123-4567, New York 212-555-0100", p"[phone]"))
 ```
+
+```output
++44 20 7946 0958 true
+(212) 555-0100 true
+010-8888-9999 true
+2026-12-23 false
+["+82 2-123-4567", "212-555-0100"]
+```
+
+### The forms of `[phone]`
+
+| Form | What it takes | Examples |
+| :--- | :------------ | :------- |
+| With a country code | `+`, then 7 to 15 digits that do not begin with 0, in one piece or in groups. An area code after the country code may be in parentheses. | `+821012345678`, `+1 (212) 555-0100`, `+44 (0)20 7946 0958`, `+33 1 23 45 67 89` |
+| With an area code in parentheses | `(`, 2 to 5 digits and `)`, then groups of two digits or more; 9 to 12 digits altogether. One digit may stand before the parentheses. | `(02) 1234-5678`, `(212)555-0100`, `8 (495) 123-45-67` |
+| Beginning with 0 | Two groups or more, each of two digits or more; 9 to 11 digits altogether, or 12 as `4-8` or `4-4-4`. | `010-1234-5678`, `020 7946 0958`, `0755-12345678`, `01 23 45 67 89` |
+| Any other number | Groups of `3-4-4`, `2-3-4`, `2-4-4`, `3-3-4`, `1-3-3-4`, `5-5`, `2-5-4` or `1-3-3-2-2` digits. | `212-555-0100`, `1-800-555-0100`, `98765 43210`, `8 912 345-67-89` |
+
+Between two groups stands one space, hyphen or dot. After a hyphen or a dot only the same one follows, so `11 98765-4321` is a number
+and `2026-12-23 14` is not. A number neither begins nor ends inside a longer run of digits, which keeps `find` out of card and order numbers.
+
+Only the shape is checked: whether the country, area or carrier code exists is not, and a date or another number that happens to
+have one of these shapes matches. Digits in one piece without `+` (`01012345678`), a local number without an area code (`1234-5678`)
+and extensions do not match. In running text a group of digits that follows a number after a space can be read as part of it. To accept
+the numbers of one country only, write their shape, as in [section 35](#35-practical-example-2--validating-korean-data-phone-and-business-registration-numbers).
 
 ---
 
@@ -704,23 +729,27 @@ A pattern literal can end with flags that tune how it matches, written directly 
 
 | Flag | Name        | What it does                                                          |
 | :--- | :---------- | :-------------------------------------------------------------------- |
-| `i`  | Ignore Case | Matches without distinguishing upper and lower case English letters.  |
+| `i`  | Ignore Case | Matches without distinguishing upper and lower case letters.          |
 | `m`  | Multiline   | Applies start and end to each line, using line-break characters.      |
 
 The two can be combined as `im`, and each may appear once. A flag belongs to the pattern, so it applies wherever the pattern is used: with `matches`, `find`, `replace`, and the rest. For a pattern built with `pattern(text, flags)`, `flags` is a string such as `"i"` or `"im"`.
 
 There is no flag for "every match": the functions `find_all` and `replace_all` do that. A letter that is not a flag is a syntax error (`E2-001`) with a hint, and so is a repeated flag.
 
-`i` folds only the English letters `A`-`Z` and `a`-`z`. `m` changes only `[start]` and `[end]`: they then match at the start and the end of every line (a line feed ends a line), not just of the whole text. Two patterns are equal (`is`) only when their text and flags are both the same.
+With `i`, two letters are the same when one is the other's upper or lower case, in every script that has cases: `é` and `É`, `ж` and `Ж`, `ß` and `ẞ`. All the forms of one letter are the same, as `σ`, `ς` and `Σ` are. It holds for characters, sets, ranges and `[one:...]`; the tokens of [section 5](#5-basic-single-character-tokens) stay with English letters. An English letter is only ever the same as an English letter, so `p"[a-z]+"i` takes nothing but `A`-`Z` and `a`-`z`; the Turkish `ı` and `İ`, the long `ſ` and the Kelvin sign match only themselves. An accent is never ignored: `p"e"i` does not match `é`.
+
+`m` changes only `[start]` and `[end]`: they then match at the start and the end of every line (a line feed ends a line), not just of the whole text. Two patterns are equal (`is`) only when their text and flags are both the same.
 
 ```cuff
 str server_logs = "Error:12 ok ERROR:7"
 list matches_ = find_all(server_logs, p"error:[num]+"i)
 print(matches_)
+print("ÉCOLE" matches p"école"i, "ПРИВЕТ" matches p"[а-я]+"i, "ΟΔΟΣ" matches p"οδος"i, "É" matches p"e"i)
 ```
 
 ```output
 ["Error:12", "ERROR:7"]
+true true true false
 ```
 
 ---
@@ -956,7 +985,7 @@ end
   [float]     : decimal number with sign
   [hex]       : hexadecimal character
   [email]     : standard email format
-  [phone]     : standard phone number format
+  [phone]     : telephone number, with or without a country code
   [url]       : web address format
   [edge]      : word boundary
   [start]     : start-of-text anchor

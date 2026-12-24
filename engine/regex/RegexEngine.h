@@ -15,9 +15,65 @@
 namespace cuff::regex
 {
 
-    // Works out, once, what matching then only looks up: each character test as a table of the bytes it accepts.
+    using CodeRanges = std::vector<std::pair<char32_t, char32_t>>;
+
+    // Adds the folded form of every letter in `ranges`, unless the same range has it already. The letters come from the
+    // case tables, a run at a time, so that a range costs the same however many characters it spans.
+    CUFF_NOINLINE inline CodeRanges foldedRanges(const CodeRanges &ranges)
+    {
+        CodeRanges out = ranges;
+        letters::Fold fold;
+        for (const auto &range : ranges)
+        {
+            const auto add = [&](const letters::CaseRun *run)
+            {
+                for (; run->lo <= range.second; ++run)
+                {
+                    const char32_t last = run->lo + run->span;
+                    if (last < range.first)
+                        continue;
+                    const char32_t skipped = range.first > run->lo ? (range.first - run->lo + run->step - 1) / run->step : 0;
+                    const char32_t from = run->lo + skipped * run->step;
+                    const char32_t to = std::min(last, range.second);
+                    if (from > to || (from + run->delta >= range.first && to + run->delta <= range.second))
+                        continue;
+                    for (char32_t c = from; c <= to; c += run->step)
+                    {
+                        const char32_t f = fold(c);
+                        if (f == c)
+                            continue;
+                        if (out.back().second + 1 == f && out.size() > ranges.size())
+                            out.back().second = f;
+                        else
+                            out.emplace_back(f, f);
+                    }
+                }
+            };
+            add(letters::kLower);
+            add(letters::kSameSmall);
+        }
+        return out;
+    }
+
+    // Works out, once, what matching then only looks up: each character test as a table of the bytes it accepts, and the
+    // folded forms of what it names beyond ASCII.
     CUFF_NOINLINE inline void prepareForMatching(RNode &node)
     {
+        if (!node.wide[0].empty())
+            node.wide[1] = foldedRanges(node.wide[0]);
+        if (!node.multiByteLiteral.empty())
+        {
+            size_t at = 0;
+            const char32_t c = cuff::utf8::decode(node.multiByteLiteral, at);
+            const char32_t folded = letters::Fold()(c);
+            const auto canBegin = [&node](char32_t letter) { node.bytes[1].add(cuff::utf8::leadByte(letter)); };
+            letters::eachOtherCase(folded, [&](char32_t other)
+                                   {
+                node.folded = folded;
+                canBegin(other); });
+            if (node.folded)
+                canBegin(folded);
+        }
         if (node.kind == RNodeKind::CharTest && node.charTest && !node.isAnyCodepoint && node.multiByteLiteral.empty())
         {
             for (int b = 0; b < 256; ++b)
@@ -45,6 +101,8 @@ namespace cuff::regex
     // adds every byte.
     CUFF_NOINLINE inline bool firstBytes(const RNode &node, RNode::ByteSet out[2])
     {
+        // The two cases of a letter can begin with different bytes.
+        auto everyWide = [](RNode::ByteSet &set) { set.words[2] = set.words[3] = ~uint64_t(0); };
         auto every = [&]()
         {
             for (int k = 0; k < 2; ++k)
@@ -58,18 +116,18 @@ namespace cuff::regex
             {
                 out[0].addAll(node.bytes[0]);
                 out[1].addAll(node.bytes[1]);
-                if (node.negated || !node.wide.empty()) // a character of more than one byte may pass
-                    for (int b = 0x80; b < 256; ++b)
-                    {
-                        out[0].add(static_cast<unsigned char>(b));
-                        out[1].add(static_cast<unsigned char>(b));
-                    }
+                if (node.negated || !node.wide[0].empty()) // a character of more than one byte may pass
+                {
+                    everyWide(out[0]);
+                    everyWide(out[1]);
+                }
             }
             else if (!node.multiByteLiteral.empty())
             {
                 const auto lead = static_cast<unsigned char>(node.multiByteLiteral[0]);
                 out[0].add(lead);
                 out[1].add(lead);
+                out[1].addAll(node.bytes[1]);
             }
             else
                 every();
@@ -89,6 +147,8 @@ namespace cuff::regex
                 out[1].add(c);
                 if (c < 0x80)
                     out[1].add(toggleAsciiCase(c));
+                else
+                    everyWide(out[1]);
             }
             return empty;
         }
@@ -107,12 +167,17 @@ namespace cuff::regex
         case RNodeKind::Quantified:
             return (node.child ? firstBytes(*node.child, out) : true) || node.minCount == 0;
         case RNodeKind::Preset:
-            break;
+            for (int b = 0; b < 0x80; ++b)
+                if (RegexMatcher::presetCanBegin(node.presetKind, static_cast<unsigned char>(b)))
+                {
+                    out[0].add(static_cast<unsigned char>(b));
+                    out[1].add(static_cast<unsigned char>(b));
+                }
+            return false;
         }
         every();
         return true;
     }
-
 
     // Sets RNode::follow on each repeat of one character test: `follow` holds the bytes that what comes after `node`
     // begins with, and `open` is true when what comes after can take no byte at all (the end of the pattern, an

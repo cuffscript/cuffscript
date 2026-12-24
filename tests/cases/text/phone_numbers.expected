@@ -1,0 +1,9 @@
+with a country code 20 refused: []
+beginning with 0 17 refused: []
+area code in parentheses 8 refused: []
+other groups 9 refused: []
+["+82 2-123-4567", "(212) 555-0100", "010-1234-5678"]
+empty empty
+a *** b *** true
++44 20 7946 0958 home
+true false true

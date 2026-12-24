@@ -1,8 +1,8 @@
 #pragma once
 
 // What the engine does with text below the level of the language: ASCII letter tests and case (`ascii`), UTF-8
-// (`utf8`), the shared storage of a string value (`StrData`), reading and writing a number (`numtext`), and the
-// width of a character on a terminal (`width`).
+// (`utf8`), the shared storage of a string value (`StrData`), reading and writing a number (`numtext`), the case of
+// letters beyond ASCII (`letters`), and the width of a character on a terminal (`width`).
 
 #include "Attributes.h"
 #include <chrono>
@@ -62,6 +62,12 @@ namespace cuff::utf8
         if ((c & 0xF0) == 0xE0) return 3;
         if ((c & 0xF8) == 0xF0) return 4;
         return 1;
+    }
+
+    // The first byte of a character beyond ASCII.
+    inline unsigned char leadByte(char32_t c)
+    {
+        return static_cast<unsigned char>(c < 0x800 ? 0xC0 | (c >> 6) : c < 0x10000 ? 0xE0 | (c >> 12) : 0xF0 | (c >> 18));
     }
 
     inline size_t length(const char *s, size_t n)
@@ -507,6 +513,176 @@ namespace cuff::numtext
                 return len;
         }
         return formatG(buf, size, d, 17);
+    }
+
+}
+
+// The case of letters beyond ASCII, one character to one character: the simple case mappings of Unicode 17. The tables
+// were generated from the data of ICU 78.
+namespace cuff::letters
+{
+    // The letters lo, lo + step, ... lo + span, whose other case is `delta` further on. A step is 1 or 2.
+    struct CaseRun
+    {
+        char32_t lo;
+        uint16_t span, step;
+        int32_t delta;
+    };
+
+    // Each table is in order and ends with a run that no character is beyond.
+    inline constexpr CaseRun kUpper[] = {
+        {0xB5,0,1,743}, {0xE0,22,1,-32}, {0xF8,6,1,-32}, {0xFF,0,1,121}, {0x101,46,2,-1}, {0x131,0,1,-232},
+        {0x133,4,2,-1}, {0x13A,14,2,-1}, {0x14B,44,2,-1}, {0x17A,4,2,-1}, {0x17F,0,1,-300}, {0x180,0,1,195},
+        {0x183,2,2,-1}, {0x188,0,1,-1}, {0x18C,0,1,-1}, {0x192,0,1,-1}, {0x195,0,1,97}, {0x199,0,1,-1},
+        {0x19A,0,1,163}, {0x19B,0,1,42561}, {0x19E,0,1,130}, {0x1A1,4,2,-1}, {0x1A8,0,1,-1}, {0x1AD,0,1,-1},
+        {0x1B0,0,1,-1}, {0x1B4,2,2,-1}, {0x1B9,0,1,-1}, {0x1BD,0,1,-1}, {0x1BF,0,1,56}, {0x1C5,0,1,-1},
+        {0x1C6,0,1,-2}, {0x1C8,0,1,-1}, {0x1C9,0,1,-2}, {0x1CB,0,1,-1}, {0x1CC,0,1,-2}, {0x1CE,14,2,-1},
+        {0x1DD,0,1,-79}, {0x1DF,16,2,-1}, {0x1F2,0,1,-1}, {0x1F3,0,1,-2}, {0x1F5,0,1,-1}, {0x1F9,38,2,-1},
+        {0x223,16,2,-1}, {0x23C,0,1,-1}, {0x23F,1,1,10815}, {0x242,0,1,-1}, {0x247,8,2,-1}, {0x250,0,1,10783},
+        {0x251,0,1,10780}, {0x252,0,1,10782}, {0x253,0,1,-210}, {0x254,0,1,-206}, {0x256,1,1,-205}, {0x259,0,1,-202},
+        {0x25B,0,1,-203}, {0x25C,0,1,42319}, {0x260,0,1,-205}, {0x261,0,1,42315}, {0x263,0,1,-207}, {0x264,0,1,42343},
+        {0x265,0,1,42280}, {0x266,0,1,42308}, {0x268,0,1,-209}, {0x269,0,1,-211}, {0x26A,0,1,42308},
+        {0x26B,0,1,10743}, {0x26C,0,1,42305}, {0x26F,0,1,-211}, {0x271,0,1,10749}, {0x272,0,1,-213}, {0x275,0,1,-214},
+        {0x27D,0,1,10727}, {0x280,0,1,-218}, {0x282,0,1,42307}, {0x283,0,1,-218}, {0x287,0,1,42282}, {0x288,0,1,-218},
+        {0x289,0,1,-69}, {0x28A,1,1,-217}, {0x28C,0,1,-71}, {0x292,0,1,-219}, {0x29D,0,1,42261}, {0x29E,0,1,42258},
+        {0x345,0,1,84}, {0x371,2,2,-1}, {0x377,0,1,-1}, {0x37B,2,1,130}, {0x3AC,0,1,-38}, {0x3AD,2,1,-37},
+        {0x3B1,16,1,-32}, {0x3C2,0,1,-31}, {0x3C3,8,1,-32}, {0x3CC,0,1,-64}, {0x3CD,1,1,-63}, {0x3D0,0,1,-62},
+        {0x3D1,0,1,-57}, {0x3D5,0,1,-47}, {0x3D6,0,1,-54}, {0x3D7,0,1,-8}, {0x3D9,22,2,-1}, {0x3F0,0,1,-86},
+        {0x3F1,0,1,-80}, {0x3F2,0,1,7}, {0x3F3,0,1,-116}, {0x3F5,0,1,-96}, {0x3F8,0,1,-1}, {0x3FB,0,1,-1},
+        {0x430,31,1,-32}, {0x450,15,1,-80}, {0x461,32,2,-1}, {0x48B,52,2,-1}, {0x4C2,12,2,-1}, {0x4CF,0,1,-15},
+        {0x4D1,94,2,-1}, {0x561,37,1,-48}, {0x10D0,42,1,3008}, {0x10FD,2,1,3008}, {0x13F8,5,1,-8}, {0x1C80,0,1,-6254},
+        {0x1C81,0,1,-6253}, {0x1C82,0,1,-6244}, {0x1C83,1,1,-6242}, {0x1C85,0,1,-6243}, {0x1C86,0,1,-6236},
+        {0x1C87,0,1,-6181}, {0x1C88,0,1,35266}, {0x1C8A,0,1,-1}, {0x1D79,0,1,35332}, {0x1D7D,0,1,3814},
+        {0x1D8E,0,1,35384}, {0x1E01,148,2,-1}, {0x1E9B,0,1,-59}, {0x1EA1,94,2,-1}, {0x1F00,7,1,8}, {0x1F10,5,1,8},
+        {0x1F20,7,1,8}, {0x1F30,7,1,8}, {0x1F40,5,1,8}, {0x1F51,6,2,8}, {0x1F60,7,1,8}, {0x1F70,1,1,74},
+        {0x1F72,3,1,86}, {0x1F76,1,1,100}, {0x1F78,1,1,128}, {0x1F7A,1,1,112}, {0x1F7C,1,1,126}, {0x1F80,7,1,8},
+        {0x1F90,7,1,8}, {0x1FA0,7,1,8}, {0x1FB0,1,1,8}, {0x1FB3,0,1,9}, {0x1FBE,0,1,-7205}, {0x1FC3,0,1,9},
+        {0x1FD0,1,1,8}, {0x1FE0,1,1,8}, {0x1FE5,0,1,7}, {0x1FF3,0,1,9}, {0x214E,0,1,-28}, {0x2170,15,1,-16},
+        {0x2184,0,1,-1}, {0x24D0,25,1,-26}, {0x2C30,47,1,-48}, {0x2C61,0,1,-1}, {0x2C65,0,1,-10795},
+        {0x2C66,0,1,-10792}, {0x2C68,4,2,-1}, {0x2C73,0,1,-1}, {0x2C76,0,1,-1}, {0x2C81,98,2,-1}, {0x2CEC,2,2,-1},
+        {0x2CF3,0,1,-1}, {0x2D00,37,1,-7264}, {0x2D27,0,1,-7264}, {0x2D2D,0,1,-7264}, {0xA641,44,2,-1},
+        {0xA681,26,2,-1}, {0xA723,12,2,-1}, {0xA733,60,2,-1}, {0xA77A,2,2,-1}, {0xA77F,8,2,-1}, {0xA78C,0,1,-1},
+        {0xA791,2,2,-1}, {0xA794,0,1,48}, {0xA797,18,2,-1}, {0xA7B5,14,2,-1}, {0xA7C8,2,2,-1}, {0xA7CD,14,2,-1},
+        {0xA7F6,0,1,-1}, {0xAB53,0,1,-928}, {0xAB70,79,1,-38864}, {0xFF41,25,1,-32}, {0x10428,39,1,-40},
+        {0x104D8,35,1,-40}, {0x10597,10,1,-39}, {0x105A3,14,1,-39}, {0x105B3,6,1,-39}, {0x105BB,1,1,-39},
+        {0x10CC0,50,1,-64}, {0x10D70,21,1,-32}, {0x118C0,31,1,-32}, {0x16E60,31,1,-32}, {0x16EBB,24,1,-27},
+        {0x1E922,33,1,-34}, {0xFFFFFFFF,0,1,0},
+    };
+
+    inline constexpr CaseRun kLower[] = {
+        {0xC0,22,1,32}, {0xD8,6,1,32}, {0x100,46,2,1}, {0x130,0,1,-199}, {0x132,4,2,1}, {0x139,14,2,1},
+        {0x14A,44,2,1}, {0x178,0,1,-121}, {0x179,4,2,1}, {0x181,0,1,210}, {0x182,2,2,1}, {0x186,0,1,206},
+        {0x187,0,1,1}, {0x189,1,1,205}, {0x18B,0,1,1}, {0x18E,0,1,79}, {0x18F,0,1,202}, {0x190,0,1,203},
+        {0x191,0,1,1}, {0x193,0,1,205}, {0x194,0,1,207}, {0x196,0,1,211}, {0x197,0,1,209}, {0x198,0,1,1},
+        {0x19C,0,1,211}, {0x19D,0,1,213}, {0x19F,0,1,214}, {0x1A0,4,2,1}, {0x1A6,0,1,218}, {0x1A7,0,1,1},
+        {0x1A9,0,1,218}, {0x1AC,0,1,1}, {0x1AE,0,1,218}, {0x1AF,0,1,1}, {0x1B1,1,1,217}, {0x1B3,2,2,1},
+        {0x1B7,0,1,219}, {0x1B8,0,1,1}, {0x1BC,0,1,1}, {0x1C4,0,1,2}, {0x1C5,0,1,1}, {0x1C7,0,1,2}, {0x1C8,0,1,1},
+        {0x1CA,0,1,2}, {0x1CB,16,2,1}, {0x1DE,16,2,1}, {0x1F1,0,1,2}, {0x1F2,2,2,1}, {0x1F6,0,1,-97}, {0x1F7,0,1,-56},
+        {0x1F8,38,2,1}, {0x220,0,1,-130}, {0x222,16,2,1}, {0x23A,0,1,10795}, {0x23B,0,1,1}, {0x23D,0,1,-163},
+        {0x23E,0,1,10792}, {0x241,0,1,1}, {0x243,0,1,-195}, {0x244,0,1,69}, {0x245,0,1,71}, {0x246,8,2,1},
+        {0x370,2,2,1}, {0x376,0,1,1}, {0x37F,0,1,116}, {0x386,0,1,38}, {0x388,2,1,37}, {0x38C,0,1,64}, {0x38E,1,1,63},
+        {0x391,16,1,32}, {0x3A3,8,1,32}, {0x3CF,0,1,8}, {0x3D8,22,2,1}, {0x3F4,0,1,-60}, {0x3F7,0,1,1},
+        {0x3F9,0,1,-7}, {0x3FA,0,1,1}, {0x3FD,2,1,-130}, {0x400,15,1,80}, {0x410,31,1,32}, {0x460,32,2,1},
+        {0x48A,52,2,1}, {0x4C0,0,1,15}, {0x4C1,12,2,1}, {0x4D0,94,2,1}, {0x531,37,1,48}, {0x10A0,37,1,7264},
+        {0x10C7,0,1,7264}, {0x10CD,0,1,7264}, {0x13A0,79,1,38864}, {0x13F0,5,1,8}, {0x1C89,0,1,1},
+        {0x1C90,42,1,-3008}, {0x1CBD,2,1,-3008}, {0x1E00,148,2,1}, {0x1E9E,0,1,-7615}, {0x1EA0,94,2,1},
+        {0x1F08,7,1,-8}, {0x1F18,5,1,-8}, {0x1F28,7,1,-8}, {0x1F38,7,1,-8}, {0x1F48,5,1,-8}, {0x1F59,6,2,-8},
+        {0x1F68,7,1,-8}, {0x1F88,7,1,-8}, {0x1F98,7,1,-8}, {0x1FA8,7,1,-8}, {0x1FB8,1,1,-8}, {0x1FBA,1,1,-74},
+        {0x1FBC,0,1,-9}, {0x1FC8,3,1,-86}, {0x1FCC,0,1,-9}, {0x1FD8,1,1,-8}, {0x1FDA,1,1,-100}, {0x1FE8,1,1,-8},
+        {0x1FEA,1,1,-112}, {0x1FEC,0,1,-7}, {0x1FF8,1,1,-128}, {0x1FFA,1,1,-126}, {0x1FFC,0,1,-9}, {0x2126,0,1,-7517},
+        {0x212A,0,1,-8383}, {0x212B,0,1,-8262}, {0x2132,0,1,28}, {0x2160,15,1,16}, {0x2183,0,1,1}, {0x24B6,25,1,26},
+        {0x2C00,47,1,48}, {0x2C60,0,1,1}, {0x2C62,0,1,-10743}, {0x2C63,0,1,-3814}, {0x2C64,0,1,-10727},
+        {0x2C67,4,2,1}, {0x2C6D,0,1,-10780}, {0x2C6E,0,1,-10749}, {0x2C6F,0,1,-10783}, {0x2C70,0,1,-10782},
+        {0x2C72,0,1,1}, {0x2C75,0,1,1}, {0x2C7E,1,1,-10815}, {0x2C80,98,2,1}, {0x2CEB,2,2,1}, {0x2CF2,0,1,1},
+        {0xA640,44,2,1}, {0xA680,26,2,1}, {0xA722,12,2,1}, {0xA732,60,2,1}, {0xA779,2,2,1}, {0xA77D,0,1,-35332},
+        {0xA77E,8,2,1}, {0xA78B,0,1,1}, {0xA78D,0,1,-42280}, {0xA790,2,2,1}, {0xA796,18,2,1}, {0xA7AA,0,1,-42308},
+        {0xA7AB,0,1,-42319}, {0xA7AC,0,1,-42315}, {0xA7AD,0,1,-42305}, {0xA7AE,0,1,-42308}, {0xA7B0,0,1,-42258},
+        {0xA7B1,0,1,-42282}, {0xA7B2,0,1,-42261}, {0xA7B3,0,1,928}, {0xA7B4,14,2,1}, {0xA7C4,0,1,-48},
+        {0xA7C5,0,1,-42307}, {0xA7C6,0,1,-35384}, {0xA7C7,2,2,1}, {0xA7CB,0,1,-42343}, {0xA7CC,14,2,1},
+        {0xA7DC,0,1,-42561}, {0xA7F5,0,1,1}, {0xFF21,25,1,32}, {0x10400,39,1,40}, {0x104B0,35,1,40},
+        {0x10570,10,1,39}, {0x1057C,14,1,39}, {0x1058C,6,1,39}, {0x10594,1,1,39}, {0x10C80,50,1,64},
+        {0x10D50,21,1,32}, {0x118A0,31,1,32}, {0x16E40,31,1,32}, {0x16EA0,24,1,27}, {0x1E900,33,1,34},
+        {0xFFFFFFFF,0,1,0},
+    };
+
+    // Small letters that are the same letter as another small one, by way of a capital they share, such as the final sigma.
+    inline constexpr CaseRun kSameSmall[] = {
+        {0xB5,0,1,775}, {0x345,0,1,116}, {0x3C2,0,1,1}, {0x3D0,0,1,-30}, {0x3D1,0,1,-25}, {0x3D5,0,1,-15},
+        {0x3D6,0,1,-22}, {0x3F0,0,1,-54}, {0x3F1,0,1,-48}, {0x3F5,0,1,-64}, {0x1C80,0,1,-6222}, {0x1C81,0,1,-6221},
+        {0x1C82,0,1,-6212}, {0x1C83,1,1,-6210}, {0x1C85,0,1,-6211}, {0x1C86,0,1,-6204}, {0x1C87,0,1,-6180},
+        {0x1C88,0,1,35267}, {0x1E9B,0,1,-58}, {0x1FBE,0,1,-7173}, {0xFFFFFFFF,0,1,0},
+    };
+
+    // Reads one of the tables. It keeps the place it found last, which with the gap before it answers for most of a text
+    // in one script.
+    class CaseTable
+    {
+    public:
+        template <size_t N>
+        explicit CaseTable(const CaseRun (&runs)[N]) : runs_(runs), size_(N) {}
+
+        char32_t operator()(char32_t c)
+        {
+            if (c > last(at_) || (at_ != 0 && c <= last(at_ - 1)))
+                find(c);
+            const CaseRun &r = runs_[at_];
+            return c >= r.lo && ((c - r.lo) & (r.step - 1u)) == 0 ? c + static_cast<char32_t>(r.delta) : c;
+        }
+
+    private:
+        const CaseRun *runs_;
+        size_t size_;
+        size_t at_ = 0; // the first run that does not end before the character
+
+        char32_t last(size_t i) const { return runs_[i].lo + runs_[i].span; }
+
+        void find(char32_t c)
+        {
+            size_t lo = 0, hi = size_ - 1;
+            while (lo < hi)
+            {
+                const size_t mid = (lo + hi) / 2;
+                if (last(mid) < c)
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+            at_ = lo;
+        }
+    };
+
+    // The form that every case of a letter beyond ASCII shares. A letter whose other case is an English one (the Kelvin
+    // sign, the long s, the Turkish dotless i) is its own: a set such as [a-z] with case ignored stays English.
+    class Fold
+    {
+    public:
+        char32_t operator()(char32_t c)
+        {
+            const char32_t small = lower_(c);
+            if (small != c)
+                return small < 0x80 ? c : small;
+            return same_(c);
+        }
+
+    private:
+        CaseTable lower_{kLower}, same_{kSameSmall};
+    };
+
+    // Calls `f` with every letter whose folded form is `c`, other than `c`.
+    template <typename F>
+    CUFF_NOINLINE void eachOtherCase(char32_t c, F f)
+    {
+        const auto look = [&](const CaseRun *run)
+        {
+            for (; run->delta != 0; ++run)
+            {
+                const char32_t first = run->lo + static_cast<char32_t>(run->delta);
+                if (c >= first && c - first <= run->span && ((c - first) & (run->step - 1u)) == 0)
+                    f(c - static_cast<char32_t>(run->delta));
+            }
+        };
+        look(kLower);
+        look(kSameSmall);
     }
 
 }

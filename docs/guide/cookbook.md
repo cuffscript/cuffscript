@@ -236,7 +236,7 @@ bread...    4
 **Validate input**
 
 ```cuff
-list inputs = ["ann@example.com", "not an email", "010-1234-5678"]
+list inputs = ["ann@example.com", "not an email", "+1 (212) 555-0100"]
 loop each str text in inputs do:
     if text matches p"[email]" do:
         print(text, "is an email")
@@ -251,7 +251,7 @@ end
 ```output
 ann@example.com is an email
 not an email is neither
-010-1234-5678 is a phone number
++1 (212) 555-0100 is a phone number
 ```
 
 **Pull every number out of a text**

@@ -1,6 +1,7 @@
 #include "engine/regex/RegexEngine.h"
 #include <iostream>
 #include <cassert>
+#include <map>
 
 using namespace cuff::regex;
 using cuff::SourceLocation;
@@ -213,6 +214,21 @@ int main() {
         check(eng.fullMatch(p, "02-123-4567", false, loc, out), "[phone] preset matches Seoul short");
     }
     {
+        // Each preset says which bytes it can begin with, so a search skips the others: it must find what trying every
+        // place finds, with characters of several bytes and digits just before.
+        const std::string text = "\xC3\xA9 7+1 212-555-0100 \xEA\xB0\x80(02) 123-4567 x-3.5y a.b@c.de HTTP://q -8";
+        const std::vector<std::pair<const char *, const char *>> wants = {
+            {"[phone]", "+1 212-555-0100"}, {"[int]", "7"}, {"[float]", "-3.5"}, {"[email]", "a.b@c.de"}, {"[url]", "HTTP://q"}};
+        for (const auto &want : wants)
+        {
+            auto p = eng.compile(want.first, loc);
+            MatchOutcome out;
+            const bool ok = eng.search(p, text, 0, Flags::parse("i"), loc, out);
+            check(ok && text.substr(out.start, out.end - out.start) == want.second, std::string(want.first) + " is found by a search");
+            check(!p->canBeEmpty, std::string(want.first) + " never matches nothing");
+        }
+    }
+    {
         auto p = eng.compile("[url]", loc);
         MatchOutcome out;
         check(eng.fullMatch(p, "https://cufflang.dev", false, loc, out), "[url] preset matches https url");
@@ -382,6 +398,84 @@ int main() {
         check(eng.fullMatch(p, "C", true, loc, out), "[!ab] with i takes C");
         auto q = eng.compile("[!up]", loc);
         check(!eng.fullMatch(q, "a", true, loc, out), "[!up] with i refuses a, whose other case is upper");
+    }
+
+    // ---- with i, every letter is found by each of its cases, as a character, in a set and in a choice ----
+    {
+        const auto utf8 = [](char32_t c)
+        {
+            std::string s;
+            if (c < 0x800)
+                s += static_cast<char>(0xC0 | (c >> 6));
+            else if (c < 0x10000)
+                (s += static_cast<char>(0xE0 | (c >> 12))) += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+            else
+                ((s += static_cast<char>(0xF0 | (c >> 18))) += static_cast<char>(0x80 | ((c >> 12) & 0x3F))) +=
+                    static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+            return s += static_cast<char>(0x80 | (c & 0x3F));
+        };
+        // The letters that have another case, by the form they share.
+        cuff::letters::Fold fold;
+        std::map<char32_t, std::vector<char32_t>> cases;
+        size_t capitals = 0, smalls = 0;
+        uint64_t hash = 0xCBF29CE484222325;
+        cuff::letters::CaseTable upper(cuff::letters::kUpper), lower(cuff::letters::kLower);
+        for (char32_t c = 0x80; c < 0x110000; ++c)
+        {
+            smalls += upper(c) != c;
+            capitals += lower(c) != c;
+            // Every mapping but those that JavaScript, which the hash was made with, gives more than one character.
+            if ((upper(c) != c || lower(c) != c) && c != 0x130 && (c < 0x1F80 || c >= 0x2000))
+                for (const char32_t v : {c, upper(c), lower(c)})
+                    hash = (hash ^ v) * 0x100000001B3;
+            bool shared = false;
+            cuff::letters::eachOtherCase(c, [&](char32_t) { shared = true; });
+            if (upper(c) != c || lower(c) != c || shared)
+                cases[fold(c)].push_back(c);
+        }
+        check(smalls == 1505 - 26 && capitals == 1488 - 26, "the letters of Unicode 17 that have another case");
+        check(hash == 0x98E10AC1FA54D9DC, "the mappings are those of Unicode 17");
+        check(upper(0x1FB3) == 0x1FBC && lower(0x1FFC) == 0x1FF3 && upper(0xDF) == 0xDF && lower(0x130) == 'i',
+              "and so are those left out of the hash");
+        size_t wrong = 0, pairs = 0;
+        const auto finds = [&](const std::string &pattern, const std::string &text)
+        {
+            MatchOutcome out;
+            return eng.search(eng.compile(pattern, loc), text, 0, Flags::parse("i"), loc, out) && out.start == 1;
+        };
+        for (const auto &same : cases)
+            for (char32_t a : same.second)
+                for (char32_t b : same.second)
+                {
+                    const std::string p = utf8(a), text = "-" + utf8(b);
+                    MatchOutcome out;
+                    ++pairs;
+                    wrong += !finds(p, text) || !finds("[" + p + "]", text) || !finds("[one:zz|" + p + "]", text);
+                    wrong += eng.fullMatch(eng.compile("[!" + p + "]", loc), text.substr(1), true, loc, out);
+                    wrong += eng.fullMatch(eng.compile(p, loc), text.substr(1), false, loc, out) != (a == b);
+                }
+        // Each letter finds its own cases and nothing else among all of them and the English letters.
+        std::string all;
+        for (const auto &same : cases)
+            for (char32_t c : same.second)
+                all += utf8(c);
+        for (char c = 'A'; c <= 'z'; ++c)
+            all += c;
+        for (const auto &same : cases)
+            for (char32_t c : same.second)
+                wrong += eng.count(eng.compile(utf8(c), loc), all, Flags::parse("i"), loc) != same.second.size() ||
+                         eng.count(eng.compile("[" + utf8(c) + "]", loc), all, Flags::parse("i"), loc) != same.second.size();
+        check(fold(0x212A) == 0x212A && fold(0x17F) == 0x17F && fold(0x131) == 0x131 && fold(0x130) == 0x130,
+              "letters whose other case is an English one stay apart from it");
+        check(wrong == 0 && pairs > 5000, "every case of " + std::to_string(pairs) + " pairs of letters, wrong: " + std::to_string(wrong));
+    }
+
+    // ---- a pattern that is not whole UTF-8 never takes half a character ----
+    {
+        MatchOutcome out;
+        check(!eng.search(eng.compile("[one:\xC3|zz]", loc), "\xC3\xA9", 0, Flags{}, loc, out) &&
+                  !eng.search(eng.compile("[one:\xC3|zz]", loc), "\xC3\xA9", 0, Flags::parse("i"), loc, out),
+              "a choice does not end inside a character");
     }
 
     // ---- after an empty match the next search begins one character on, never inside a character ----

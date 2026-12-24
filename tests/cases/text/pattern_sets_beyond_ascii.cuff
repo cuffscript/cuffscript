@@ -7,7 +7,7 @@ print(find_all("가나 다라 abc", p"[가-힣]+"), find_all("가나 다라 abc"
 print("각" matches p"[가]", "가" matches p"[!가]", "é" matches p"[à-ÿ]", "😀" matches p"[😀-😎]")
 print(replace_all("naïve café", p"[ïé]", "?"), "가가가" matches p"[가]3")
 
-note: the i flag folds English letters only
+note: the i flag takes both cases of every letter
 print("aÉ" matches p"[Aé][É]"i, "é" matches p"[É]"i)
 
 note: a message names the whole character

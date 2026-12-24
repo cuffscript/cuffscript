@@ -44,30 +44,29 @@ CUFF script ababab
 
 ## Case conversion
 
-`str_upper` and `str_lower` convert the letters of these ranges, one character to one character:
+`str_upper` and `str_lower` convert the letters of every script that has two cases, one character to one character, as Unicode 17
+maps them: Latin with all its accents (`é`, `ő`, `ế`), Greek, Cyrillic, Armenian, Georgian, Cherokee and the others. A character
+without another case, such as a digit, a Hangul syllable or an emoji, stays as it is.
 
-- the English letters `A`-`Z` and `a`-`z`;
-- the Latin-1 and Latin Extended-A letters (`é`, `ñ`, `ø`, `ő`, ...);
-- the Greek block, with its archaic and Coptic letters (`α`/`Α`, `ϝ`/`Ϝ`, ...), and the Cyrillic and Cyrillic Supplement blocks,
-  which hold the letters of Russian, Ukrainian, Kazakh and the other languages written in Cyrillic (`ж`/`Ж`, `ґ`/`Ґ`, `ө`/`Ө`, ...).
-
-Every other character stays as it is, including Hangul, which has no case. There is no locale, and nothing that needs to
-change the length of the text: `ß` has no single-character capital, so `str_upper("straße")` keeps it. A letter whose capital
-does not turn back into it is left as it is too (the dotless `ı`, the long `ſ`, the micro sign `µ`, and Greek symbol forms such
-as `ϑ`), so that `str_lower(str_upper(s))` gives back the letters it can; the final `ς` is the one exception, and becomes `Σ`.
+- There is no locale. `str_upper("i")` is `I` everywhere, and the Turkish `ı` and `İ` become `I` and `i`.
+- Nothing changes the length of the text: `ß` has no capital of one character, so `str_upper("straße")` keeps it.
+- Some letters share a capital with another, and `str_lower(str_upper(s))` gives the other back: the final `ς` becomes `Σ` and then
+  `σ`, `ı` becomes `I` and then `i`, and the micro sign `µ` becomes the Greek `Μ` and then `μ`.
 
 ```cuff
 use DLC:string
 print(str_upper("héllo ñ ж α"), str_lower("HÉLLO Ñ Ж Α"))
+print(str_upper("đường ողջույն ışık"), str_lower("İZMİR"))
 print(str_upper("straße"))
 ```
 
 ```output
 HÉLLO Ñ Ж Α héllo ñ ж α
+ĐƯỜNG ՈՂՋՈՒՅՆ IŞIK izmir
 STRAßE
 ```
 
-To compare text ignoring case, use the `i` flag of a pattern (`name matches p"yes"i`, see [pattern flags](../patterns.md#28-the-flags-system)) rather than converting both sides.
+To test a text against a known word ignoring case, use the `i` flag of a pattern (`name matches p"yes"i`, see [pattern flags](../patterns.md#28-the-flags-system)) rather than converting both sides.
 
 ## Characters, not bytes
 

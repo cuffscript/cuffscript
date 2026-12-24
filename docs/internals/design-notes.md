@@ -50,6 +50,9 @@ measurements and the alternatives that were tried.
   nothing else decides it, and a line read with one capture after another costs the size of the pattern times its length instead
   of every way of dividing it. A repeated group is left out because each time round is a different place. [90]
 - **With `i`, a negated set leaves out both cases of a letter,** as JavaScript does: `[!a]` that took `A` would not mean "not a". [90]
+- **Case is Unicode's, one character to one character, with English letters kept to themselves in a pattern.** Unicode counts the Kelvin sign as a
+  `k`, so a name checked with `[a-z]` and `i` could hold characters that only look English. [94]
+- **`[phone]` checks how a number is written, in any country.** Which codes exist changes, and a list of them would be wrong before long. [94]
 
 ### Classes and errors
 

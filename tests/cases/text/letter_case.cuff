@@ -1,0 +1,36 @@
+use DLC:string
+
+note: upper and lower case in every script that has them, one character to one character
+list words = ["café", "őszi ünnep", "ếộữ đường", "άνθρωπος", "привіт ґ", "ողջույն", "ɓaɗi ƙ", "ⲁⲃ ꙗ", "ꭰꮳ", "𐐨𐑉"]
+loop each str word in words do:
+    print(str_upper(word), str_lower(str_upper(word)))
+end
+print(str_upper("გამარჯობა") is "ᲒᲐᲛᲐᲠᲯᲝᲑᲐ", "ᲒᲐ".lower(), "ǆ ǅ".upper(), "Ǆ ǅ".lower())
+
+note: Turkish and the letters whose capital is another letter's
+print(str_upper("ışık"), str_lower("İZMİR"), str_upper("ſ µ ϑ ς"), str_lower("ẞ"))
+note: the Kelvin and ohm signs, which look like K and Ω
+str kelvin = str_from_char_code(8490)
+str ohm = str_from_char_code(8486)
+print(str_lower(kelvin) is "k", str_lower(ohm) is "ω", ohm matches p"[α-ω]"i, "Ω" matches pattern(ohm, "i"))
+note: letters with no single capital, and scripts without case, stay as they are
+print(str_upper("straße ŉ ﬁ"), str_upper("한글 日本 مرحبا हिन्दी ไทย 😀"), str_lower("汉字"))
+
+note: the i flag takes both cases of a letter
+print("ÉCOLE" matches p"école"i, "école" matches p"ÉCOLE"i, "ÉCOLE" matches p"école", "école" matches p"ecole"i)
+print("ПРИВЕТ" matches p"привет"i, "ΟΔΟΣ" matches p"οδος"i, "οδοσ" matches p"ΟΔΟς"i, "ĐƯỜNG" matches p"đường"i)
+note: two cases can differ in how many bytes they take
+print("ẞ" matches p"ß"i, "ß" matches p"ẞ"i, "ŸẞȺ" matches p"ÿßⱥ"i, find("xxȺyy", p"ⱥy"i), find("ab Ÿ", p"ÿ"i))
+print("Ծ" matches p"ծ"i, "Ა" matches p"ა"i, "𐐀" matches p"𐐨"i)
+
+note: in sets, ranges, choices, captures and the functions that take a pattern
+print("Éa" matches p"[é][a]"i, "д" matches p"[А-Я]"i, "Д" matches p"[а-я]"i, "ς" matches p"[Σ]"i, "σ" matches p"[ς]"i)
+print("É" matches p"[!é]"i, "д" matches p"[!А-Я]"i, "ж" matches p"[!é]"i, "É" matches p"[!é]")
+print("STRAẞE 5" matches p"[one:weg|straße] [num]"i, find_all("Да да ДА нет", p"[one:да|нет]"i))
+match who = match("ИМЯ: Анна", p"имя: <name:[а-я]+>"i)
+print(who["name"], replace_all("Été été ÉTÉ", p"été"i, "-"), split("1Ж2ж3", p"ж"i), count("ΣσςΣ", p"σ"i))
+print(find_all("ааАБ", p"[а]+"i), find("--Ünïcode", p"[ü-ÿ]"i), "ЁЖ" matches pattern("ёж", "i"))
+
+note: an English letter is only ever the same as an English letter
+print(kelvin matches p"k"i, kelvin matches p"[a-z]"i, "k" matches pattern(kelvin, "i"), "ſ" matches p"[a-z]"i, "S" matches p"[ſ]"i)
+print("ı" matches p"I"i, "İ" matches p"i"i, "i" matches p"[ıİ]"i, "İ" matches p"İ"i, "가나" matches p"[가-힣]2"i, "가" matches p"나"i)

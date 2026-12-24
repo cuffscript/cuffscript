@@ -62,8 +62,8 @@ namespace cuff::regex
 
         std::function<bool(unsigned char)> charTest;
         // charTest for every byte, worked out once when the pattern is compiled (prepareForMatching): bit b of
-        // bytes[0] is charTest(b), and of bytes[1] the same with ASCII case ignored. Matching reads these instead of
-        // calling charTest.
+        // bytes[0] is charTest(b), and of bytes[1] the same with case ignored. Matching reads these instead of
+        // calling charTest. For a letter beyond ASCII, bytes[1] has the bytes that its cases begin with.
         struct ByteSet
         {
             uint64_t words[4] = {0, 0, 0, 0};
@@ -78,10 +78,12 @@ namespace cuff::regex
         ByteSet bytes[2];
         bool hasBytes = false;
         bool negated = false;
-        // The characters beyond ASCII that a set names, as ranges of code points; charTest has its ASCII ones.
-        std::vector<std::pair<char32_t, char32_t>> wide;
+        // The characters beyond ASCII that a set names, as ranges of code points; charTest has its ASCII ones. The second
+        // list has besides them the folded form (letters::Fold) of each: with case ignored, that of the text is looked up.
+        std::vector<std::pair<char32_t, char32_t>> wide[2];
         bool isAnyCodepoint = false;
         std::string multiByteLiteral;
+        char32_t folded = 0; // the folded form of multiByteLiteral when it is a letter with another case
         bool isLiteral = false;  // a plain or escaped character: a digit run after it is text, not a repeat count
 
         PresetKind presetKind = PresetKind::Int;
@@ -91,7 +93,7 @@ namespace cuff::regex
         int groupIndex = -1;
         std::string groupName;  // only for NamedGroup
         // For a Quantified node over one character test: the bytes that what follows it must begin with (exactly, and
-        // with ASCII case ignored), when what follows must take at least one byte. A run is not ended where the next
+        // with case ignored), when what follows must take at least one byte. A run is not ended where the next
         // byte is not among them, since the rest of the match would fail there at once.
         ByteSet follow[2];
         bool hasFollow = false;
@@ -419,7 +421,7 @@ namespace cuff::regex
             else if (setBody == "hex")
                 base = classHex;
             else
-                base = buildLiteralSetPredicate(setBody, bodyStart + (negate ? 1 : 0), n->wide);
+                base = buildLiteralSetPredicate(setBody, bodyStart + (negate ? 1 : 0), n->wide[0]);
 
             if (negate)
             {

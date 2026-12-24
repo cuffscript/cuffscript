@@ -50,7 +50,7 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `interpreter/Value.h` | The value type (number, string, boolean, list, map, match, pattern, object, empty), equality, display form, the read-only flag for constant lists, what a library function hands the machine to wait for (`Wait`), and the records that free cycles (`CycleHeap`). |
 | `interpreter/ClassModel.h` | What the interpreter knows about a class (`ClassInfo`: parent, fields in layout order, methods with inherited ones merged) and the data of an object. |
 | `interpreter/NativeFunctions.h` | Registers the built-ins and the table of libraries that `use DLC:` looks up. |
-| `common/Text.h` | ASCII letter tests and case, UTF-8 helpers, the shared immutable string storage with cached code point counts (`StrData`), reading and writing a number, and terminal column widths; the same under every locale the host may have set. |
+| `common/Text.h` | ASCII letter tests and case, UTF-8 helpers, the shared immutable string storage with cached code point counts (`StrData`), reading and writing a number, the case of letters in every script (`letters`), and terminal column widths; the same under every locale the host may have set. |
 | `common/NameInterner.h` | Turns identifier names into small numbers; a locked process-wide table. |
 | `common/Arithmetic.h` | The floored remainder shared by `%` and `math_mod`. |
 | `common/PathSandbox.h` | The containment check used for modules and files. |

@@ -33,7 +33,7 @@ looks like a code
 | `[any]` | Any one character except a line feed |
 | `[abc]` `[a-z]` `[!abc]` | One of the listed characters; a range; anything but those |
 | `[one:cat\|dog]` | One of the listed words, separated by a bar |
-| `[int]` `[float]` `[email]` `[phone]` `[url]` | Common shapes: a whole number, a decimal number, an email address, a Korean phone number, a web address |
+| `[int]` `[float]` `[email]` `[phone]` `[url]` | Common shapes: a whole number, a decimal number, an email address, a phone number of any country, a web address |
 | `[edge]` `[start]` `[end]` | A word boundary; the start of the text; the end of the text |
 | `(...)` | A group, to repeat or capture as a unit |
 
@@ -50,7 +50,7 @@ A token can be followed by how many times it repeats:
 print("2026-10-24" matches p"[num]4-[num]2-[num]2")
 print("cat" matches p"[one:cat|dog]", "bird" matches p"[one:cat|dog]")
 print("ab12" matches p"[low]+[num]+", "AB12" matches p"[low]+[num]+")
-print("a@b.com" matches p"[email]", "010-1234-5678" matches p"[phone]")
+print("a@b.com" matches p"[email]", "+44 20 7946 0958" matches p"[phone]")
 ```
 
 ```output
@@ -140,7 +140,7 @@ a b c
 
 ## Case and other flags
 
-Two flags can follow the closing quote of a pattern: `i` (ignore case, for English letters) and `m` (`[start]` and `[end]` work on each line). They belong to the pattern, so they work with every function that takes it. There is no flag for "every match": that is what `find_all` and `replace_all` are for.
+Two flags can follow the closing quote of a pattern: `i` (ignore case, in every script) and `m` (`[start]` and `[end]` work on each line). They belong to the pattern, so they work with every function that takes it. There is no flag for "every match": that is what `find_all` and `replace_all` are for.
 
 ```cuff
 print("Yes" matches p"yes"i, "Yes" matches p"yes")

@@ -87,10 +87,10 @@ checker before sending a change. `--list` also prints the first tests that cover
 
 | File | Protects |
 | :--- | :--- |
-| `regex_test.cpp` | The pattern engine on its own, including what it skips: the places where what follows a repeat cannot begin, and the places it has already failed from. |
+| `regex_test.cpp` | The pattern engine on its own, including what it skips: the places where what follows a repeat cannot begin, and the places it has already failed from; and the case of every letter, against a hash of the mappings in JavaScript. |
 | `syntax_test.cpp` | The grammar, production by production, and the hints for spellings that are refused; that a file means the same with LF and CRLF, and that the time to read a program grows with its size and not its square. |
 | `classes_test.cpp` | The object model, and how errors become objects. |
-| `builtins_test.cpp` | `input()` and `DLC:random`. |
+| `builtins_test.cpp` | `input()`, `DLC:random`, and `str_upper` on bytes that are not whole characters. |
 | `error_snippet_test.cpp` | The error report: the line, the caret and the text it is drawn from. |
 | `phenomena_test.cpp` | What has been printed when an error ends a run. |
 | `limits_test.cpp` | The limits, how they relate, and the native stack; that text which grows as it is written (JSON, CSV, a display, a replacement) is stopped at the string limit, and that a message quotes a long value cut short. |
@@ -267,11 +267,13 @@ python3 tests/regex_fuzz.py ./cuffc --reference ./cuffc-before       # and the s
 
 `tests/regex_fuzz.py` makes random patterns of every kind of token, set, choice, group, named capture, anchor and repeat, greedy and
 lazy, writes each in CuffScript's syntax and in Python's, and asks both engines about random texts, some of them long and with
-characters of several bytes, under every combination of the `i` and `m` flags: whether the whole text fits, the first fit and its
-captures, every fit, their count, the pieces between them and the text with them replaced. Both engines backtrack and try choices in
+characters of several bytes, among them letters whose two cases differ in length, under every combination of the `i` and `m`
+flags: whether the whole text fits, the first fit and its captures, every fit, their count, the pieces between them and the text
+with them replaced. Both engines backtrack and try choices in
 the same order, so their answers must be the same. Where the next search begins after an empty match is CuffScript's rule, which is
 JavaScript's, applied to the fits Python finds. A case that runs out of the matcher's step, time or depth budget is counted and left
-out. It needs no packages.
+out. As many random telephone numbers, most of them nearly right, go to `[phone]` and to a second statement of its rule, written with
+Python's `re` in the script; a change to the rule is made in both. It needs no packages.
 
 `--reference` also runs the programs on another build and wants its output too: run it against the build from before any change to
 `engine/regex/`. A case that differs is printed with both patterns, the text and the flags; `--keep` leaves the generated programs
