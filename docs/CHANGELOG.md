@@ -1,3 +1,21 @@
+## v6.11.3 - 2026-12-24
+
+## Description
+
+- **Changed (behavior change): `str_upper` and `str_lower` convert the letters of every script that has two cases,** as Unicode 17 maps them, one character to one character. They knew English, Latin up to Extended-A, Greek and Cyrillic, so half of a Vietnamese word changed. A letter whose capital does not turn back into it is converted too: `str_upper("ışık")` is `IŞIK` and was `ıŞıK`; the same goes for the long `ſ`, the micro sign `µ`, Greek symbol forms such as `ϑ`, and `str_lower("İ")`, which is `i`. Every other letter that was converted before gives the same result.
+- **Changed (behavior change): the `i` flag of a pattern ignores case in every script.** `"ПРИВЕТ" matches p"привет"i` is `true`, and it holds for characters, sets, ranges and `[one:...]`. English letters stay among themselves: `p"[a-z]+"i` accepts nothing it did not accept before, such as the Kelvin sign, which Unicode counts as a `k`.
+- **Changed (behavior change): `[phone]` takes telephone numbers of any country,** such as `+82 10-1234-5678`, `+1 (212) 555-0100`, `(02) 1234-5678`, `020 7946 0958` and `01 23 45 67 89`. Every number it accepted before is still accepted. It checks how a number is written and not whether it exists; the four forms are in the pattern reference. To accept the numbers of one country only, write their shape.
+- **Fixed (behavior change): `[phone]` found numbers inside longer runs of digits.** `find` took `234-5678-9012` out of the card number `1234-5678-9012-3456`. A number neither begins nor ends inside a longer run of digits.
+- **Fixed: `p"[url]"i` did not take `HTTPS://`.** The flag reaches the scheme.
+- **Faster: searching for `[phone]`, `[int]`, `[float]`, `[email]` and `[url]`** skips the places where none of them can begin: 1.4 to 16 times faster in a text of 1 MB. Patterns and conversions of English text cost what they did. Converting Russian text takes about a fifth longer and ignoring its case about a third.
+- `cuffc` is 0.6% larger on Windows, for the case tables.
+- Apart from these changes, the language, the libraries and their results are those of 6.11.2.
+- **Tests.** Two new cases cover letter case and telephone numbers. The pattern test takes every pair of cases of every letter as a character, in a set and in a choice, and compares the case tables with a hash of JavaScript's. The comparison with Python adds letters whose cases differ in length, and gives random telephone numbers to `[phone]` and to a second statement of its rule.
+- **Documentation.** The pattern reference describes the forms of `[phone]` and which letters `i` counts as the same; the string library, the guide and Known limitations follow. Design notes, item 94.
+- **Checked:** every suite on Windows 11 (MinGW-w64) and on Ubuntu under WSL, except that the documentation, coverage, path and IDE tests and the macOS compile check ran on Windows only; the test cases under AddressSanitizer and UndefinedBehaviorSanitizer and with an MSVC build; 3,000 random programs against 6.11.2, with the same output; random patterns against Python's `re`, also under the sanitizers; the case of every character up to U+1FFFF against JavaScript; the new code broken on purpose in thirty places, to see that a test notices; the built IDE on both; and the WebAssembly module in Node.js.
+
+---
+
 ## v6.11.2 - 2026-12-23
 
 ## Description
