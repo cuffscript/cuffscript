@@ -69,3 +69,8 @@ note:
     this one began the line
 endnote sum = 100
 print(sum)
+
+note:
+    only the word itself ends it: not endnotes, legendnote or my_endnote
+endnote
+print("after the word")

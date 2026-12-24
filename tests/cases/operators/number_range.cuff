@@ -1,0 +1,87 @@
+note: a number is always finite. A result that is too large for one is E4-025, whichever operator or function gives it, and
+note: the variable it was meant for keeps its value.
+use DLC:list
+use DLC:math
+number most = 1.7976931348623157e308
+number r = most + 0
+print(r is most, most * 1 is most, most - 1e293 < most, 0 - most is -most, most / most, most - most)
+
+r = most + 1e292 or_else as Error e do:
+    print(e.code, e.message)
+end
+r = -most - most or_else as Error e do:
+    print(e.code, e.message)
+end
+r = most - -most or_else as Error e do:
+    print(e.code, e.message)
+end
+r = most * 1.0000000000000002 or_else as Error e do:
+    print(e.code, e.message)
+end
+r = -1e200 * 1e200 or_else as Error e do:
+    print(e.code, e.message)
+end
+r = most / 0.5 or_else as Error e do:
+    print(e.code, e.message)
+end
+r = 1 / 5e-324 or_else as Error e do:
+    print(e.code, e.message)
+end
+r = 1 / 0 or_else as Error e do:
+    print(e.code, e.message)
+end
+r = 0 / 0 or_else as Error e do:
+    print(e.code, e.message)
+end
+r = 10 ** 309 or_else as Error e do:
+    print(e.code, e.message)
+end
+r = most * 10 - most * 10 or_else as Error e do:
+    print(e.code, e.message)
+end
+r = list_sum([most, most]) or_else as Error e do:
+    print(e.code, e.message)
+end
+r = list_sum([most, -most, 1]) or_else as Error e do:
+    print(e.code, e.message)
+end
+r = list_average([most, most]) or_else as Error e do:
+    print(e.code, e.message)
+end
+r = math_pow(10, 309) or_else as Error e do:
+    print(e.code, e.message)
+end
+r = math_exp(710) or_else as Error e do:
+    print(e.code, e.message)
+end
+r = math_round(most, 2) or_else as Error e do:
+    print(e.code, e.message)
+end
+r = most % 3 or_else as Error e do:
+    print(e.code, e.message)
+end
+print(r is most % 3)
+
+note: in a function and at the top level, with a constant on either side
+func grow(number n, number times) do:
+    loop repeat number i = 1 ~ times do:
+        n = n * 10
+    end
+    return n
+end
+print(grow(1, 308))
+print(grow(1, 309)) or_else as Error e do:
+    print(e.code, e.line)
+end
+number total = 1e308
+loop while true do:
+    total = total + 1e308
+end or_else as Error e do:
+    print(e.code, total)
+end
+total = -2 * most or_else as Error e do:
+    print(e.code, total)
+end
+
+note: a result too small for a number is 0, as in every language
+print(5e-324 / 2, 1e-200 * 1e-200, 2 ** -2000)

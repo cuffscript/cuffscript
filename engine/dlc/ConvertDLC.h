@@ -26,7 +26,7 @@ namespace cuff
                     throw ValueError("to_number() could not parse " + utf8::quoted(v.asStr()) + " as a number", loc);
                 return Value::makeNumber(d);
             }
-            throw TypeError("to_number() cannot convert a " + valueTypeName(v.type()) + " to a number", loc);
+            throw TypeError("to_number() cannot convert " + withArticle(v) + " to a number", loc);
         };
 
         reg["to_str"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value

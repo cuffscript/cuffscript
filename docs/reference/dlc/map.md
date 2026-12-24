@@ -60,18 +60,22 @@ print(stock)
 
 ## Looping over a map
 
-A map is not looped over directly. Loop over its keys, or its entries, instead:
+`loop each` visits the keys of a map, in the order they were added; use the key to read the value. `map_entries` gives both at once:
 
 ```cuff
 use DLC:map
 map prices = {"tea": 3, "milk": 2}
-list names = map_keys(prices)
-loop repeat number i = 1 ~ length(names) do:
-    print(names[i], prices[names[i]])
+loop each str name in prices do:
+    print(name, prices[name])
+end
+loop each list entry in map_entries(prices) do:
+    print(entry[1], entry[2])
 end
 ```
 
 ```output
+tea 3
+milk 2
 tea 3
 milk 2
 ```

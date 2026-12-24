@@ -8,7 +8,7 @@ The numbered programs teach the language in order, one subject at a time; the la
 | `02_values_and_text.cuff` | Numbers, text, booleans, lists, maps and constants; f-strings; positions that start at 1, negative positions and slices; text counted in characters; arithmetic; `empty` |
 | `03_decisions_and_loops.cuff` | `if`, truthiness, `and`, `or`, `!`; `loop repeat` (also backwards), `loop while`, `loop each` over a list, a map and a text; `skip` and `stop`; a loop does not open a scope |
 | `04_functions.cuff` | Parameters with types and defaults, calling a function above its declaration, recursion, `global`, a variable that is not visible, `pure` |
-| `05_lists_and_maps.cuff` | `add`, `change` and `remove` on lists, maps and nested values; slices; shared lists and `copy`; recovering from a missing position |
+| `05_lists_and_maps.cuff` | assignment, `add` and `remove` on lists, maps and nested values; slices; shared lists and `copy`; recovering from a missing position |
 | `06_text_and_patterns.cuff` | Pattern literals (`p"..."`), `matches`, `match`, `find`, `find_all`, `replace`, `replace_all`, `split` and `count`; captures, `[one:...]`, the `i` flag, escapes, patterns on Hangul |
 | `07_or_else.cuff` | `or_else` around one statement, what is and is not an error, and `or_else as` |
 | `08_errors_as_objects.cuff` | `fail`, the `Error` object a handler receives, and a class that extends `Error` |

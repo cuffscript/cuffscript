@@ -1,5 +1,7 @@
 use DLC:math,DLC:json
 use helpers  from  ./lib/v2
+use helpers  from ../my-lib/end   or_else  do: print( 1 ) end
+use helpers from  .  or_else do: print( 2 ) end
 list xs=[ 1,2 ,3,4,5 ]
 map m={ "a": 1,"b":-2 }
 print( xs[ 2~4 ],xs[-3 ~ -1],xs[ 2 ~ length(xs)-1 ] )

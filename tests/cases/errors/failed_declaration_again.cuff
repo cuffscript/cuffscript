@@ -1,0 +1,68 @@
+note: a declaration that fails binds its name to `empty`, also when the name held something from before: from an earlier
+note: pass of a loop, or from a block that has ended, where it may have had another type
+
+loop each str text in ["1", "x", "3"] do:
+    number n = to_number(text) or_else do:
+        print("not a number:", text)
+    end
+    print(n)
+end
+
+if true do:
+    list e = [1]
+end
+map e = {"b": 1 / 0} or_else do:
+    print("in the handler:", e)
+    e = {"ok": 1}
+end
+print(e)
+
+loop repeat number i = 1 ~ 2 do:
+    constant number LIMIT = 10 / (2 - i) or_else do:
+        print("no limit:", LIMIT)
+    end
+    print(LIMIT)
+end
+
+func parse(list texts) do:
+    list out = []
+    loop each str text in texts do:
+        number n = to_number(text) or_else as Error err do:
+            print(err.code, n)
+        end
+        add n to out
+    end
+    if length(out) > 0 do:
+        str last = "old"
+    end
+    number last = 1 / 0 or_else do:
+        print("in the handler:", last)
+        last = 5
+        last = "text" or_else as Error err do:
+            print(err.message)
+        end
+    end
+    return [out, last]
+end
+print(parse(["7", "?", "8", ""]))
+
+class Box do:
+    number size = 1
+end
+with Box() do:
+    loop repeat number i = 0 ~ 1 do:
+        number half = 1 / (1 - i) or_else do:
+            print("half is", half)
+        end
+        print(half, size)
+    end
+end
+
+func shared() do:
+    global n
+    number n = 1 / 0 or_else do:
+        n = 9
+    end
+    return n
+end
+print(shared(), n)

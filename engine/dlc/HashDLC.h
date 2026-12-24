@@ -768,7 +768,7 @@ namespace cuff
         {
             expectArgCount("hash_from_bytes", args, 1, loc);
             if (!args[0].isList())
-                throw TypeError("hash_from_bytes() expects argument 1 to be a list, got " + valueTypeName(args[0].type()), loc, 1);
+                throw TypeError("hash_from_bytes() expects argument 1 to be a list, got " + typeNameOf(args[0]), loc, 1);
             return Value::makeStr(bytesArg("hash_from_bytes", args, 0, loc).take());
         });
     }

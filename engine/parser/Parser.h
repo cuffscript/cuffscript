@@ -17,7 +17,16 @@
 namespace cuff
 {
 
-    // ---- bodies ---------------------------------------------------------------------------------------------------
+    // ---- the frame of a construct: HEADER do: BODY end ----------------------------------------------------------------
+
+    // A construct reads its own header and leaves the rest to these: consumeDo or parseBlock, then closeBlock.
+    // `after` completes "expected 'do' ...".
+    inline void consumeDo(ParserCore &p, const char *after)
+    {
+        if (!p.match(TokenType::DO))
+            p.failUnexpected(std::string("expected 'do' ") + after);
+        p.consume(TokenType::COLON, "expected ':' after 'do'");
+    }
 
     // The statements between `do:` and `end` (or `else`): a block on the following lines, or a single statement on
     // the same line. Defined after StatementParser, below, which every construct that has a body is parsed through.
@@ -26,12 +35,21 @@ namespace cuff
     public:
         static std::vector<std::unique_ptr<Stmt>> parse(ParserCore &p);
 
+        // `do:` and the body.
+        static std::vector<std::unique_ptr<Stmt>> parseBlock(ParserCore &p, const char *after)
+        {
+            consumeDo(p, after);
+            ++p.ctx.blockDepth;
+            std::vector<std::unique_ptr<Stmt>> body = parse(p);
+            --p.ctx.blockDepth;
+            return body;
+        }
+
         // The statements of a multi-line block, up to (not including) its `end` or `else`.
         static std::vector<std::unique_ptr<Stmt>> parseLines(ParserCore &p);
     };
 
-    // Raises the error for a block whose body is open: `do:` followed by `end` needs at least ... nothing; an empty
-    // body is allowed. Kept here so that every construct reports a missing `end` the same way.
+    // The `end` of a block. Every construct reports a missing one the same way.
     inline void closeBlock(ParserCore &p, const char *what, const SourceLocation &openedAt)
     {
         p.consumeEnd(std::string("expected 'end' to close ") + what, openedAt);
@@ -123,7 +141,7 @@ namespace cuff
                         throw SyntaxError(ErrorCode::InvalidAssignmentTarget,
                                           std::string("a slice cannot be the target of ") + target, p.current().location,
                                           "slices produce a new list or text; use an index to reach one item");
-                    p.consume(TokenType::RBRACKET, "expected ']' to close the index");
+                    p.consumeClosing(TokenType::RBRACKET, "expected ']' to close the index");
                     place.steps.push_back(std::move(step));
                 }
                 else if (p.check(TokenType::DOT))
@@ -193,9 +211,6 @@ namespace cuff
                         return true;
                     break;
                 case TokenType::NEWLINE:
-                    if (depth > 0)
-                        break;
-                    [[fallthrough]];
                 case TokenType::EOF_TOKEN:
                 case TokenType::END:
                 case TokenType::ELSE:
@@ -393,15 +408,9 @@ namespace cuff
                 while (p.match(TokenType::COMMA))
                     parseParam(p, decl);
             }
-            p.consume(TokenType::RPAREN, "expected ')' to close parameter list");
+            p.consumeClosing(TokenType::RPAREN, "expected ')' to close parameter list");
 
-            p.consume(TokenType::DO, "expected 'do' keyword for function body");
-            p.consume(TokenType::COLON, "expected ':' after 'do'");
-
-            ++p.ctx.blockDepth;
-            decl.body = BodyParser::parse(p);
-            --p.ctx.blockDepth;
-
+            decl.body = BodyParser::parseBlock(p, "keyword for function body");
             closeBlock(p, "function", loc);
 
             return std::make_unique<Stmt>(StmtKind::FunctionDecl, std::move(decl));
@@ -419,7 +428,7 @@ namespace cuff
 
             const Token nameTok = p.consumeName("expected parameter name");
             if (p.declared.has(internName(nameTok.value))) // a function's parameters are the first names it declares
-                throw SyntaxError(ErrorCode::UnexpectedToken, "duplicate parameter name '" + nameTok.value + "'", nameTok.location);
+                throw SyntaxError(ErrorCode::DuplicateDeclaration, "duplicate parameter name '" + nameTok.value + "'", nameTok.location);
             p.declareName(nameTok);
 
             std::unique_ptr<Expr> fallback;
@@ -471,9 +480,7 @@ namespace cuff
                 decl.parentLoc = parent.location;
             }
 
-            p.consume(TokenType::DO, "expected 'do' after the class header");
-            p.consume(TokenType::COLON, "expected ':' after 'do'");
-
+            consumeDo(p, "after the class header");
             if (p.check(TokenType::NEWLINE))
                 p.openBody();
 
@@ -556,51 +563,25 @@ namespace cuff
             SourceLocation loc = p.current().location;
             p.consume(TokenType::IF, "expected 'if'");
 
-            auto condition = ExpressionParser::parse(p);
-
-            p.consume(TokenType::DO, "expected 'do' after if condition");
-            p.consume(TokenType::COLON, "expected ':' after 'do'");
-
             IfStmt ifStmt;
             ifStmt.loc = loc;
 
-            ++p.ctx.blockDepth;
+            IfStmt::Branch first;
+            first.condition = ExpressionParser::parse(p);
+            first.body = BodyParser::parseBlock(p, "after if condition");
+            ifStmt.branches.push_back(std::move(first));
 
-            IfStmt::Branch firstBranch;
-            firstBranch.condition = std::move(condition);
-            firstBranch.body = BodyParser::parse(p);
-            ifStmt.branches.push_back(std::move(firstBranch));
-
-            while (p.check(TokenType::ELSE))
+            bool more = true;
+            while (more && p.match(TokenType::ELSE))
             {
-                p.advance();
-
-                if (p.check(TokenType::IF))
-                {
-                    p.advance();
-                    auto elseCond = ExpressionParser::parse(p);
-                    p.consume(TokenType::DO, "expected 'do' after else-if condition");
-                    p.consume(TokenType::COLON, "expected ':' after 'do'");
-
-                    IfStmt::Branch elseIfBranch;
-                    elseIfBranch.condition = std::move(elseCond);
-                    elseIfBranch.body = BodyParser::parse(p);
-                    ifStmt.branches.push_back(std::move(elseIfBranch));
-                }
-                else
-                {
-                    p.consume(TokenType::DO, "expected 'do' after else");
-                    p.consume(TokenType::COLON, "expected ':' after 'do'");
-
-                    IfStmt::Branch elseBranch;
-                    elseBranch.condition = nullptr;
-                    elseBranch.body = BodyParser::parse(p);
-                    ifStmt.branches.push_back(std::move(elseBranch));
-                    break;
-                }
+                IfStmt::Branch branch;
+                more = p.match(TokenType::IF);
+                if (more)
+                    branch.condition = ExpressionParser::parse(p);
+                branch.body = BodyParser::parseBlock(p, more ? "after else-if condition" : "after else");
+                ifStmt.branches.push_back(std::move(branch));
             }
 
-            --p.ctx.blockDepth;
             closeBlock(p, "if statement", loc);
 
             return std::make_unique<Stmt>(StmtKind::IfStmt, std::move(ifStmt));
@@ -616,15 +597,9 @@ namespace cuff
             with.loc = loc;
             with.object = ExpressionParser::parse(p);
 
-            p.consume(TokenType::DO, "expected 'do' after the object of 'with'");
-            p.consume(TokenType::COLON, "expected ':' after 'do'");
-
-            ++p.ctx.blockDepth;
             ++p.ctx.withDepth;
-            with.body = BodyParser::parse(p);
+            with.body = BodyParser::parseBlock(p, "after the object of 'with'");
             --p.ctx.withDepth;
-            --p.ctx.blockDepth;
-
             closeBlock(p, "with block", loc);
             return std::make_unique<Stmt>(StmtKind::WithStmt, std::move(with));
         }
@@ -632,6 +607,7 @@ namespace cuff
 
     // ---- loops ----------------------------------------------------------------------------------------------------
 
+    // `loop KIND ... do: body end`: a kind reads what follows its word, and the rest is the same for all of them.
     class LoopParser
     {
     public:
@@ -644,48 +620,37 @@ namespace cuff
             loop.loc = loc;
             NameScope names(p.declared);
 
+            const char *after = "";
             if (p.match(TokenType::REPEAT))
             {
                 loop.kind = LoopStmt::LoopKind::Repeat;
                 parseVariable(p, loop);
-
                 p.consume(TokenType::ASSIGN, "expected '=' and the first number of the range after the loop variable");
-
                 loop.repeatStart = ExpressionParser::parse(p);
                 p.consume(TokenType::TILDE, "expected '~' for repeat range");
                 loop.repeatEnd = ExpressionParser::parse(p);
-
-                p.consume(TokenType::DO, "expected 'do' for repeat loop");
-                p.consume(TokenType::COLON, "expected ':' after 'do'");
+                after = "for repeat loop";
             }
             else if (p.match(TokenType::WHILE))
             {
                 loop.kind = LoopStmt::LoopKind::While;
                 loop.condition = ExpressionParser::parse(p);
-
-                p.consume(TokenType::DO, "expected 'do' for while loop");
-                p.consume(TokenType::COLON, "expected ':' after 'do'");
+                after = "for while loop";
             }
             else if (p.match(TokenType::EACH))
             {
                 loop.kind = LoopStmt::LoopKind::Each;
                 parseVariable(p, loop);
-
                 p.consume(TokenType::KW_IN, "expected 'in' in each loop");
                 loop.collection = ExpressionParser::parse(p);
-
-                p.consume(TokenType::DO, "expected 'do' for each loop");
-                p.consume(TokenType::COLON, "expected ':' after 'do'");
+                after = "for each loop";
             }
             else
             {
                 p.failUnexpected("expected 'repeat', 'while' or 'each' after 'loop'");
             }
 
-            ++p.ctx.blockDepth;
-            loop.body = BodyParser::parse(p);
-            --p.ctx.blockDepth;
-
+            loop.body = BodyParser::parseBlock(p, after);
             closeBlock(p, "loop", loc);
 
             return std::make_unique<Stmt>(StmtKind::LoopStmt, std::move(loop));
@@ -795,43 +760,30 @@ namespace cuff
                 throw SyntaxError("expected module name after 'use'", p.current().location);
             }
 
-            p.consume(TokenType::FROM, "expected 'from' in custom import");
+            p.consume(TokenType::FROM, "expected 'from' after the name of the module");
 
+            // Written as it is, up to the first space, so an `or_else` can follow; or as a text in quotes, which holds any name.
+            const SourceLocation pathLoc = p.current().location;
             std::string path;
-            while (!p.check(TokenType::NEWLINE) && !p.check(TokenType::EOF_TOKEN) && !p.check(TokenType::END) && !p.check(TokenType::DEDENT))
+            if (p.check(TokenType::STRING))
             {
-                const Token &t = p.current();
-                if (t.is(TokenType::DOT))
-                {
-                    path += ".";
-                }
-                else if (t.is(TokenType::SLASH))
-                {
-                    path += "/";
-                }
-                else if (t.is(TokenType::MINUS))
-                {
-                    path += "-";
-                }
-                else if (t.is(TokenType::NUMBER))
-                {
-                    path += t.value;
-                }
-                else if (isWordLikeToken(t))
-                {
-                    path += t.value;
-                }
-                else
-                {
-                    break;
-                }
-                p.advance();
+                path = p.advance().value;
+                if (path.find('\\') != std::string::npos)
+                    throw SyntaxError(ErrorCode::UnexpectedToken, "the path of a module cannot contain a backslash", pathLoc,
+                                      "write it with forward slashes, which work on every system");
             }
-
+            else
+            {
+                auto inPath = [](const Token &t)
+                { return t.is(TokenType::DOT) || t.is(TokenType::SLASH) || t.is(TokenType::MINUS) || t.is(TokenType::NUMBER) || isWordLikeToken(t); };
+                while (inPath(p.current()) && (path.empty() ? !p.atStatementEnd() : !p.current().hasSpaceBefore))
+                    path += p.advance().value;
+                if (!path.empty() && inPath(p.current()) && !p.atStatementEnd())
+                    throw SyntaxError(ErrorCode::UnexpectedToken, "the path of a module cannot contain a space", p.current().location,
+                                      "write a path with a space in quotes, for example \"./my lib\"");
+            }
             if (path.empty())
-            {
-                throw SyntaxError("expected path after 'from'", loc);
-            }
+                throw SyntaxError(ErrorCode::UnexpectedToken, "expected the path of a folder after 'from'", pathLoc);
 
             UseStmt use;
             use.isDLC = false;
@@ -869,13 +821,7 @@ namespace cuff
                 orElse.errorNameId = internName(orElse.errorName);
             }
 
-            p.consume(TokenType::DO, "expected 'do' after 'or_else'");
-            p.consume(TokenType::COLON, "expected ':' after 'do'");
-
-            ++p.ctx.blockDepth;
-            orElse.fallbackBody = BodyParser::parse(p);
-            --p.ctx.blockDepth;
-
+            orElse.fallbackBody = BodyParser::parseBlock(p, "after 'or_else'");
             closeBlock(p, "or_else block", loc);
 
             orElse.primaryStmt = std::move(primaryStmt);

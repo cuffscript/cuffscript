@@ -25,7 +25,7 @@ The arithmetic operators `%` and `**` do the same work as `math_mod` and `math_p
 | `math_min(a, ...)`, `math_max(a, ...)` | The smallest or largest of one or more numbers, or of the numbers in a single list. Called with no argument it is `E4-010`; an empty list is `E4-025`; an element that is not a number is `E4-005`. |
 | `math_clamp(value, low, high)` | `value`, kept between `low` and `high`. `low` greater than `high` is `E4-025`. |
 | `math_mod(a, b)` | The remainder of `a / b`, the same as `a % b`. The result takes the sign of `b`, so `math_mod(-7, 3)` is `2` and `math_mod(7, -3)` is `-2`. A `b` of `0` is `E4-006`. |
-| `math_log(x [, base])` | The natural logarithm, or the logarithm to `base`. `x` must be positive, and `base` must be positive and not `1` (`E4-025`). |
+| `math_log(x [, base])` | The natural logarithm, or the logarithm to `base`. `x` must be positive, and `base` must be positive and not `1` (`E4-025`). Where `x` is a whole power of `base`, the result is that whole number: `math_log(1000, 10)` is `3`. |
 | `math_log2(x)`, `math_log10(x)` | Base-2 and base-10 logarithms. `x` must be positive. |
 | `math_exp(x)` | `e` to the power `x`. A result too large to represent is `E4-025`. |
 | `math_sin(x)`, `math_cos(x)`, `math_tan(x)` | Trigonometry, in radians. |

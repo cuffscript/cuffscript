@@ -69,7 +69,7 @@ namespace cuff
         Object
     };
 
-    inline std::string valueTypeName(ValueType t)
+    CUFF_NOINLINE inline std::string valueTypeName(ValueType t)
     {
         switch (t)
         {
@@ -773,6 +773,21 @@ namespace cuff
         }
         ~ObjectData();
     };
+
+    // What a message calls the type of a value: an object goes by the name of its class, as type_of() has it.
+    CUFF_NOINLINE inline std::string typeNameOf(const Value &v)
+    {
+        return v.isObject() ? v.asObject()->cls->name : valueTypeName(v.type());
+    }
+
+    // The same inside a sentence: "a number", "an Animal", "empty"; before a noun: "a number value", "an empty value".
+    CUFF_COLD inline std::string withArticle(const Value &v, const char *noun = "")
+    {
+        const std::string type = typeNameOf(v);
+        if (*noun == 0 && v.isEmpty())
+            return type;
+        return (std::string("AEIOaeio").find(type[0]) != std::string::npos ? "an " : "a ") + type + noun;
+    }
 
     // Lets the interpreter turn an object into text when a value is printed or put in an f-string, since that can
     // mean running the object's `to_str` method. The interpreter that is running installs itself for the thread.

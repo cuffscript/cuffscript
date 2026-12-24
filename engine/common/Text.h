@@ -5,6 +5,7 @@
 // letters beyond ASCII (`letters`), and the width of a character on a terminal (`width`).
 
 #include "Attributes.h"
+#include <algorithm>
 #include <chrono>
 #include <random>
 #include <new>
@@ -445,10 +446,62 @@ namespace cuff::numtext
         return (c >= '0' && c <= '9') || c == '-' || c == '+' || c == 'e' || c == 'E' || c == '.';
     }
 
-    // The value of `text`, which the caller has already checked to be [sign] digits [. [digits]] [e [sign] digits].
-    // errno is what strtod left in it, so a caller can tell a value too large for a double (ERANGE).
-    inline double parse(const std::string &text)
+    // The most significant digits that a number halfway between two doubles has.
+    constexpr size_t kDecidingDigits = 768;
+
+    // The same number in as many digits as decide which double it is. strtod compares every digit it is given, at a cost
+    // that grows with the square of their number (or leaves out those after the 768th, in the C library of Visual C++), and
+    // takes an exponent of five digits for an infinite one, whatever the digits before it make up for.
+    CUFF_NOINLINE inline std::string shortened(const std::string &text)
     {
+        std::string out;
+        size_t i = 0, kept = 0;
+        if (text[0] == '-' || text[0] == '+')
+            out += text[i++];
+        long long exponent = 0;
+        bool fraction = false, more = false;
+        for (; i < text.size() && text[i] != 'e' && text[i] != 'E'; ++i)
+        {
+            const char c = text[i];
+            if (c == '.')
+            {
+                fraction = true;
+                continue;
+            }
+            const bool keep = kept < kDecidingDigits;
+            if (keep && (kept || c != '0'))
+            {
+                out += c;
+                ++kept;
+            }
+            more = more || (!keep && c != '0');
+            exponent += keep ? (fraction ? -1 : 0) : (fraction ? 0 : 1);
+        }
+        if (kept == 0)
+            out += '0';
+        else if (more && (out.back() == '0' || out.back() == '5'))
+            ++out.back(); // the last digit of a number halfway is one of these two: what follows makes this one larger
+        if (i < text.size())
+        {
+            const bool negative = text[++i] == '-';
+            if (negative || text[i] == '+')
+                ++i;
+            long long written = 0;
+            for (; i < text.size(); ++i)
+                written = std::min(written * 10 + (text[i] - '0'), 1000000000000LL);
+            exponent += negative ? -written : written;
+        }
+        return out + 'e' + std::to_string(std::clamp(exponent, -9999LL, 9999LL));
+    }
+
+    // The value of `written`, which the caller has already checked to be [sign] digits [. [digits]] [e [sign] digits].
+    // errno is what strtod left in it, so a caller can tell a value too large for a double (ERANGE).
+    inline double parse(const std::string &written)
+    {
+        std::string brief;
+        if (written.size() > kDecidingDigits)
+            brief = shortened(written);
+        const std::string &text = brief.empty() ? written : brief;
         errno = 0;
         char *end = nullptr;
         const double d = std::strtod(text.c_str(), &end);

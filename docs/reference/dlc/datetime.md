@@ -20,7 +20,7 @@ has no time zone database: a zone is a **whole number of minutes east of UTC**, 
 | `datetime_offset([seconds])` | The offset from UTC that **this machine's** time zone has at that instant (now when it is left out), in minutes east, so `datetime_parts(t, datetime_offset(t))` is the local time. `0` when the system cannot say. |
 
 The numbers must be numbers and the pattern and the text must be strings (`E4-005` otherwise), and the number of arguments must
-match (`E4-010`). An instant outside years 1 to 9999, one that is not finite, an offset of a day or more, and a pattern with an unclosed
+match (`E4-010`). An instant outside years 1 to 9999, an offset of a day or more, and a pattern with an unclosed
 `[` are `E4-025`. A date that does not exist or text that does not fit is not an error: `datetime_make` and `datetime_parse` give
 `empty`, because the data is what is wrong, and a script that reads dates from outside needs to ask.
 

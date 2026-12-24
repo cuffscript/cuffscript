@@ -98,10 +98,10 @@ The first prints a greeting, the second prints `42`, and the third prints the ve
 Copy or link the binaries somewhere your shell looks:
 
 ```sh
-sudo cp cuffc cli/cuffsh /usr/local/bin/        # Linux, macOS
+sudo cp cuffc cli/cuffsh formatter/cufffmt /usr/local/bin/        # Linux, macOS
 ```
 
-On Windows, put the folder that holds `cuffc.exe` and `cli\cuffsh.exe` on `PATH`. After that, `cuffc program.cuff` works from any folder. A program does not need anything installed next to it: the engine, the libraries and the
+On Windows, copy `cuffc.exe`, `cli\cuffsh.exe` and `formatter\cufffmt.exe` into one folder and put it on `PATH`. After that, `cuffc program.cuff` works from any folder. A program does not need anything installed next to it: the engine, the libraries and the
 standard functions are inside the binary.
 
 ## Smaller or different builds
@@ -128,4 +128,4 @@ The result is the module that the `cuffscript-wasm` npm package ships. See [Embe
 
 - [Getting started](getting-started.md): your first program.
 - [A tour of the language](language-tour.md).
-- [`cuffc`](../reference/cuffc.md) and [`cuffsh`](../reference/cuffsh.md), the two programs you just built, and [the IDE](ide.md).
+- [`cuffc`](../reference/cuffc.md), [`cuffsh`](../reference/cuffsh.md) and [`cufffmt`](../reference/cufffmt.md), the three programs you just built, and [the IDE](ide.md).

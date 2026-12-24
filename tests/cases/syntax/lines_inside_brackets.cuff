@@ -1,0 +1,111 @@
+note: inside brackets a line may be indented in any way, and only the lines of statements count for the blocks
+list steps = [
+        1,
+    2,
+            3
+  ]
+print(steps)
+
+func total(list xs, map options = {
+        "start": 0
+}) do:
+    number sum = options["start"]
+    loop each number x in xs do:
+        sum = sum + x
+    end
+    return sum
+end
+
+if total([1,
+2,
+          3]) is 6 do:
+    print(total(steps,
+{"start": 10}
+      ),
+        "in the body")
+    print("still in the body")
+else if contains([
+            4], 4) do:
+    print("no")
+end
+
+print(1 / to_number(
+            "0"), "not printed") or_else do:
+    print("the body of a handler")
+end
+
+note: a comma may start a line of a call, as it may in a list
+print("a"
+    , "b"
+    , [1
+        , 2])
+
+note: and spaces inside the braces of an f-string are free
+print(f"{ steps[1] } {	steps[2]	} { [ 1, 2 ][ 1 ] } {
+    steps[3]
+} {{ kept }}")
+
+note: a brace inside a string is part of the string
+map braces = {"}": "close", "{": "open"}
+print(f"{braces['}']} {braces['{']} {length('it\\'s }')} {count('a{2}}', p\"[}]\")}")
+
+note: the place that an assignment changes may have such lines too
+list marks = [0, 0, 0]
+marks[index_of([
+        5,
+  7], 7)] = "second"
+marks[length([1,
+2, 3])] = "third"
+print(marks)
+
+use DLC:string
+note: the brackets of parameters, of a group, of an index and of a slice are brackets like the others
+func area(
+    number width, note: a comment ends its line here as well
+    number height = (
+        1
+        + 1
+    )
+) do:
+    return width
+end
+number long = (1 + 2 * 3
+    - 4) * (
+    2)
+print(long, area(3), area(
+    width_of(
+        [4, 5])
+))
+func width_of(list size) do: return size[
+    1
+    ] end
+if (long is 6
+    and !(long is 7
+        or long is 8)) do:
+    print(steps[
+        2 ~
+        3
+    ], -(
+        steps[1]), "abc"
+        .upper())
+end
+
+note: a line may break on either side of anything inside them, also in a place that is written to
+map table = {
+    "a"
+        .upper():
+    [1
+     , 2],
+
+    "b": 3
+}
+table["A"][
+    1 +
+    1
+] = (table
+    ["b"]
+)
+add (
+    7) to table[
+    "A"]
+print(table)

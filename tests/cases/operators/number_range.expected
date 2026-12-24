@@ -1,0 +1,22 @@
+true true true true 1 0
+E4-025 '+' result is too large to represent
+E4-025 '-' result is too large to represent
+E4-025 '-' result is too large to represent
+E4-025 '*' result is too large to represent
+E4-025 '*' result is too large to represent
+E4-025 '/' result is too large to represent
+E4-025 '/' result is too large to represent
+E4-006 division by zero
+E4-006 division by zero
+E4-025 '**' result is too large to represent
+E4-025 '*' result is too large to represent
+E4-025 list_sum() result is too large to represent
+E4-025 list_average() found a sum that is too large to represent
+E4-025 math_pow() result is too large to represent
+E4-025 math_exp() result is too large to represent
+true
+1e+308
+E4-025 68
+E4-025 1e+308
+E4-025 1e+308
+0 0 0

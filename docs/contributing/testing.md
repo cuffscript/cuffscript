@@ -1,6 +1,6 @@
 # Testing
 
-There are five test suites and one documentation check. All of them run in CI; `.github/workflows/` says which on what.
+There are four test suites and a documentation check. All of them run in CI; `.github/workflows/` says which on what.
 
 | Suite | What it covers | Run it with |
 | :--- | :--- | :--- |
@@ -49,7 +49,7 @@ the one that `PYTHON` names.
 | Errors | `tests/errors/<area>/` | `name.cuff` that must fail; `name.expected_code` (optional) holds the error code it must fail with. |
 | Examples | `examples/`, every program whose name starts with a digit | Output must match `name.expected` where there is one; otherwise it only has to run. |
 | Example errors | `examples/error_cases/` | Must fail with the code in `name.expected_code`. |
-| `cuffc` command line | in the runners themselves | What `cuffc` does with a folder, a missing file, a name with Korean and a space, `--`, `-` (standard input), an unknown option and two scripts, and that `input()` reads standard input exactly as it was sent. |
+| `cuffc` command line | in the runners themselves | What `cuffc` does with a folder, a missing file, an empty file name, a name with Korean and a space, `--`, `-` (standard input), an unknown option and two scripts, and that `input()` reads standard input exactly as it was sent. |
 
 Environment variables: `CUFFC` (the binary to test), `CXX` (the compiler for the unit tests) and `UNIT_FLAGS` (their
 optimisation and extra flags). `run.sh` falls back to `gtimeout`, or to no timeout, where `timeout` is missing, as on a
@@ -99,7 +99,7 @@ checker before sending a change. `--list` also prints the first tests that cover
 | `threads_test.cpp` | One `Engine` on each of several threads; build it with `-fsanitize=thread`. |
 | `embedding_test.cpp` | What a host does with an `Engine`. |
 | `network_test.cpp` | `DLC:network` against a server in the test, one that answers before it has read the request included. |
-| `text_test.cpp` | Finding and counting characters, `list_unique`, and that their time grows with the size and not its square. |
+| `text_test.cpp` | Finding and counting characters, `list_unique`, and that their time grows with the size and not its square; and that a number of up to 768 digits and more is read as the nearest double, at the places halfway between two. |
 | `tasks_test.cpp` | Budgets, failures and host calls while tasks wait, and requests that overlap. |
 | `hardware_test.cpp` | `DLC:hardware` from the host's side. |
 
@@ -171,11 +171,11 @@ to change the house style needs the same over the whole repository, and the expe
 python3 ide/tests/run.py
 ```
 
-`ide/tests/run.py` opens the window class of `ide/ide.py`, hidden, and checks what shows only while it runs: that a save which
-fails half way (a full disk) leaves the script as it was, that a program which prints without end leaves the window answering and
-can be stopped, that all a program printed is shown, that closing the window while a program runs leaves no temporary file, and
-that deleting a link removes the link and not what it leads to. It also checks where the highlighting ends a comment of several lines.
-Python stands in for `cuffc`, so nothing has to be built. It needs a display; on a server, run it under `xvfb-run -a`. It is not
+`ide/tests/run.py` opens the window class of `ide/ide.py` and checks what shows only while it runs: that the editor gets the room
+the terminal does not need, that a save which fails half way (a full disk) leaves the script as it was, that a program which prints
+without end leaves the window answering and can be stopped, that all a program printed is shown, that closing the window while a
+program runs leaves no temporary file, and that deleting a link removes the link and not what it leads to. It also checks where the
+highlighting ends a comment of several lines. Python stands in for `cuffc`, so nothing has to be built. It needs a display; on a server, run it under `xvfb-run -a`. It is not
 part of `run_all_tests`: run it when you touch `ide/`.
 
 ## Documentation checks
@@ -225,9 +225,13 @@ build switches turn the other one on everywhere, so that the whole suite runs th
 ```sh
 g++ -std=c++17 -O2 -DNDEBUG -DCUFF_DYNAMIC_NAMES -o cuffc-dynamic main.cpp
 CUFFC=./cuffc-dynamic UNIT_FLAGS="-O2 -DCUFF_DYNAMIC_NAMES" bash tests/run.sh
-g++ -std=c++17 -O2 -DNDEBUG -DCUFF_VM_SWITCH -o cuffc-switch main.cpp
+g++ -std=c++17 -O2 -mfma -DNDEBUG -DCUFF_VM_SWITCH -o cuffc-switch main.cpp
 CUFFC=./cuffc-switch UNIT_FLAGS="-O2 -DCUFF_VM_SWITCH" bash tests/run.sh
 ```
+
+The second build takes `-mfma` (or `-march=x86-64-v3`) as well. With it the compiler may join a product and a sum into one instruction
+that rounds once, as it does for ARM without being asked, and a last digit then depends on the processor. No result may: where the engine adds to a product
+it uses `arith::product` (`engine/common/Arithmetic.h`), which rounds first. An x86 processor from the last ten years or so has the instruction.
 
 `tests/fuzz.py` compares two builds on random programs: each program is run with both, and the output, the error report and the
 exit status must be the same. The programs are made to do what people rarely write on purpose: read a name that only one branch

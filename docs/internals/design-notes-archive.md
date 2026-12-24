@@ -16,7 +16,7 @@ tree-walking evaluator of their time; what a program observes is unchanged unles
 6.0.0: item 71 replaces item 1 (the queue of `async` calls became tasks), item 74 replaces the part of item 11 that says a
 cycle is never freed, and item 78 replaces the parts of items 59 and 64 that let a shell entry declare a name again. Item 79
 records 6.1.0, items 80 and 81 record 6.2.0, item 82 records 6.3.0, item 83 records 6.4.0, item 85 records 6.5.0,
-items 86 and 87 record 6.7.0, item 88 records 6.7.1, and item 89 records 6.8.0.
+items 86 and 87 record 6.7.0, item 88 records 6.7.1, and item 89 records 6.8.0. A later item has its release in its title.
 
 ## 1. The `async` / `await` execution model
 
@@ -2700,3 +2700,81 @@ Greek and Cyrillic, so half of a Vietnamese word changed (`ếộữ ĐườNG`)
   unnoticed. One was a condition that another already covered, and is gone; the others have a test: bytes that are not a whole
   character in `str_upper` and in a choice, an area code that is too long, and the letters whose other case is an English one. The
   case tables are compared with JavaScript's by a hash in `regex_test.cpp`, so that a wrong entry cannot agree with itself.
+
+## 95. v6.12.0: numbers that stay finite, and what reading and random programs found
+
+- **`+`, `-`, `*` and `/` refuse a result that is too large,** as `**` and the libraries did. The four used to answer infinity,
+  which a program could not write, test for or put into JSON, and which turned into "not a number" two steps later, far from the
+  mistake. An `infinity` value was the alternative. It would have needed a literal, a display, rules for `%`, `math_*`, ranges and
+  positions, and it helps nobody who has made a mistake; the usual reason to want one, a starting value for a minimum, is met by
+  the first element. A number that comes from the host is held to the same rule where it enters. One inside a list is not looked
+  at, which would cost time for every item, so what has to be ordered is checked by the two functions that sort.
+- **One check for every arithmetic instruction.** The test for a divisor of zero went with it: a division by zero is not finite
+  either, so the common path has one comparison and the slow path says which it was. Instructions counted by callgrind,
+  6.11.3 to 6.12.0: pure arithmetic +11 %, library calls −7 %, lists −9 %, text −5 %, maps −3 %, calls −2 %. The gains come from
+  `CUFF_SITE_LOC`, which held the machine's registers by reference and so kept them in memory; from argument lists that are used as a
+  stack instead of being moved in and out of a pool; and from positions that are looked up without a call.
+- **A constant protected less for `add` and `remove` than for `=`.** `KM["a"][1] = 5` was refused for a constant map `KM` and
+  `add 5 to KM["a"]` was not. There were two conditions for one rule. There is one.
+- **A declaration that failed kept what the name held before,** when it ran a second time in a loop: `number n = to_number(text)` with an
+  `or_else` read the number of the round before. The name is `empty` whenever its declaration fails.
+- **A field could take the name of a method the parent has.** The reverse was checked. The method was then out of reach.
+- **Long numbers.** `strtod` compares every digit it is given, so a number of 400,000 digits took six seconds on Windows, whose C
+  library also takes an exponent of five digits for an infinite one even where the digits before it make up for it. 768 digits and
+  whether anything follows them decide any double, so a longer number is cut to those first. That something follows is kept by
+  raising a last digit of 0 or 5, the only two that can be a halfway point: the obvious way, a further digit, is one the C library
+  of Windows does not read.
+- **`list_range(0, 0.3, 0.1)` stopped at 0.2 and `math_log(243, 3)` was not 5,** by the last bit of a division. Both know the answer
+  that was meant when it is within the rounding of their arguments. A range of whole numbers has no rounding and is left as it is; the
+  others were compared with exact decimal arithmetic, 12,000 of them.
+- **`list_range(-0.3, 0.3, 0.1)` had another last digit on another processor.** The fourth item is the rounding of `-0.3 + 3 * 0.1`,
+  and where a compiler may use a fused multiply-add the product is not rounded first: GCC and Clang do so for ARM, and for x86 with
+  `-march=x86-64-v3`. The case that covers it passed on every machine at hand and failed in CI. The disassembly of builds that may
+  fuse named seven places. In five of them joining changes nothing, since the numbers are whole or the rounding that follows takes the
+  difference in. The other two are in `list_range` and go through `arith::product`. A compiler flag was the alternative. It has to be repeated in every build file,
+  and a host that compiles the headers would not have it.
+- **The path of a module ends at a space, or is in quotes.** The parser had joined the words of the line, so `./my lib` loaded `./mylib`, an
+  `or_else` could not follow, and a folder called `end` could not be named. A folder with a space or a letter that is not English had no
+  spelling at all; it is a `str` literal, a form the language has.
+- **Inside brackets a line break is a space.** The parser skipped line breaks in thirteen places, one for each spot where somebody had thought
+  of one, so a call could be broken after a comma and not after an operator, and a condition or a parameter list not at all. The
+  tokenizer checked the indentation of such lines as if they opened blocks. It gives no token for a break inside brackets, and the
+  thirteen places are gone. A bracket that is never closed swallows the next statement for the parser, so its error is placed at the end of
+  the line that was left open. The formatter tells the start of a statement from the start of a row by the same rule.
+- **One frame for a construct with a body.** `do:`, the body and `end` were written out ten times, three of them for the loops. A
+  construct reads its header and shares the rest.
+- **A brace inside a string inside an f-string is text.** `f"{names['}']}"` ended at the first brace.
+- **`endnote` ends a comment only as a word.** `legendnote` did too. The rule was right in the documentation and at the other end of the word.
+- **`cuffc ""` read its program from standard input,** because an empty name stood for "no name". It is a file that does not exist.
+- **The formatter counted an `end` in the path of a `use` as the end of a block,** and moved what followed it to the left.
+- **The IDE on Linux opened with six lines of editor,** and nothing but a look at its window showed it. Tk divides a window among
+  its panes by the height each asks for, and on Linux it did so before the editor had asked. The terminal states a height of its
+  own, and what is left goes to the editor.
+- **Messages said "a empty value" and "a object".** A function writes the article. A class name that begins with U gets "a", because a
+  name does not say how it is pronounced and `User` is more common than `Upload`.
+- **One thing had several names in messages.** An object was an `object` in one and a `Player` in the next, and a constant that was added to
+  was a "constant collection", a number too. An object goes by its class, as `type_of` has it, and a constant by its name.
+- **Some hints could not be followed.** A library function without its `use` was to be "declared before this point", in a language where a
+  function may be declared after its call; `string x = "a"` was to be mended with `class string`, which is an error itself; the hint for
+  `for i in` proposed a declaration. The hint names the library, lists the types, or is left out, and a field or a method used
+  without `self.` is recognised.
+- **Four functions had no method** although item 55 gives one to every function of the core and of the string, list, map, math and json
+  libraries that takes the value it works on first: `str_pad_left`, `str_pad_right`, `str_from_char_code` and `type_of`.
+- **Two parameters of one name were `E2-001`,** where every other name declared twice is `E2-010`.
+- **The reference was read against the engine.** Its statements that no example shows were turned into 990 small programs, each with the
+  result or the error that the text promises. The language reference was wrong in one place, about an empty body on one line, besides the
+  four methods above. The other mistakes were in pages that had not followed earlier changes (a map could "not be looped over directly",
+  a later shell entry could declare a function again) and in the pattern reference, which did not know that `~` begins a pattern as an
+  ordinary character, as `+` does.
+- **Checked:** 32,000 random programs against a small interpreter written in Python from the language reference, which works out
+  the output and the place of the error by itself; the same programs with their blocks on one line, with their functions in a
+  module, with line breaks and comments at random inside their brackets (every program of the repository too, compared by its tree), and formatted from random spacing; damaged sources, on
+  which the engine and the formatter have to agree whether they parse; 70,000 calls of the libraries against Python; every library
+  function and operator with every mix of up to three of the largest, the smallest and the oddest values, after which no number
+  may be infinite; the suite on GCC, Clang, MSVC and as C++20, in WebAssembly, under AddressSanitizer and
+  UndefinedBehaviorSanitizer, with cycle stress, with names looked up at run time, through a `switch`, with fused multiply-add, and without libraries; and
+  the task, thread, network and embedding tests under ThreadSanitizer. MSVC found the fault with the further digit, which no other
+  build has.
+- **The tests were tested.** The new code was broken in 37 places, one at a time. Five went unnoticed: a constant list changed under
+  another name, a logarithm a little off a whole power, two messages, and a condition that changed nothing. The first four have a test and the
+  condition is gone.

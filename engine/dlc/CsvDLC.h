@@ -135,7 +135,7 @@ namespace cuff
                 return v.toDisplayString();
             if (v.isEmpty())
                 return std::string();
-            throw TypeError(std::string(fn) + "() can write a str, a number, a boolean or empty as a field, got " + valueTypeName(v.type()), loc);
+            throw TypeError(std::string(fn) + "() can write a str, a number, a boolean or empty as a field, got " + typeNameOf(v), loc);
         }
 
         // Checked before anything is written, so a row of many large fields is refused at the string limit instead of
@@ -265,8 +265,8 @@ namespace cuff
             for (size_t r = 0; r < rows.items.size(); ++r)
             {
                 if (!rows.items[r].isList())
-                    throw TypeError("csv_write() expects a list of rows, each a list of fields; row " + std::to_string(r + 1) + " is a " +
-                                        valueTypeName(rows.items[r].type()),
+                    throw TypeError("csv_write() expects a list of rows, each a list of fields; row " + std::to_string(r + 1) + " is " +
+                                        withArticle(rows.items[r]),
                                     loc);
                 csv::writeRow("csv_write", out, rows.items[r].asList()->items, sep, loc);
             }
@@ -285,8 +285,8 @@ namespace cuff
             for (size_t r = 0; r < records.items.size(); ++r)
             {
                 if (!records.items[r].isMap())
-                    throw TypeError("csv_write_records() expects a list of maps; item " + std::to_string(r + 1) + " is a " +
-                                        valueTypeName(records.items[r].type()),
+                    throw TypeError("csv_write_records() expects a list of maps; item " + std::to_string(r + 1) + " is " +
+                                        withArticle(records.items[r]),
                                     loc);
                 for (const std::string &key : records.items[r].asMap()->keys())
                     if (seen.insert(key).second)

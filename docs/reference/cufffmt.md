@@ -105,8 +105,8 @@ The rules change nothing but the whitespace between tokens and comments.
 - **Comments.** The text of every comment is kept; only spaces at the ends of its lines are removed.
 - **One-line bodies.** A body written on its header's line stays there: `if x is 1 do: print("one") end`,
   `func later() do: end`, `if ready do: else do: print("not yet") end`.
-- **Line breaks inside brackets.** A list, map or call that spans lines keeps its line breaks; only the indentation of
-  its lines changes.
+- **Line breaks inside brackets.** Whatever spans lines inside brackets keeps its line breaks; only the indentation of
+  its lines and the spaces within them change.
 
 ### Indentation
 
@@ -140,22 +140,16 @@ list rows = [
 ]
 ```
 
-Two rules come from how the engine reads indentation:
+When a block header spans lines and its `do:` ends a continuation line, the body is one level deeper than that line, so that
+it stands apart from the rest of the header. Putting the closing bracket on a line of
+its own (`) do:`) keeps the body one level in.
 
-- When a block header spans lines and its `do:` ends a continuation line, the body is one level deeper than that line,
-  which is two levels deeper than the header. The engine requires a body to be indented deeper than the line that ends
-  with `do:`. Putting the closing bracket on a line of its own (`) do:`) keeps the body one level in.
-
-  ```cuff
-  if check(first,
-      second) do:
-          print("both")
-  end
-  ```
-
-- Inside the target of an assignment (before its `=`), lines never move back to the left: `grid[index_of(` ... `)] = 1`
-  keeps the closing line at the level of the lines before it. Less indentation there would stop the engine from
-  recognising the statement as an assignment.
+```cuff
+if check(first,
+    second) do:
+        print("both")
+end
+```
 
 ### Spaces within a line
 
@@ -172,7 +166,7 @@ Two rules come from how the engine reads indentation:
 | no space after a sign or `!` | `-1`, `xs[-1]`, `!done`, `2 ** -1` |
 | no space before a colon, one after | `{"a": 1}`, `do: print(1) end` |
 | a library name touches its colon | `use DLC:math, DLC:json` |
-| a module path is written without spaces | `use helpers from ./lib/v2` |
+| a module path is written without spaces; one in quotes is kept | `use helpers from ./lib/v2` |
 | a loop range is spaced | `loop repeat number i = 1 ~ 10 do:` |
 | a slice is tight when both ends are a single value | `xs[2~4]`, `xs[-3~-1]` |
 | otherwise a slice is spaced | `xs[2 ~ length(xs) - 1]` |
@@ -242,8 +236,8 @@ The checks cost about twice the time of parsing the file.
 - **Column numbers change.** A program that prints `err.column`, or an error message that names a column, may show
   another number after formatting.
 - **Hard links.** Replacing a file gives it a new identity, so another hard link to the old file keeps the old text.
-- **No reflowing.** Long lines are not wrapped and short ones are not joined: the engine allows a line break only in some
-  places (inside brackets, after a comma or an opening bracket), and keeping lines keeps line numbers.
+- **No reflowing.** Long lines are not wrapped and short ones are not joined: the engine allows a line break only
+  [inside brackets](language.md#12-lines-blocks-and-indentation), and keeping lines keeps line numbers.
 - **Unusual layouts.** Every layout the engine accepts is meant to be formatted, but the checks, not the rules, are the
   guarantee. If a layout leads the rules to a result that fails a check, the file is reported with the reason (for
   example `not formatted: the result would not parse`) and left unchanged. Such a report is a bug in the formatter; the

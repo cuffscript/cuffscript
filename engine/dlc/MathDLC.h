@@ -206,8 +206,6 @@ namespace cuff
             long long digits = expectWhole("math_round", args, 1, loc);
             if (digits < 0 || digits > 15)
                 throw ValueError("math_round()'s digits must be a whole number from 0 to 15", loc);
-            if (!std::isfinite(x))
-                return Value::makeNumber(x);
             static constexpr double kPowers[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
             const double scale = kPowers[digits];
             // x times 10^digits is rounded to a double, so it can sit on the other side of a half from the exact product
@@ -250,8 +248,6 @@ namespace cuff
         {
             expectArgCount("math_sign", args, 1, loc);
             double x = expectNumber("math_sign", args, 0, loc);
-            if (std::isnan(x))
-                throw ValueError("math_sign() cannot take NaN", loc);
             return Value::makeNumber(x > 0 ? 1.0 : (x < 0 ? -1.0 : 0.0));
         };
 
@@ -267,7 +263,7 @@ namespace cuff
                     for (const auto &item : args[0].asList()->items)
                     {
                         if (!item.isNumber())
-                            throw TypeError(std::string(name) + "() expects a list of numbers, found a " + valueTypeName(item.type()), loc);
+                            throw TypeError(std::string(name) + "() expects a list of numbers, found " + withArticle(item), loc);
                         nums.push_back(item.asNumber());
                     }
                     if (nums.empty())
@@ -280,11 +276,7 @@ namespace cuff
                 }
                 double best = nums[0];
                 for (double n : nums)
-                {
-                    if (std::isnan(n))
-                        throw ValueError(std::string(name) + "() cannot compare NaN", loc);
                     best = wantMax ? std::max(best, n) : std::min(best, n);
-                }
                 return Value::makeNumber(best);
             };
         };
@@ -297,8 +289,6 @@ namespace cuff
             double x = expectNumber("math_clamp", args, 0, loc);
             double lo = expectNumber("math_clamp", args, 1, loc);
             double hi = expectNumber("math_clamp", args, 2, loc);
-            if (std::isnan(x) || std::isnan(lo) || std::isnan(hi))
-                throw ValueError("math_clamp() cannot take NaN", loc);
             if (lo > hi)
                 throw ValueError("math_clamp() expects the lower bound to be <= the upper bound", loc);
             return Value::makeNumber(std::min(std::max(x, lo), hi));
@@ -312,7 +302,7 @@ namespace cuff
             double b = expectNumber("math_mod", args, 1, loc);
             if (b == 0.0)
                 throw DivisionByZeroError("math_mod() cannot divide by zero", loc);
-            return Value::makeNumber(checkedResult("math_mod", arith::floorMod(a, b), "result is not a finite number", loc));
+            return Value::makeNumber(arith::floorMod(a, b));
         };
 
         reg["math_log"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
@@ -326,7 +316,11 @@ namespace cuff
             double base = expectNumber("math_log", args, 1, loc);
             if (!(base > 0) || base == 1.0)
                 throw ValueError("math_log()'s base must be positive and not 1", loc);
-            return Value::makeNumber(std::log(x) / std::log(base));
+            // The quotient of two rounded logarithms can miss the whole number that is the answer (3 to the 5th is 243).
+            const double quotient = std::log(x) / std::log(base);
+            const double whole = std::round(quotient);
+            const bool isWhole = std::fabs(quotient - whole) <= std::fabs(whole) * 1e-14 && std::pow(base, whole) == x;
+            return Value::makeNumber(isWhole ? whole : quotient);
         };
         reg["math_log10"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
         {

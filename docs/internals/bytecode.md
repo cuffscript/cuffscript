@@ -137,7 +137,7 @@ whose work is described by the node itself.
 | `Store r r t` | Assigns to a variable in a register, checking the type `t` when the compiler could not prove it. |
 | `GetName r n` | Finds a variable by name at run time (see [Names](#names)). |
 | `SetMeta r m`, `Undecl r i`, `Freeze r` | Marks a register as a declared variable; marks a block's registers as not declared when the block is entered; makes a list read-only for a constant. |
-| `PlaceholdG g m`, `PlaceholdL r m` | After a declaration failed and its `or_else` recovered: declares the name `empty`, unless it was already declared. |
+| `PlaceholdG g m`, `PlaceholdL r m` | After a declaration failed, before its `or_else` runs: declares the name `empty`, whatever it held. |
 | `BindG g r m`, `BindL r r m`, `Bridge r` | Gives a loop variable its value; records that `global name` has run in this call. |
 
 ### Operators and jumps

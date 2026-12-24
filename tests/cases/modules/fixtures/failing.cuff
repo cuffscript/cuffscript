@@ -1,0 +1,6 @@
+func half(number n) do:
+    return n / 0
+end
+print("failing starts")
+number x = half(1)
+print("not reached")

@@ -2,3 +2,4 @@
 # repository: a test of how the engine reads a layout that the house style does not write (tabs, spaces at the ends of
 # lines). The formatter suite still requires them to be formatted without a failed check, and fails when one of them is
 # already formatted. A line that starts with # is a comment.
+tests/cases/syntax/lines_inside_brackets.cuff

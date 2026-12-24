@@ -2,6 +2,7 @@
 // setting its variables, and giving it functions of its own.
 #include "engine/CuffEngine.h"
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -314,6 +315,60 @@ namespace
         check(out == "[]\n", "with no arguments args() is an empty list");
     }
 
+    // The numbers of a program are finite, whatever the host hands it; inside a list or a map the host is trusted, and a
+    // number that is not finite does no harm there.
+    void finiteNumberTests()
+    {
+        const double inf = std::numeric_limits<double>::infinity(), nan = std::numeric_limits<double>::quiet_NaN();
+        Engine engine;
+        engine.addFunction("host_number", [&](Args &args) -> Value { return Value::makeNumber(args.boolean(0) ? inf : nan); });
+        engine.addFunction("host_list", [&](Args &) -> Value
+                           {
+                               auto list = std::make_shared<cuff::ValueList>();
+                               for (const double d : {3.0, nan, -inf, 1.0, inf, nan, 2.0, 0.0})
+                                   list->items.push_back(Value::makeNumber(d));
+                               return Value::makeList(std::move(list));
+                           });
+        engine.addFunction("host_rows", [&](Args &) -> Value
+                           {
+                               auto list = std::make_shared<cuff::ValueList>();
+                               for (const double d : {3.0, nan, 1.0})
+                               {
+                                   auto row = std::make_shared<cuff::ValueMap>();
+                                   row->set("k", Value::makeNumber(d));
+                                   list->items.push_back(Value::makeMap(std::move(row)));
+                               }
+                               return Value::makeList(std::move(list));
+                           });
+        for (const char *which : {"true", "false"})
+        {
+            auto r = engine.run(std::string("host_number(") + which + ")\n");
+            check(!r.success && has(r.error, "[E4-042]") && has(r.error, "host_number() failed: it returned a number that is not finite"),
+                  "a host function may not return a number that is not finite");
+        }
+        check(engine.run("number n = 1\nfunc same(any v) do:\n    return v\nend\n").success, "the program is declared");
+        for (const double d : {inf, -inf, nan})
+        {
+            auto r = engine.set("n", Value::makeNumber(d));
+            check(!r.success && has(r.error, "[E4-025]") && engine.get("n")->asNumber() == 1, "set() refuses a number that is not finite");
+            check(!engine.call("same", {Value::makeNumber(d)}).success, "call() refuses one as an argument");
+        }
+
+        check(engine.run("use DLC:list\nuse DLC:math\nuse DLC:json\nlist xs = host_list()\n").success, "a list of the host's is taken as it is");
+        auto r = engine.run("print(to_json(xs))\n");
+        check(!r.success && has(r.error, "[E4-025]"), "JSON has no number that is not finite");
+        for (const char *use : {"list_sort(xs)", "list_sort_by(host_rows(), \"k\")"})
+        {
+            r = engine.run(std::string(use) + "\n");
+            check(!r.success && has(r.error, "[E4-025]") && has(r.error, "cannot order"), "a list with a NaN has no order");
+        }
+        for (const char *use : {"list_sort(xs)", "list_sum(xs)", "list_unique(xs)", "math_max(xs)", "math_min(xs)", "xs[1] + 1", "xs[2] % 3", "5 % xs[2]",
+                                "xs[1] ** 2", "math_mod(1, xs[1])", "math_round(xs[2], 2)", "math_clamp(xs[1], 0, 1)", "list_range(0, xs[4])",
+                                "list_range(xs[1], 1, xs[2])", "math_floor(xs[4])", "to_str(xs)", "[1, 2][xs[1]]", "time_text(xs[4])"})
+            engine.run(std::string("print(same(") + use + ") is empty)\n"); // an answer or an error, and never undefined behaviour
+        check(engine.run("print(n)\n").success, "the engine goes on");
+    }
+
     // A host can read the version of the engine it was built with, as text and as numbers that agree with it.
     void versionTests()
     {
@@ -332,6 +387,7 @@ int main()
     cycleTests();
     oneShotAndNamesTests();
     exitAndArgumentsTests();
+    finiteNumberTests();
     std::cout << pass << " passed, " << fail << " failed\n";
     return fail == 0 ? 0 : 1;
 }

@@ -1,0 +1,14 @@
+E5-001 2
+inner loaded
+helpers loaded
+hello
+no such module
+done
+done
+failing starts
+1 E4-006 2 half ./fixtures/failing.cuff
+failing starts
+2 E4-006 2 half ./fixtures/failing.cuff
+from two words
+could not find module file './no such folder/missing.cuff' for 'use missing from ./no such folder'
+E5-006

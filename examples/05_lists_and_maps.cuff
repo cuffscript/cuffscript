@@ -15,7 +15,7 @@ print(profile)
 remove "level" from profile
 print(profile)
 
-note: change, add and remove work on anything that holds a value, however deep.
+note: an assignment, add and remove work on anything that holds a value, however deep.
 list grid = [[1, 2], [3, 4]]
 add 5 to grid[1]
 grid[2][1] = 30

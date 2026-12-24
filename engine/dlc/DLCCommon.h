@@ -57,7 +57,7 @@ namespace cuff
                                                    const SourceLocation &loc)
     {
         throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be " + want + ", got " +
-                            valueTypeName(args[i].type()), loc, i + 1);
+                            typeNameOf(args[i]), loc, i + 1);
     }
 
     CUFF_NOINLINE inline void expectArgCount(const char *fn, std::vector<Value> &args, size_t n, const SourceLocation &loc)
@@ -173,7 +173,7 @@ namespace cuff
             }
             if (!v.isList())
                 throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a str or a list of bytes, got " +
-                                    valueTypeName(v.type()), loc, i + 1);
+                                    typeNameOf(v), loc, i + 1);
             const std::vector<Value> &items = v.asList()->items;
             if (const size_t bad = appendByteItems(items, own_))
                 throwNotBytes(fn, i + 1, bad, items[bad - 1], loc);
@@ -354,7 +354,7 @@ namespace cuff
             return Value::makeNumber(static_cast<double>(args[0].asList()->items.size()));
         if (args[0].isMap())
             return Value::makeNumber(static_cast<double>(args[0].asMap()->size()));
-        throw TypeError("length() expects a str, list, or map, got " + valueTypeName(args[0].type()), loc);
+        throw TypeError("length() expects a str, list, or map, got " + typeNameOf(args[0]), loc);
     }
 
     inline Value nativeContains(std::vector<Value> &args, const SourceLocation &loc)
@@ -370,7 +370,7 @@ namespace cuff
         if (args[0].isMap())
         {
             if (!args[1].isStr())
-                throw TypeError("contains() on a map expects a str key, got " + valueTypeName(args[1].type()), loc);
+                throw TypeError("contains() on a map expects a str key, got " + typeNameOf(args[1]), loc);
             return Value::makeBool(args[0].asMap()->has(args[1].asStrData()));
         }
         const std::string &hay = expectStr("contains", args, 0, loc);

@@ -540,6 +540,13 @@ namespace cuff
         return false;
     }
 
+    // Whether a word can be the type that a declaration begins with: the name of a type, or one that a class could have.
+    inline bool namesType(const std::string &word)
+    {
+        TypeKind kind;
+        return (word[0] >= 'A' && word[0] <= 'Z') || builtinTypeFromName(word, kind);
+    }
+
     struct DeclarationStmt
     {
         TypeSpec type;

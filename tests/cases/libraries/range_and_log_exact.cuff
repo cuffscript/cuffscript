@@ -1,0 +1,42 @@
+use DLC:list
+use DLC:math
+
+note: a whole number of decimal steps reaches the end, although 0.3 / 0.1 is a little less than 3
+print(list_range(0, 0.3, 0.1), list_range(4.5, 4.2, -0.1), list_range(-0.3, 0.3, 0.1))
+note: and the last item is then the end itself, although 7 * 0.1 is a little more than 0.7
+list tenths = list_range(0, 0.7, 0.1)
+print(length(tenths), tenths[8] is 0.7, 7 * 0.1 is 0.7)
+note: an end that no whole number of steps reaches is still left out
+print(list_range(0, 0.35, 0.1), list_range(0, 0.2999, 0.1), list_range(1, 9.999, 3))
+print(list_range(0, 5e-324, 5e-324) is [0, 5e-324], length(list_range(9007199254740990, 9007199254740992)))
+note: whole numbers are exact, so an end between two steps is not reached however large the numbers are
+print(length(list_range(4000000000000000, 4000000000000000.5)), length(list_range(-4000000000000000, -4000000000000000.5)))
+note: the first item is the start, even when the end is the next number after it
+print(list_range(1, 1.0000000000000002)[1] is 1, list_range(0.1, 0.10000000000000002, 0.1)[1] is 0.1)
+number shortfalls = 0
+loop repeat number i = 1 ~ 400 do:
+    list xs = list_range(0, i / 10, 0.1)
+    if length(xs) is not i + 1 or xs[i + 1] is not i / 10 do:
+        shortfalls = shortfalls + 1
+    end
+end
+print(shortfalls)
+
+note: the logarithm of a whole power of the base is that whole number
+print(math_log(243, 3) is 5, math_log(1000, 10) is 3, math_log(536870912, 2) is 29, math_log(0.125, 2) is -3, math_log(1, 7) is 0)
+number misses = 0
+loop repeat number base = 2 ~ 36 do:
+    number power = 1
+    number exponent = 0
+    loop while power <= 9007199254740992 do:
+        if math_log(power, base) is not exponent do:
+            misses = misses + 1
+        end
+        power = power * base
+        exponent = exponent + 1
+    end
+end
+print(misses, math_round(math_log(10, 3), 12), math_log(5, 0.5) < -2)
+
+note: and that of a number a little off such a power is not
+print(math_log(243.00000000001, 3) > 5, math_log(242.99999999999, 3) < 5)

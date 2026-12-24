@@ -1,0 +1,6 @@
+note: E4-025 -- the program ends where the number outgrows a double, not where it is used
+number big = 1
+loop repeat number i = 1 ~ 400 do:
+    big = big * 10
+end
+print("unreachable")

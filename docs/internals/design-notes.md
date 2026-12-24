@@ -19,6 +19,8 @@ measurements and the alternatives that were tried.
   version. Only `DLC:hash` and `DLC:pack`, which are defined on bytes, count bytes. [14, 17]
 - **A position or a range bound must be a whole number.** `list[2.5]` nearly always means that the calculation is wrong; rounding it would hide the
   mistake behind a plausible answer. [18]
+- **A number is always finite.** An operator, a library function or a host whose result is not gets an error where it happens. An infinity
+  would travel on and turn into "not a number" far from the mistake, and a program has no use for it that an error does not serve better. [95]
 - **Every name is bound in one form, `TYPE NAME`, and stored into in one form, `PLACE = value`.** 4.x had a spelling for each place a name can be
   bound. Each was small, and the sum was a language learnt a form at a time. [62]
 - **A variable keeps its type, and `any` is the only way out.** No unions, nullable types or generics: each is a concept to learn for
@@ -35,6 +37,11 @@ measurements and the alternatives that were tried.
 - **`%` takes the sign of the divisor,** as `math_mod` does: the two must not differ, and it suits 1-based indexes that wrap around. [44]
 - **`loop each` walks a snapshot,** so a body that changes the list cannot disturb the loop. [58]
 - **A default argument is evaluated at each call.** Evaluating it once would share one list between calls. [58]
+- **Inside brackets a line break is a space,** and the indentation after it means nothing. The tokenizer applies the rule, so it holds for every
+  bracket there is and for those still to come. [95]
+- **A construct is a header and a body in one frame, `HEADER do: BODY end`.** It defines its header; `do:`, the body, `end` and their errors
+  are shared. Where a family has members, a word names the member (`loop KIND ...`) and only what follows it differs. A header is made of
+  parts that exist: a declaration, an expression, a place. A frame is made when a second construct needs it, not before. [62, 95]
 - **A spelling that was removed is an error with a hint.** The worst result of a change of syntax is an old program that still runs and does
   something else. [56]
 
@@ -63,6 +70,8 @@ measurements and the alternatives that were tried.
 - **`Error` is an ordinary class, and engine errors are objects of it.** A program catches, extends and raises both in the same way. [52]
 - **A budget cannot be caught.** `or_else` does not stop `E6-001` and `E6-002`, so a script cannot swallow its own kill switch. [22]
 - **An error is drawn at the part that is wrong:** the argument, the index or the name, rather than the call or the statement. [61, 84]
+- **A hint is something that can be done.** It names the library a function is in or the `self.` a field lacks; where the engine does not know
+  what was meant, there is none. [95]
 
 ### Tasks
 
@@ -128,6 +137,8 @@ measurements and the alternatives that were tried.
   bounds it. A list of names is looked through while it is short and has a table beside it once it is long. [93]
 - **Line ends are not part of a program.** A line break inside a literal is one line feed however the file ends its lines, or the
   same script would give other results after a checkout on Windows. [93]
+- **A calculation gives the same digits on every processor.** Compilers join a product and a sum into one instruction that rounds once where there
+  is one, so a sum that adds to a product goes through `arith::product`. The functions of the C library, such as `sin` and `pow`, are the system's own. [95]
 - **Numbers are read and written with the C library.** `std::to_chars` is faster and brings 233 KB of tables into a static Windows build. [88]
 - **Plain functions, not one closure type each, are registered** by a library, and code that runs once for a request or an error is
   compiled for size (`CUFF_COLD`). Each lambda that captures something costs a copy of `std::function`'s machinery. [79, 88, 89]
@@ -154,7 +165,7 @@ measurements and the alternatives that were tried.
   whitespace and be stable; anything else is refused and left as it was. Rules can be wrong; a refused file costs a report, a
   changed program costs a bug. [91]
 - **The formatter keeps every line where it is.** Line numbers are what an error report and `err.line` name, and the engine allows
-  a line break only in some places, so joining or wrapping lines would change both. [91]
+  a line break only inside brackets, so joining or wrapping lines would change both. [91]
 - **The repository is formatted by its own formatter,** and a test fails on a program that is not, so the house style is one set
   of rules and not a habit. [91]
 - **One version for everything, set in one place.** The programs are thin over the engine, so a number of their own would say

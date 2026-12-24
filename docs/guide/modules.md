@@ -51,6 +51,7 @@ Hello, Ann! 0
 - The folder is resolved against the folder of the **running script**, wherever the `use` appears: a module that loads another module writes the path as if it were in the
   script's own folder, not its own. `./` at the front is the usual way to write it, but `use ratio from lib` means the same as `use ratio from ./lib`.
 - The path may contain `..` as long as the place it ends up in is still inside the allowed area (see the sandbox below).
+- A folder whose name has a space or a letter that is not English goes in quotes: `use ratio from "./my lib"`. [What a path without quotes can hold](../reference/language.md#92-your-own-modules-use--from-) is in the reference.
 - A `use` statement stays on one line.
 
 ## What loading does

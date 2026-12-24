@@ -1,0 +1,48 @@
+1 E4-002 undefined function 'str_upper'
+   it comes from a library: add 'use DLC:string'
+2 E4-002 undefined function 'file_read'
+   it comes from a library: add 'use DLC:filesystem'
+3 E4-002 undefined function 'nothing_like_this'
+   check the spelling; the functions of a module are there after its `use`
+4 E4-001 undefined variable 'score'
+   inside a method a field is written `self.score`
+5 E4-001 cannot assign to undefined variable 'score'
+   inside a method a field is written `self.score`
+6 E4-001 undefined variable 'items'
+   inside a method a field is written `self.items`
+7 E4-002 undefined function 'add_points'
+   a method of the same object is called as `self.add_points(...)`
+8 E4-001 undefined variable 'size'
+   the default value of a field can use no variables; give the field its value in `init`
+9 E4-031 unknown type 'string'
+   the types are number, str, boolean, list, map, match, pattern, object, empty, any, and the classes, whose names start with a capital letter
+10 E4-031 'number' is a type, not a class
+   `isa` and `extends` take a class; `type_of(value) is "number"` tests for a type
+11 E4-031 unknown class 'Ghost'
+   declare it with `class Ghost do: ... end` at the top level of a file, and check the spelling
+12 E4-003 cannot change constant 'MAX'
+13 E4-003 cannot change constant 'MAX'
+14 E4-003 cannot change constant 'LIMITS'
+15 E4-003 cannot change constant 'LIMITS'
+16 E4-003 cannot change constant 'LIMITS'
+17 E4-003 cannot change constant 'BEST'
+18 E4-003 cannot change constant 'BEST'
+19 E4-001 cannot assign to undefined variable 'missing'
+   declare it first, for example 'number missing = 0'
+20 E4-001 undefined variable 'missing'
+21 E4-001 undefined variable 'missing'
+E4-005 'remove' requires a list or map, got str
+1 E4-005 list index must be a number (1-based)
+2 E4-005 cannot index into a Player value
+3 E4-005 cannot slice a Player value
+4 E4-005 unary '-' requires a number, got Player
+5 E4-005 cannot compare Player and number with '<'
+6 E4-005 length() expects a str, list, or map, got Player
+7 E4-005 list_sum() requires a list of numbers, found a Player
+8 E4-005 list_sort() expects argument 1 to be a list, got Player
+9 E4-005 to_number() cannot convert a Player to a number
+10 E4-005 find() expects argument 2 to be a pattern, got Player
+11 E4-005 cannot add Player and number
+12 E4-002 'value' is a Player, not a function
+13 E4-005 map keys are strings — cannot index with a Player
+14 E4-005 str index must be a number (1-based)

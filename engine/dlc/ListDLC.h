@@ -1,8 +1,11 @@
 #pragma once
 
+#include "../common/Arithmetic.h"
 #include "DLCCommon.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace cuff
 {
@@ -80,7 +83,7 @@ namespace cuff
             throw KeyError(where + " has no key " + utf8::quoted(key), loc, "every item needs the key that the list is sorted by");
         }
         if (!item.isObject())
-            throw TypeError("list_sort_by() sorts a list of maps or objects, and item " + std::to_string(at + 1) + " is a " + valueTypeName(item.type()), loc, 1,
+            throw TypeError("list_sort_by() sorts a list of maps or objects, and item " + std::to_string(at + 1) + " is " + withArticle(item), loc, 1,
                             "a list of numbers or of strings is sorted by list_sort()");
         const ObjectData &object = *item.asObject();
         for (size_t k = 0; k < object.cls->fields.size() && k < object.fields.size(); ++k)
@@ -94,6 +97,14 @@ namespace cuff
             return object.fields[k];
         }
         throw CuffRuntimeError(ErrorCode::UnknownMember, where + ": class '" + object.cls->name + "' has no field '" + utf8::clip(key, utf8::kQuotedChars) + "'", loc);
+    }
+
+    // A program has no NaN, but a list that its host made can: it is neither before nor after any number, so a list with one
+    // has no order.
+    CUFF_NOINLINE inline void requireOrder(const char *fn, const Value &v, const SourceLocation &loc)
+    {
+        if (v.isNumber() && std::isnan(v.asNumber()))
+            throw ValueError(std::string(fn) + "() cannot order a list that contains NaN", loc);
     }
 
     inline void registerListDLC(std::unordered_map<std::string, NativeFn> &reg)
@@ -112,9 +123,8 @@ namespace cuff
                                           { return v.isStr(); });
             if (allNumbers)
             {
-                if (std::any_of(src.begin(), src.end(), [](const Value &v)
-                                { return std::isnan(v.asNumber()); }))
-                    throw ValueError("list_sort() cannot order a list that contains NaN", loc);
+                for (const Value &v : src)
+                    requireOrder("list_sort", v, loc);
                 std::sort(out->items.begin(), out->items.end(), [](const Value &a, const Value &b)
                           { return a.asNumber() < b.asNumber(); });
             }
@@ -144,9 +154,10 @@ namespace cuff
                 const Value &v = sortKeyOf(src[i], key, i, loc);
                 const bool first = i == 0;
                 if ((!v.isNumber() && !v.isStr()) || (!first && v.type() != order[0].first->type()))
-                    throw TypeError("list_sort_by() needs all numbers or all strings to sort by; the type of " + utf8::quoted(key) + " is " + valueTypeName(v.type()) + " in item " +
-                                        std::to_string(i + 1) + (first ? "" : " and " + valueTypeName(order[0].first->type()) + " in item 1"),
+                    throw TypeError("list_sort_by() needs all numbers or all strings to sort by; the type of " + utf8::quoted(key) + " is " + typeNameOf(v) + " in item " +
+                                        std::to_string(i + 1) + (first ? "" : " and " + typeNameOf(*order[0].first) + " in item 1"),
                                     loc);
+                requireOrder("list_sort_by", v, loc);
                 order.emplace_back(&v, i);
             }
             std::sort(order.begin(), order.end(), [](const auto &a, const auto &b)
@@ -187,7 +198,7 @@ namespace cuff
             {
                 if (!items[i].isStr())
                     throw TypeError("list_join() requires every element to be a str (index " + std::to_string(i + 1) +
-                                        " is a " + valueTypeName(items[i].type()) + ") — use to_str() first",
+                                        " is " + withArticle(items[i]) + ") — use to_str() first",
                                     loc);
                 total += (i ? sep.size() : 0) + items[i].asStr().size();
                 ensureStringSize(total, loc);
@@ -267,10 +278,10 @@ namespace cuff
             for (const auto &v : expectList("list_sum", args, 0, loc).items)
             {
                 if (!v.isNumber())
-                    throw TypeError("list_sum() requires a list of numbers, found a " + valueTypeName(v.type()), loc);
+                    throw TypeError("list_sum() requires a list of numbers, found " + withArticle(v), loc);
                 total += v.asNumber();
             }
-            return Value::makeNumber(total);
+            return Value::makeNumber(checkedResult("list_sum", total, "result is too large to represent", loc));
         };
 
         reg["list_average"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
@@ -283,10 +294,10 @@ namespace cuff
             for (const auto &v : items)
             {
                 if (!v.isNumber())
-                    throw TypeError("list_average() requires a list of numbers, found a " + valueTypeName(v.type()), loc);
+                    throw TypeError("list_average() requires a list of numbers, found " + withArticle(v), loc);
                 total += v.asNumber();
             }
-            return Value::makeNumber(total / static_cast<double>(items.size()));
+            return Value::makeNumber(checkedResult("list_average", total, "found a sum that is too large to represent", loc) / static_cast<double>(items.size()));
         };
 
         // Flattens exactly one level; nested lists inside child lists are preserved.
@@ -316,25 +327,33 @@ namespace cuff
             expectArgRange("list_range", args, 2, 3, loc);
             double start = expectNumber("list_range", args, 0, loc);
             double end = expectNumber("list_range", args, 1, loc);
-            if (!std::isfinite(start) || !std::isfinite(end))
-                throw ValueError("list_range() requires finite numbers", loc);
             double step = start <= end ? 1.0 : -1.0;
             if (args.size() == 3)
             {
                 step = expectNumber("list_range", args, 2, loc);
-                if (!std::isfinite(step) || step == 0.0)
-                    throw ValueError("list_range()'s step must be a non-zero finite number", loc);
+                if (step == 0.0)
+                    throw ValueError("list_range()'s step must not be 0", loc);
             }
             auto out = std::make_shared<ValueList>();
             if ((step > 0 && start > end) || (step < 0 && start < end))
                 return Value::makeList(std::move(out));
-            double count = std::floor((end - start) / step) + 1;
+            // Decimal steps are rounded, so a whole number of them can miss the end by the rounding of the numbers that
+            // go into it (0.3 / 0.1 is a little less than 3). That counts as reaching it, and the last item is the end.
+            // Whole numbers are not rounded.
+            const double span = end - start;
+            const double whole = std::round(span / step);
+            const double rounding = (std::fabs(start) + std::fabs(end) + std::fabs(span)) * std::numeric_limits<double>::epsilon();
+            const bool rounded = start != std::floor(start) || step != std::floor(step);
+            const bool reaches = rounded && std::fabs(arith::product(whole, step) - span) <= rounding;
+            const double count = (reaches ? whole : std::floor(span / step)) + 1;
             if (!(count <= static_cast<double>(limits::kMaxCollectionItems)))
                 throw CuffRuntimeError(ErrorCode::SizeLimitExceeded, "collection exceeds the maximum allowed size", loc);
             size_t n = static_cast<size_t>(count);
             out->items.reserve(n);
             for (size_t i = 0; i < n; ++i)
-                out->items.push_back(Value::makeNumber(start + static_cast<double>(i) * step));
+                out->items.push_back(Value::makeNumber(start + arith::product(static_cast<double>(i), step)));
+            if (reaches && n > 1)
+                out->items.back() = Value::makeNumber(end);
             return Value::makeList(std::move(out));
         };
     }

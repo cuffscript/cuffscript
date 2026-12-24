@@ -161,11 +161,11 @@ namespace cuff::fmt
     {
         TokenType type = TokenType::EOF_TOKEN;
         bool first = false;  // the first token of its row
+        bool close = false;  // written right after the token before it
         bool member = false; // a word after '.', whatever it is elsewhere
         bool unary = false;  // a '-' that is a sign
         bool path = false;   // part of the path of `use NAME from path`
         bool tight = false;  // a ':' or '~' written without spaces around it
-        bool place = false;  // before the '=' of an assignment
     };
 
     inline bool isOpen(TokenType t) { return t == TokenType::LPAREN || t == TokenType::LBRACKET || t == TokenType::LBRACE; }
@@ -197,8 +197,8 @@ namespace cuff::fmt
         }
     }
 
-    // A keyword that ends a statement wherever it stands (a member name is not one).
-    inline bool is(const Tok &t, TokenType type) { return t.type == type && !t.member; }
+    // Whether the word is a keyword: the name of a member and a part of a path are not.
+    inline bool is(const Tok &t, TokenType type) { return t.type == type && !t.member && !t.path; }
 
     // Classifies every token: what a word after a dot is, which minus is a sign, where a `use` path runs, and which
     // brackets, colons and tildes are written tight.
@@ -208,13 +208,17 @@ namespace cuff::fmt
         for (size_t r = 0; r < sc.rows.size(); ++r)
         {
             bool first = true;
+            size_t end = 0; // of the piece before
             for (const Piece &p : sc.rows[r].pieces)
             {
+                const bool close = !first && p.begin == end;
+                end = p.end;
                 if (p.comment)
                     continue;
                 Tok t;
                 t.type = p.type;
                 t.first = first;
+                t.close = close;
                 first = false;
                 toks.push_back(t);
             }
@@ -227,13 +231,16 @@ namespace cuff::fmt
         for (size_t i = 0; i < toks.size(); ++i)
         {
             Tok &t = toks[i];
-            const Tok *prev = i > 0 && !t.first ? &toks[i - 1] : nullptr;
-            if (t.first)
+            // A row that begins inside brackets goes on with the statement.
+            const Tok *prev = i > 0 && !(t.first && open.empty()) ? &toks[i - 1] : nullptr;
+            if (!prev)
                 inUse = inPath = false;
             if (prev && prev->type == TokenType::DOT && !prev->path && isWord(t.type))
                 t.member = true;
-            if (inPath && is(t, TokenType::END))
+            if (prev && prev->path && !t.close)
                 inUse = inPath = false;
+            if (t.type == TokenType::STRING)
+                inUse = inPath = false; // a path in quotes is one token like any other text
             t.path = inPath;
             if (is(t, TokenType::USE))
                 inUse = true;
@@ -269,49 +276,11 @@ namespace cuff::fmt
             else if (toks[i].type == TokenType::TILDE && !open.empty() && toks[open.back()].type == TokenType::LBRACKET)
             {
                 const size_t lb = open.back();
-                const bool index = !toks[lb].first && lb > 0 && endsOperand(toks[lb - 1]);
+                const bool index = lb > 0 && !(toks[lb].first && open.size() == 1) && endsOperand(toks[lb - 1]);
                 const size_t rb = match[lb];
                 if (index && rb > i)
                     toks[i].tight = single(lb + 1, i) && single(i + 1, rb);
             }
-        }
-
-        // The engine decides that a statement is an assignment by looking for '=' outside brackets; a change of
-        // indentation inside the brackets before it ends that search. Mark the tokens of each assignment's target.
-        int depth = 0;
-        for (size_t i = 0; i < toks.size(); ++i)
-        {
-            const Tok &t = toks[i];
-            const bool start = (t.first && depth == 0) ||
-                               (i >= 2 && toks[i - 1].type == TokenType::COLON && is(toks[i - 2], TokenType::DO) && !t.first);
-            if (start && (t.type == TokenType::IDENTIFIER || t.type == TokenType::SELF || t.type == TokenType::DOT) &&
-                !(t.type == TokenType::IDENTIFIER && i + 2 < toks.size() && toks[i + 1].type == TokenType::IDENTIFIER &&
-                  toks[i + 2].type == TokenType::ASSIGN))
-            {
-                int d = 0;
-                for (size_t k = i; k < toks.size(); ++k)
-                {
-                    const Tok &u = toks[k];
-                    if (k > i && u.first && d == 0)
-                        break;
-                    if (is(u, TokenType::END) || is(u, TokenType::ELSE) || is(u, TokenType::OR_ELSE))
-                        break;
-                    if (isOpen(u.type))
-                        ++d;
-                    else if (isClose(u.type))
-                        --d;
-                    else if (u.type == TokenType::ASSIGN && d == 0)
-                    {
-                        for (size_t m = i; m < k; ++m)
-                            toks[m].place = true;
-                        break;
-                    }
-                }
-            }
-            if (isOpen(t.type))
-                ++depth;
-            else if (isClose(t.type) && depth > 0)
-                --depth;
         }
         return toks;
     }
@@ -320,7 +289,9 @@ namespace cuff::fmt
     inline int gap(const Tok &a, const Tok &b)
     {
         if (b.path)
-            return !a.path || ((isWord(a.type) || a.type == TokenType::NUMBER) && (isWord(b.type) || b.type == TokenType::NUMBER));
+            return a.path ? 0 : 1;
+        if (a.path)
+            return 1;
         if (b.type == TokenType::COMMA || b.type == TokenType::COLON)
             return 0;
         if (a.type == TokenType::COMMA)
@@ -429,7 +400,6 @@ namespace cuff::fmt
         std::vector<int> brackets; // for each open bracket, the indentation of the row it was opened on
         bool pendingElse = false;
         int statementIndent = 0;
-        int previousIndent = 0;
         size_t ti = 0;
 
         auto bodyIndent = [&]()
@@ -456,18 +426,13 @@ namespace cuff::fmt
             {
                 const Tok &t = toks[ti];
                 if (!brackets.empty())
-                {
                     indent = brackets.back() + (isClose(t.type) ? 0 : kIndent);
-                    if (t.place)
-                        indent = std::max(indent, previousIndent);
-                }
                 else
                 {
                     const bool closes = (is(t, TokenType::END) || is(t, TokenType::ELSE)) && !blocks.empty() && blocks.back().multi;
                     indent = closes ? blocks.back().header : bodyIndent();
                     statementIndent = indent;
                 }
-                previousIndent = indent;
             }
 
             std::string &out = line.code;

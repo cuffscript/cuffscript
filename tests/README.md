@@ -26,7 +26,7 @@ Both `cases/` and `errors/` are divided by the part of the language a test is ab
 | `collections` | place, assignment, add, remove, postfix, list_literal, map_literal, map_entry | Lists and maps: indexing, slices, places to any depth, `add`, `remove`, assignment, the order of map keys. |
 | `control` | if, loop | Decisions, the three loops, `stop` and `skip`, the round a loop works from. |
 | `functions` | function, parameter, return, global, await_statement, call_args | Functions, defaults, typed parameters, `global`, `pure`, `async` and `await`, and what a call may do. |
-| `errors` | or_else, fail | Errors as objects, `or_else` on one statement and on a block, `fail`, and which errors can be caught. |
+| `errors` | or_else, fail | Errors as objects, `or_else` on one statement and on a block, `fail`, which errors can be caught, and what a message and its hint say. |
 | `classes` | class, member, field, with, super_call | Classes, `extends`, `private`, `self` and `super`, `isa`, `with`, built-in methods, JSON. |
 | `modules` | use, path | `use ... from`, `use DLC:`, loading once, paths and the root directory. |
 | `text` | pattern, element, atom, token, set, one_of, group, named_group, quantifier | Patterns and the seven text functions, Unicode text. |

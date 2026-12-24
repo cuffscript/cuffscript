@@ -149,9 +149,9 @@ namespace cuff
                 for (size_t k = 0; k < items.size(); ++k)
                     if (!items[k].isStr())
                         throw TypeError(std::string(fn) + "() expects format item " + std::to_string(k + 1) + " to be a str, got " +
-                                            valueTypeName(items[k].type()), loc, 1);
+                                            typeNameOf(items[k]), loc, 1);
             }
-            throw TypeError(std::string(fn) + "() expects argument 1 to be a str or a list of str, got " + valueTypeName(spec.type()), loc, 1);
+            throw TypeError(std::string(fn) + "() expects argument 1 to be a str or a list of str, got " + typeNameOf(spec), loc, 1);
         }
 
         [[noreturn]] CUFF_COLD inline void badNumber(const char *fn, const Field &field, bool single, size_t number, const Value &value,
@@ -159,7 +159,7 @@ namespace cuff
         {
             const std::string label = valueLabel(single, number, field);
             if (!value.isNumber())
-                throw TypeError(std::string(fn) + "() expects " + label + " to be a number, got " + valueTypeName(value.type()), loc, 2);
+                throw TypeError(std::string(fn) + "() expects " + label + " to be a number, got " + typeNameOf(value), loc, 2);
             const double d = value.asNumber();
             if (field.kind == Kind::Float)
                 throw ValueError(std::string(fn) + "() " + label + " is " + formatCuffNumber(d) + ", too large for a 32-bit float (about 3.4e38 at most)",
@@ -184,7 +184,7 @@ namespace cuff
                                          " is " + messageText(items[bad - 1]), loc, 2);
             }
             else if (!value.isStr())
-                throw TypeError(std::string(fn) + "() expects " + label + " to be a str or a list of bytes, got " + valueTypeName(value.type()), loc, 2);
+                throw TypeError(std::string(fn) + "() expects " + label + " to be a str or a list of bytes, got " + typeNameOf(value), loc, 2);
             const std::string &bytes = value.isStr() ? value.asStr() : own;
             if (field.kind == Kind::Bytes)
                 throw ValueError(std::string(fn) + "() " + label + " is " + std::to_string(bytes.size()) + " bytes long, not " + std::to_string(field.size),
@@ -412,7 +412,7 @@ namespace cuff
         [[noreturn]] CUFF_COLD inline void badValues(const Value &values, size_t want, const SourceLocation &loc)
         {
             if (!values.isList())
-                throw TypeError("pack_encode() expects argument 2 to be a list of values, got " + valueTypeName(values.type()), loc, 2);
+                throw TypeError("pack_encode() expects argument 2 to be a list of values, got " + typeNameOf(values), loc, 2);
             throw ValueError("pack_encode() was given " + std::to_string(values.asList()->items.size()) + " value(s), but the format has " +
                                  std::to_string(want) + " field(s) that take one", loc, 2, "a pad field takes no value");
         }
@@ -467,7 +467,7 @@ namespace cuff
             format.requireValue("pack_decode", loc);
             const Value &data = args[1];
             if (!data.isStr() && !data.isList())
-                throw TypeError("pack_decode() expects argument 2 to be a str or a list of bytes, got " + valueTypeName(data.type()), loc, 2);
+                throw TypeError("pack_decode() expects argument 2 to be a str or a list of bytes, got " + typeNameOf(data), loc, 2);
             const size_t have = data.isStr() ? data.asStr().size() : data.asList()->items.size();
             const long long position = args.size() == 3 ? expectWhole("pack_decode", args, 2, loc) : 1;
             if (position < 1 || static_cast<unsigned long long>(position - 1) > have || have - static_cast<size_t>(position - 1) < format.bytes())

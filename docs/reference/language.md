@@ -55,7 +55,24 @@ Strings and comments may contain any Unicode text; everything else is ASCII. The
 
 ### 1.2 Lines, blocks and indentation
 
-A statement is written on one line. The exception is inside brackets: the elements of a list or map literal and the arguments of a call may continue over several lines between their opening and closing bracket, and a list or map literal may end with a trailing comma (a call or a parameter list may not). A line cannot end in the middle of an expression after an operator: `number x = 1 +` is a syntax error. A block statement (`if`, `loop`, `with`, `func`, `class`, and the
+A statement is written on one line. The exception is inside brackets: from an opening `(`, `[` or `{` to its closing one a line break counts as a space, whatever the brackets are for: a call, a list, a map, an index, a parameter list or a part of an expression. A long condition is therefore put into parentheses:
+
+```cuff
+number age = 30
+boolean member = true
+if (age >= 18
+    and member) do:
+        print("welcome")
+end
+```
+
+```output
+welcome
+```
+
+A line inside brackets may be indented in any way: only the first line of a statement counts for the blocks. Outside brackets a line cannot end in the middle of an expression: `number x = 1 +` is a syntax error. A list or map literal may end with a trailing comma; a call or a parameter list may not.
+
+A block statement (`if`, `loop`, `with`, `func`, `class`, and the
 `or_else` handler) opens with `do:` at the end of its header line, holds a body of further
 statements, and is closed by `end`. Every block needs its own `end`; a missing or surplus `end` is a
 syntax error.
@@ -77,7 +94,7 @@ end
   enclosing block uses is rejected too (`inconsistent indentation`). `end` still closes the block; indentation does not.
 - An empty body needs no indentation: `end` (or `else`) may follow the `do:` line directly.
 - *One-line form:* when a block's body and its `end` fit on the header's line, no indentation is
-  needed (`if x is 1 do: print("one") end`, `func twice(number x) do: return x * 2 end`). Only a class may have an empty body on one line
+  needed (`if x is 1 do: print("one") end`, `func twice(number x) do: return x * 2 end`). A body on the header's line is one statement or none
   (`class Oops extends Error do: end`).
 - Blank lines are ignored, and so are lines that hold only spaces or tabs, whether the file uses LF or CRLF line endings;
   such a line is not checked against the indentation of the block around it.
@@ -95,7 +112,7 @@ endnote
 ```
 
 A multi-line comment ends at the **first occurrence of the word `endnote`, wherever it appears**,
-even in the middle of a line. What follows the word on its line depends on where the comment began. After a comment
+even in the middle of a line. A longer word that contains it, such as `legendnote` or `endnotes`, does not end the comment. What follows the word on its line depends on where the comment began. After a comment
 that began a line, the rest is ignored. After one that began behind code, the statement goes on, as if the comment
 were not there:
 
@@ -161,7 +178,7 @@ function of your own with the name of a built-in replaces it.
 | Type | Holds | Falsy when |
 | :--- | :--- | :--- |
 | `any` | A value of any type, `empty` included (only a variable, parameter, field or loop variable has this type; a value never does) | as the value it holds |
-| `number` | An IEEE-754 double | `0` |
+| `number` | An IEEE-754 double, always a finite one (section 4.2) | `0` |
 | `str` | UTF-8 text | the empty string |
 | `boolean` | `true` or `false` | `false` |
 | `list` | An ordered sequence of values | it has no elements |
@@ -251,7 +268,8 @@ executes, so a constant declared in a branch that never runs is never checked.
 
 A constant can have any of the types above, and none of them accepts an assignment to the constant's own name. What else is
 protected depends on the type: a number, a string and a boolean have nothing else to protect, a list is read-only through every
-name (below), and a map is protected only through the constant's own name.
+name, and a map or an object is protected only through the constant's own name. A `constant` field of a class protects its value
+in the same way, once `init` has returned.
 
 **Constant lists.** `constant list PRIMES = [2, 3, 5, 7]` creates a read-only list. `add`,
 `remove` and an assignment to one of its elements are errors (`E4-003`). The value is copied when the constant is created,
@@ -260,9 +278,11 @@ belongs to that list, so it follows the value into other variables and function 
 protection is shallow: a list or map stored inside the constant list can still be changed unless it
 was itself declared constant.
 
-**Constant maps.** `CONFIG["key"] = ...` and `remove "key" from CONFIG` are errors (`E4-003`) when `CONFIG` is a
-constant map, but the map itself is not frozen: another variable that was given the same map can still change it, and the constant then
-shows the change. Copy with `copy(CONFIG)` when a program needs a map that is independent of the constant.
+**Constant maps and objects.** Nothing can be changed through the name of a constant that holds a map or an object, at any depth: when
+`CONFIG` is a constant map, `CONFIG["key"] = ...`, `remove "key" from CONFIG` and `add 443 to CONFIG["ports"]` are all errors (`E4-003`), and so
+is `PLAYER.score = 1` when `PLAYER` is a constant object. The map or object itself is not frozen: another variable that was given it, a
+method of the object, or a [`with` block](classes.md#the-with-block) on it can still change it, and the constant then shows the change. Copy with `copy(CONFIG)` when a program needs a map
+that is independent of the constant.
 
 ```cuff
 list source = [1, 2, 3]
@@ -305,13 +325,17 @@ There is no `==` or `!=`; equality is `is` and `is not` (section 4.4). Compariso
 joins two lists into a new list. Any other combination, such as `"a" + 1`, is an error (`E4-005`);
 convert explicitly with `to_str` or `to_number`.
 
+**A number is always finite.** There is no infinity and no "not a number". A result of `+`, `-`, `*`, `/` or `**` that is too large
+for a double, which holds up to about 1.8 × 10<sup>308</sup>, is an error (`E4-025`) at the operator, and so is such a result of a library
+function. A result too close to zero becomes `0`.
+
 `%` is the remainder of a division and takes the sign of the divisor: `-7 % 3` is `2` and `7 % -3`
 is `-2`, so `x % n` stays from `0` up to `n` for a positive `n`. It is the operator form of
-`math_mod`. A remainder by zero is `E4-006`; one that is not a finite number is `E4-025`.
+`math_mod`. A remainder by zero is `E4-006`.
 
 `**` raises to a power, is the operator form of `math_pow`, and groups to the right: `2 ** 10` is
-`1024`, `9 ** 0.5` is `3` and `2 ** 3 ** 2` is `2 ** 9`. `0 ** -1` is `E4-006`; a negative base with a
-fractional exponent, or a result too large to represent, is `E4-025`.
+`1024`, `9 ** 0.5` is `3` and `2 ** 3 ** 2` is `2 ** 9`. `0 ** -1` is `E4-006`, and a negative base with a
+fractional exponent is `E4-025`.
 
 ```cuff
 print(7 % 3, -7 % 3, 2 ** 10, 2 ** 3 ** 2, -2 ** 2)
@@ -431,8 +455,9 @@ Each is specified, with its results and its failure values, in [patterns](patter
 
 `f"Hello, {name}! 1 + 1 = {1 + 1}"` evaluates each `{expression}` and inserts its display form
 (section 2). Write `{{` and `}}` for literal braces. An expression inside braces uses single quotes
-for string literals, because a double quote would end the f-string: `f"year {res['year']}"`. An
-error inside the braces is reported at the line of the f-string.
+for string literals, because a double quote would end the f-string: `f"year {res['year']}"`. Braces inside such a string are
+part of it (`f"{braces['}']}"`). A double quote that the expression cannot do without, as in a pattern literal, is written `\"`:
+`f"{count(text, p\"[num]\")} digits"`. An error inside the braces is reported at the line of the f-string.
 
 ---
 
@@ -455,8 +480,8 @@ A slice (`x[1~2]`) and the result of a call (`f()`) are not places.
 | `remove at [position] from [place]` | Removes the element at that position of the list. |
 | `remove [value] from [place]` | Removes the first element of the list that is equal to the value (`E4-015` if there is none); from a map, it deletes the key (a missing key is ignored). |
 
-Every step before the last is only *read*, so these statements change the collection that the place leads to, in place, and every name that refers to it sees the change. On a constant
-collection they are errors (`E4-003`).
+Every step before the last is only *read*, so these statements change the collection that the place leads to, in place, and every name that refers to it sees the change. What a
+constant refuses (`E4-003`) is in section 3.3.
 
 ```cuff
 list grid = [[1], [2]]
@@ -626,8 +651,8 @@ number total = add_numbers(2, 3)
 
 - A function is declared with `func [name]([parameters]) do:` followed by an indented body and
   `end`, or on one line: `func twice(number x) do: return x * 2 end`.
-- Functions are declared at the top level of a program or module (or in a block of it). Declaring one inside another
-  function or a method is an error (`E4-018`).
+- Functions are declared at the top level of a program or module (or in a block of it: such a function exists once its
+  declaration has run). Declaring one inside another function or a method is an error (`E4-018`).
 - A call is `name(arguments)`. It is a statement on its own line or an expression. It does not use
   `do:`. Calling a name that is not defined is an error (`E4-002`).
 - Declarations are **hoisted**: a function may be called above the line that declares it. Two functions of one
@@ -808,7 +833,9 @@ print(visits)                   note: 5
 
 A module's top-level variables are copied into the program that loads it, and its functions are
 registered globally (section 9.2). A function from a module follows the same rule as any other: to read
-a variable its module defined at the top level, it bridges the name first.
+a variable its module defined at the top level, it bridges the name first. The variables are copied when the module's code has
+finished, so a function that bridges one works once `use` has completed; called by the module's own top-level code, it finds the
+name undefined (`E4-001`). Pass the value as an argument there.
 
 ---
 
@@ -930,8 +957,7 @@ use DLC:string, DLC:list, DLC:json    note: several on one line, comma-separated
 - Every entry in a list needs its own `DLC:` prefix, and a `use` statement stays on one line.
 - Loading a library twice is harmless. An unknown library is an error (`E5-004`) whose hint lists the
   available ones.
-- The libraries are `math`, `string`, `time`, `random`, `list`, `map`, `convert`, `json`, `network`
-  and `filesystem` (section 10).
+- The libraries are listed in the [library reference](dlc/README.md).
 
 ### 9.2 Your own modules (`use ... from ...`)
 
@@ -939,7 +965,14 @@ use DLC:string, DLC:list, DLC:json    note: several on one line, comma-separated
 use greetings from ./lib
 ```
 
-loads the file `./lib/greetings.cuff`.
+loads the file `./lib/greetings.cuff`. Written like this, the path ends at the first space and is made of English letters, digits,
+`_`, `-`, `.` and `/`. A folder with any other sign in its name, or one that begins with a digit that a letter follows, as `2x` does, is written in quotes, as a `str` literal:
+
+```cuff
+use greetings from "./my lib"
+```
+
+Either way the separator is `/` on every system, and a backslash is `E2-001`. An `or_else` may follow, as after any statement.
 
 - The path is relative to the directory of the running script and must stay inside it, or inside the
   directory the host configured as the root. An absolute path or one that escapes is an error
@@ -993,7 +1026,7 @@ These three are always available, like the functions of section 10.2.
 
 ### 10.4 Method calls on built-in values
 
-A built-in function whose first argument is the value it works on can also be written as a method of that value: `value.name(other arguments)` runs the function with `value` as its first argument.
+A function that takes the value it works on as its first argument can also be written as a method of that value: `value.name(other arguments)` runs the function with `value` as its first argument. The functions that are always available and those of `DLC:string`, `DLC:list`, `DLC:map`, `DLC:math` and `DLC:json` have such methods.
 
 ```cuff
 use DLC:string, DLC:list
@@ -1008,19 +1041,18 @@ HELLO
 ```
 
 - The method name is the function name without its library prefix: `str_upper(s)` is `s.upper()`, `list_sort(xs)` is `xs.sort()`, `map_keys(m)` is `m.keys()`, `math_round(x, d)` is `x.round(d)`. `length`, `contains` and `index_of` keep their names, and the conversions are `x.to_str()`, `x.to_number()`, `x.to_boolean()` and `x.to_json()`.
-- The text functions are methods too (`text.find(p"[num]+")`), and `copy` is a method of lists, maps and objects.
+- The text functions are methods too (`text.find(p"[num]+")`), `copy` is a method of lists, maps and objects, and `type_of` of every value.
 - A method needs the library of its function, loaded with `use DLC:...`, just as the function does. Without it the call is `E4-033` and the hint names the library.
-- A function that has no receiver (`math_min`, `random_*`, `time_*`, `file_*`, `network_*`) is not a method.
+- A function with no such value (`math_min`, `list_range`) is not a method, and neither is a function of any other library (`random_*`, `csv_*`, `hash_*`, `path_*`, `file_*` and so on).
 - The function form always works as well. The [function index](functions.md) lists both forms.
 
 ### 10.5 Library reference
 
 Each library has its own page in the [library reference](dlc/README.md), and
-[all functions](functions.md) are indexed in one place. Names follow `library_verb`. The libraries are
-`math`, `string`, `time`, `random`, `list`, `map`, `convert`, `json`, `network` and `filesystem`.
+[all functions](functions.md) are indexed in one place. Names follow `library_verb`.
 
-A host can switch `DLC:network` and `DLC:filesystem` off, and nothing a library does can leave the sandbox described in
-[section 9.2](#92-your-own-modules-use--from-). Both act on the outside world and are described together with their
+A host can switch `DLC:network` and `DLC:filesystem` off. A library reaches files only inside the sandbox described in
+[section 9.2](#92-your-own-modules-use--from-) and in the folders that the host adds to it (`--allow-read`, `--allow-write`). Both act on the outside world and are described together with their
 risks in [Running untrusted scripts](../guide/untrusted-scripts.md); [the rules for libraries](dlc/README.md#libraries-that-reach-outside-the-program) say what a switched-off library does.
 
 ---

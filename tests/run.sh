@@ -247,7 +247,11 @@ printf 'print(args())\nexit(length(args()))\n' >"$CLI_DIR/args.cuff"
 printf 'print([input(), input()])\n' >"$CLI_DIR/input.cuff"
 cli_case "a folder is not a script" 1 "Cannot open file '$CLI_DIR'" "$CLI_DIR"
 cli_case "a file that is not there" 1 "Cannot open file '$CLI_DIR/none.cuff'" "$CLI_DIR/none.cuff"
+cli_case "an empty file name" 1 "Cannot open file ''" ""
 cli_case "a name with Korean and a space" 0 "ok" "$CLI_DIR/한글 폴더/스크립트.cuff"
+printf 'str NAME = "imported"\n' >"$CLI_DIR/한글 폴더/module.cuff"
+printf 'use module from "./한글 폴더"\nprint(NAME)\n' >"$CLI_DIR/use.cuff"
+cli_case "a module in a folder with a Korean name and a space" 0 "imported" "$CLI_DIR/use.cuff"
 cli_case "a file name after --" 0 "ok" -- "$CLI_DIR/한글 폴더/스크립트.cuff"
 CLI_STDIN='print("from stdin")' cli_case "the script from stdin (-)" 0 "from stdin" -
 cli_case "an unknown option" 2 "unknown option '--nope'" --nope

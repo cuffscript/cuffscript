@@ -317,6 +317,7 @@ static int runCli(int argc, char *argv[])
     bool debugMode = false;
     bool onlyPaths = false; // after "--" every argument is a file name, even one that starts with '-'
     std::string path;
+    bool fromFile = false; // else the program is read from standard input
     cuff::Engine::Options options;
 
     for (size_t i = 0; i < args.size(); ++i)
@@ -366,8 +367,8 @@ static int runCli(int argc, char *argv[])
 
         // The first argument that is not an option is the script; every one after it is the script's own (args()),
         // even one that looks like an option.
-        if (arg != "-")
-            path = arg;
+        fromFile = arg != "-";
+        path = arg;
         options.arguments.assign(args.begin() + static_cast<std::ptrdiff_t>(i) + 1, args.end());
         break;
     }
@@ -375,7 +376,7 @@ static int runCli(int argc, char *argv[])
     std::string source;
     std::string scriptDir = ".";
 
-    if (!path.empty())
+    if (fromFile)
     {
         // As the engine reads a path it is given: UTF-8 (on Windows through the wide form, so a name outside the
         // ANSI code page opens too).

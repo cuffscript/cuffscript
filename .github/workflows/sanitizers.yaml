@@ -87,7 +87,8 @@ jobs:
     # The machine reaches the same result by more than one route. The suite runs on a build that looks every name up at
     # run time (ordinary code only takes that route for its unusual names) and on one that jumps between instructions
     # through a switch (what a compiler without labels as values gets), and random programs are run through all three
-    # builds, which must agree on every one (docs/contributing/testing.md).
+    # builds, which must agree on every one (docs/contributing/testing.md). The switch build may also join a product and a
+    # sum into one instruction (-mfma), as every compiler does for ARM, and must print the same digits.
     other-routes:
         needs: ignore
         if: needs.ignore.outputs.skip != 'true'
@@ -103,7 +104,7 @@ jobs:
                 run: |
                     make
                     g++ -std=c++17 -O2 -DNDEBUG -DCUFF_DYNAMIC_NAMES -o cuffc-dynamic main.cpp
-                    g++ -std=c++17 -O2 -DNDEBUG -DCUFF_VM_SWITCH -o cuffc-switch main.cpp
+                    g++ -std=c++17 -O2 -mfma -DNDEBUG -DCUFF_VM_SWITCH -o cuffc-switch main.cpp
 
             -   name: Run the test suite with every name looked up at run time
                 shell: bash

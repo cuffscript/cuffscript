@@ -288,7 +288,11 @@ int main()
     expectSnippet("unfinished statement before blank lines", "number x = 1 +\n\n\nprint(2)\n",
                   "number x = 1 +", "              ^");
     expectSnippet("unclosed parenthesis", "print(1)\nnumber y = (1 + 2\nprint(3)\n",
-                  "number y = (1 + 2", "                 ^");
+                  "number y = (1 + 2", "                 ^ expected ')' to close grouped expression (got 'print' on line 3)");
+    expectSnippet("unclosed call before a comment and CRLF", "print(f(1), 2 note: two\r\n\r\nnumber x = 1\r\n",
+                  "print(f(1), 2 note: two", "                       ^ expected ')' to close function call (got 'number' on line 3)");
+    expectSnippet("a comma left out between lines", "list xs = [\n    1\n    2\n]\n", "    1", "     ^ expected ']' to close list literal (got '2' on line 3)");
+    expectSnippet("unclosed index of a place", "list xs = [1]\nxs[1 = 2\n", "xs[1 = 2", "     ^");
     expectSnippet("unfinished statement, CRLF", "number x = 1\r\nnumber y =\r\nprint(2)\r\n",
                   "number y =", "          ^");
 

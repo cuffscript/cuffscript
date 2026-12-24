@@ -438,14 +438,16 @@ class CuffScriptIDE:
         return ""
 
     def _set_window_icon(self):
-        icon_path = self.base_dir / "assets" / "cuffscript_symbol_512.png"
-        if not icon_path.is_file():
-            return
-        try:
-            self.app_icon = tk.PhotoImage(master=self.root, file=str(icon_path))
-            self.root.iconphoto(True, self.app_icon)
-        except (OSError, tk.TclError):
-            self.app_icon = None
+        """The program's icon: packed beside the program, or in the repository's assets/."""
+        self.app_icon = None
+        for folder in (self.base_dir, self.base_dir.parent):
+            icon_path = folder / "assets" / "cuffscript_symbol_512.png"
+            try:
+                self.app_icon = tk.PhotoImage(master=self.root, file=str(icon_path))
+                self.root.iconphoto(True, self.app_icon)
+                return
+            except (OSError, tk.TclError):
+                continue
 
     def _build_menu(self):
         menubar = tk.Menu(self.root)
@@ -2938,7 +2940,7 @@ class CuffScriptIDE:
         )
         self.doc_container = tk.Frame(editor_pane, background="#ffffff")
         self.doc_container.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-        self.paned.add(editor_pane, minsize=180)
+        self.paned.add(editor_pane, minsize=180, stretch="always")
         self._build_find_bar(editor_pane)
         self.select_document(self._create_document())
 
@@ -3176,7 +3178,7 @@ class CuffScriptIDE:
         self.terminal_menu.add_command(label="Clear", command=self.clear_output)
         self._build_problems_body(output_frame)
         self._style_bottom_tabs()
-        self.paned.add(output_frame, minsize=135)
+        self.paned.add(output_frame, height=250, minsize=135, stretch="never")
 
     def _build_problems_body(self, output_frame):
         self.problems_body = tk.Frame(output_frame, background="#1e1e1e")
@@ -3932,8 +3934,8 @@ class CuffScriptIDE:
                                 if found < 0:
                                     break
                                 after = found + 7
-                                if after >= length or not self._is_ident_part(
-                                    source[after]
+                                if not self._is_ident_part(source[found - 1]) and not self._is_ident_part(
+                                    source[after : after + 1]
                                 ):
                                     end_marker = after
                                     break

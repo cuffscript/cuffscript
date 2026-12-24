@@ -11,3 +11,6 @@ a-b
 1 100
 true
 5 5
+007 ab..| a a
+number str boolean list map empty pattern
+Point Task match str

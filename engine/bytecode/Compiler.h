@@ -1982,7 +1982,7 @@ namespace cuff::bc
                 emit(Op::Raise, static_cast<uint16_t>(collection ? RaiseKind::ConstantCollection : RaiseKind::ConstantAssign), 0, 0, 0, node);
                 return false;
             }
-            if (!staticRoot || (root.constant && !collection) || (kind_ != Proto::Kind::Function && touches))
+            if (!staticRoot || root.constant || (kind_ != Proto::Kind::Function && touches))
             {
                 emit(Op::PlaceChk, x, 0, 0, root.operand, node);
                 return true;

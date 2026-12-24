@@ -183,7 +183,7 @@ namespace cuff
 
             while (!s.atEnd())
             {
-                if (s.peek(0) == 'e' && s.peek(1) == 'n' && s.peek(2) == 'd' && s.peek(3) == 'n' && s.peek(4) == 'o' && s.peek(5) == 't' && s.peek(6) == 'e' && !isAlphaNum(s.peek(7)))
+                if (!isAlphaNum(s.peek(-1)) && s.peek(0) == 'e' && s.peek(1) == 'n' && s.peek(2) == 'd' && s.peek(3) == 'n' && s.peek(4) == 'o' && s.peek(5) == 't' && s.peek(6) == 'e' && !isAlphaNum(s.peek(7)))
                 {
                     for (int i = 0; i < 7; ++i)
                         s.advance();
@@ -510,11 +510,13 @@ namespace cuff
     // and INDENT / DEDENT where the indentation changes, and records on every token whether a space came before it
     // (for the colon rule) and how deeply its line is indented (for the rule that a body is indented one level).
     // Comments (`note:` to the end of the line, `note:` on a line of its own to `endnote`) and blank lines give
-    // nothing. Blocks are closed by `end`; the indentation is checked, not used to close them.
+    // nothing. Blocks are closed by `end`; the indentation is checked, not used to close them. Inside brackets of any kind
+    // a line break is a space: it gives no token, and the indentation after it means nothing.
     class Tokenizer
     {
     public:
-        explicit Tokenizer(const std::string &src) : state_(src) {}
+        // `insideBrackets`: the text is what stands between the braces of an f-string.
+        explicit Tokenizer(const std::string &src, bool insideBrackets = false) : state_(src), depth_(insideBrackets) {}
 
         std::vector<Token> tokenize()
         {
@@ -562,14 +564,21 @@ namespace cuff
                         continue;
                     }
 
+                    atLineStart = false;
+                    state_.pendingSpaceBefore = depth_ > 0;
+                    if (depth_ > 0)
+                    {
+                        pendingNewline = false;
+                        continue;
+                    }
+
                     if (pendingNewline)
                     {
                         tokens.emplace_back(TokenType::NEWLINE, "\\n", endOfStatement, false);
                         pendingNewline = false;
                     }
 
-                    int currentIndent = indentStack.top();
-                    if (indent > currentIndent)
+                    if (indent > indentStack.top())
                     {
                         indentStack.push(indent);
                         tokens.emplace_back(TokenType::INDENT, "", state_.here(), false, indent);
@@ -586,9 +595,6 @@ namespace cuff
                             throw SyntaxError("inconsistent indentation", state_.here());
                         }
                     }
-
-                    atLineStart = false;
-                    state_.pendingSpaceBefore = false;
                     continue;
                 }
 
@@ -649,6 +655,22 @@ namespace cuff
                 }
 
                 tokens.push_back(scanOperator(state_));
+                switch (tokens.back().type)
+                {
+                case TokenType::LPAREN:
+                case TokenType::LBRACKET:
+                case TokenType::LBRACE:
+                    ++depth_;
+                    break;
+                case TokenType::RPAREN:
+                case TokenType::RBRACKET:
+                case TokenType::RBRACE:
+                    if (depth_ > 0)
+                        --depth_;
+                    break;
+                default:
+                    break;
+                }
                 state_.pendingSpaceBefore = false;
             }
 
@@ -656,12 +678,12 @@ namespace cuff
             // end of the text itself.
             const SourceLocation eof = pendingNewline ? endOfStatement : state_.here();
 
-            if (pendingNewline || (!tokens.empty() && !tokens.back().is(TokenType::NEWLINE)))
+            if (depth_ == 0 && (pendingNewline || (!tokens.empty() && !tokens.back().is(TokenType::NEWLINE))))
             {
                 tokens.emplace_back(TokenType::NEWLINE, "\\n", eof, false);
             }
 
-            while (indentStack.top() > 0)
+            while (depth_ == 0 && indentStack.top() > 0)
             {
                 indentStack.pop();
                 tokens.emplace_back(TokenType::DEDENT, "", eof, false, 0);
@@ -676,6 +698,7 @@ namespace cuff
         static constexpr size_t kReserveTokensMax = size_t(1) << 20;
 
         ScanState state_;
+        int depth_; // how many brackets are open
 
         bool isCommentAhead() const
         {

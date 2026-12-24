@@ -40,9 +40,9 @@ struct Engine::Outcome
 | `Outcome run(const std::string& source, const std::string& scriptDir = ".")` | Parses and runs one piece. `scriptDir` is the folder that `use ... from` resolves against. It returns when the piece and every [task](language.md#65-asynchronous-functions-and-tasks) it started have finished. The pieces of one engine are one program: a piece may not declare again a function, class or top-level variable that an earlier one declared (`E2-010`, `E4-038` for a class). |
 | `Outcome run(std::string&& source, const std::string& scriptDir = ".")` | The same, taking the text instead of copying it. A program can be as large as the [source limit](limits.md), so prefer this form for big text. |
 | `Outcome run(const SourceRef& text, const std::string& scriptDir)` | Runs text that the caller also keeps (a shell keeps its entries for history). |
-| `Outcome call(const std::string& function, std::vector<Value> arguments = {})` | Calls a function an earlier `run` declared and gives its value in `Outcome::value`. The arguments are checked as a script's call is checked (`E4-010`, `E4-030`), and default values fill in the missing ones. An `async` function runs to its end, as `await f()` does; tasks the function starts have finished when `call` returns. |
+| `Outcome call(const std::string& function, std::vector<Value> arguments = {})` | Calls a function an earlier `run` declared and gives its value in `Outcome::value`. The arguments are checked as a script's call is checked (`E4-010`, `E4-030`), a number that is not finite is `E4-025`, and default values fill in the missing ones. An `async` function runs to its end, as `await f()` does; tasks the function starts have finished when `call` returns. |
 | `std::optional<Value> get(const std::string& variable) const` | The value of a variable of the program's top level, or nothing when there is no such variable. A list, map or object is shared with the program. |
-| `Outcome set(const std::string& variable, Value value)` | Assigns to a top-level variable as a script would: its type and `constant` are respected (`E4-020`, `E4-003`). A name the program does not have is declared as `any`. A name that is not an identifier, or is reserved, is `E4-025`. |
+| `Outcome set(const std::string& variable, Value value)` | Assigns to a top-level variable as a script would: its type and `constant` are respected (`E4-020`, `E4-003`). A name the program does not have is declared as `any`. A name that is not an identifier, or is reserved, is `E4-025`, and so is a number that is not finite. |
 | `void addFunction(const std::string& name, HostFunction function)` | Makes `function` callable from scripts as `name(...)`, from the next piece that runs, for as long as the engine lasts. See [host functions](#host-functions). |
 | `size_t collectCycles()` | Frees, now, the lists, maps and objects that refer only to each other, and gives how many there were. The engine does this by itself while a program runs; see [memory](#memory). |
 | `void reset()` | Forgets everything the program declared and starts again with the same options and host functions. |
@@ -90,6 +90,10 @@ for a wrong number of arguments):
 | `void expectCount(size_t n)`, `void expectCount(size_t lo, size_t hi)` | Exactly `n` arguments, or from `lo` to `hi` (`E4-010`). |
 | `double number(size_t i)`, `const std::string& str(size_t i)`, `const ValueList& list(size_t i)`, `const ValueMap& map(size_t i)`, `bool boolean(size_t i)` | Argument `i` as that type: `E4-005` when it is another type, `E4-010` when there is no argument `i`. |
 | `[[noreturn]] void fail(const std::string& message)` | Ends the call with `E4-042`, "`name() failed: message`", which a script can catch with `or_else`. |
+
+A number that a host function returns must be finite, as every number of a program is; infinity or "not a number" is reported as
+`E4-042`. The numbers inside a list or a map that the host hands in are not looked at one by one, so it is up to the host to keep
+them finite. A library function that cannot work with such a number (`to_json`, `list_sort`) reports it with `E4-025`.
 
 A `std::exception` the function lets out is reported the same way, with its `what()` as the message; `std::bad_alloc` is `E6-003`. A function of
 the program with the same name is the one a call reaches, as for the library functions, and a library loaded later does not replace a host

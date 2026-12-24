@@ -152,10 +152,10 @@ _This table is generated from the engine's library tables by `tools/docs.py`. Ch
 | [`split`](builtins.md) | always available | `split` |
 | [`str_char_code`](dlc/string.md) | `DLC:string` | `char_code` |
 | [`str_ends_with`](dlc/string.md) | `DLC:string` | `ends_with` |
-| [`str_from_char_code`](dlc/string.md) | `DLC:string` |  |
+| [`str_from_char_code`](dlc/string.md) | `DLC:string` | `from_char_code` |
 | [`str_lower`](dlc/string.md) | `DLC:string` | `lower` |
-| [`str_pad_left`](dlc/string.md) | `DLC:string` |  |
-| [`str_pad_right`](dlc/string.md) | `DLC:string` |  |
+| [`str_pad_left`](dlc/string.md) | `DLC:string` | `pad_left` |
+| [`str_pad_right`](dlc/string.md) | `DLC:string` | `pad_right` |
 | [`str_repeat`](dlc/string.md) | `DLC:string` | `repeat` |
 | [`str_starts_with`](dlc/string.md) | `DLC:string` | `starts_with` |
 | [`str_trim`](dlc/string.md) | `DLC:string` | `trim` |
@@ -173,5 +173,5 @@ _This table is generated from the engine's library tables by `tools/docs.py`. Ch
 | [`to_number`](builtins.md) | always available | `to_number` |
 | [`to_str`](dlc/convert.md) | `DLC:convert` |  |
 | [`to_str`](builtins.md) | always available | `to_str` |
-| [`type_of`](builtins.md) | always available |  |
+| [`type_of`](builtins.md) | always available | `type_of` |
 <!-- END GENERATED: function-index -->

@@ -4,7 +4,7 @@ The words this documentation uses in a particular way, in alphabetical order. Ea
 
 **any.** The type of a variable, parameter, field or loop variable that accepts a value of every type, `empty` included. See [variables](language.md#31-declaring-a-variable).
 
-**AST (abstract syntax tree).** The tree the parser builds from the tokens of a program, and that the interpreter walks to run it. `cuffc --ast` prints it. See [Architecture](../internals/architecture.md).
+**AST (abstract syntax tree).** The tree the parser builds from the tokens of a program, and that the engine compiles to [bytecode](../internals/bytecode.md). `cuffc --ast` prints it. See [Architecture](../internals/architecture.md).
 
 **async function.** A function declared `async func`. Calling it without `await` starts a task (see **task**) and gives a `Task` at once; `await f()` runs it on the spot. See [tasks](language.md#65-asynchronous-functions-and-tasks).
 
@@ -14,7 +14,7 @@ The words this documentation uses in a particular way, in alphabetical order. Ea
 
 **budget.** A limit a host puts on a run: `--max-steps` and `--timeout`. A run that exhausts it stops with `E6-001` or `E6-002`, which cannot be caught. Budgets are off unless set. See [`cuffc`](cuffc.md#options).
 
-**builtin.** A function that is always available without `use`: `print`, `input`, `type_of`, `to_number`, `to_str`, `to_boolean`, `copy`, `pattern`, `length`, `contains`, `index_of`, `task_done` and the text functions `find`, `find_all`, `match`, `replace`, `replace_all`, `split` and `count`. See [built-in functions](builtins.md).
+**builtin.** A function that is always available without `use`, such as `print`, `length`, `to_number` and the text functions `find` and `replace`. See [built-in functions](builtins.md).
 
 **capture.** The part of a text that a group in a pattern matched, kept by `match`. Numbered captures come from `( )` and are counted from 1; named captures come from `<name:...>`. See [pattern syntax](patterns.md#22-extracting-1-based-indexed-captures-match).
 
@@ -30,7 +30,7 @@ The words this documentation uses in a particular way, in alphabetical order. Ea
 
 **display form.** How a value is turned into text by `print`, `to_str` and f-strings. See [types and values](language.md#2-types-and-values).
 
-**DLC library.** One of the libraries a program loads with `use DLC:name`: `math`, `string`, `list`, `map`, `convert`, `time`, `datetime`, `random`, `json`, `filesystem` and `network`. See [libraries](dlc/README.md).
+**DLC library.** One of the libraries a program loads with `use DLC:name`, such as `math`, `string` or `json`. See [libraries](dlc/README.md).
 
 **embedding (host).** Using the engine from another program. The program that does so is the host; it decides the options, the budgets and what happens to output. See [Embedding the engine](../guide/embedding.md).
 
@@ -92,7 +92,7 @@ The words this documentation uses in a particular way, in alphabetical order. Ea
 
 **quantifier.** The part of a pattern that says how many times the item before it repeats: `4`, `2~5`, `+`, `*`, `?`.
 
-**REPL / shell.** `cuffsh`, the interactive shell: it reads an entry, runs it in one long-lived session and prints the result. See [`cuffsh`](cuffsh.md).
+**REPL / shell.** `cuffsh`, the interactive shell: it reads an entry, runs it in one long-lived session and shows what it prints. See [`cuffsh`](cuffsh.md).
 
 **sandbox.** The folder that modules and `DLC:filesystem` may reach: the script's own folder, or the `--root` the host chose; for `DLC:filesystem` also what `--allow-read` and `--allow-write` add. See [Modules](../guide/modules.md#the-sandbox).
 

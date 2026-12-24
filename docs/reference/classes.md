@@ -36,17 +36,17 @@ Hello, I am Ann
 - A class is declared with `class NAME do: ... end`. Its body holds field declarations and method declarations, and nothing else.
 - A class name starts with a capital letter (`E4-039` otherwise).
 - A class is declared at the top level of a file, never inside a block or a function (`E4-036`). A class declared in a module is visible to the whole program once the module is loaded with `use`.
-- Classes and functions share one namespace: a class cannot have the name of a function, of another class or of the built-in `Error` (`E4-038`).
+- Classes and functions share one namespace: a class cannot have the name of a function, of another class or of a built-in class, `Error` or `Task` (`E4-038`).
 - Like functions, classes exist from the start of the program: a class may be used above the place where it is written, and `extends` may name a class that is declared further down.
 
 ## Fields
 
 A field is declared with the same words as a variable: `[constant] TYPE NAME = value`, with `private` in front for a private field.
 
-- The default value is worked out **again for every object**, so each object gets its own list or map. The default cannot use `self`.
+- The default value is worked out **again for every object**, so each object gets its own list or map. It can call functions and make objects, and can use neither `self` nor any variable: give a field that depends on one its value in `init`.
 - The set of fields is fixed. Reading or writing a field the class does not have is an error that names the fields it does have (`E4-033`), which catches a misspelt name.
 - A field keeps its declared type. The default value is checked as the object is made, and every later assignment is checked against the type (`E4-020`), whether it is written in `init`, in another method or outside the class. A field that holds values of different types is declared `any`, and so is a field that is `empty` until it is set, such as the `next` of a linked list (`any next = empty`).
-- A `constant` field is written in capitals like any constant (`E4-004` otherwise). It can be assigned while `init` runs and cannot be changed afterwards (`E4-003`).
+- A `constant` field is written in capitals like any constant (`E4-004` otherwise). It can be assigned while `init` runs and cannot be changed afterwards (`E4-003`); what it holds is protected as a [constant](language.md#33-constants)'s value is.
 - A field is read and written with a dot: `player1.name`, `player1.x = 5`. Inside a method it is always reached through `self`.
 - Fields are places, so assignment, `add` and `remove` work on them and on what they hold: `add item to self.items`, `self.grid[2][3] = 0`.
 
@@ -114,7 +114,7 @@ Rex barks
 - A method of the same name in the child **replaces** the parent's for objects of the child. There is no `override` word.
 - `super.name(arguments)` calls the parent's version on the same object. It is only available in a class that has a parent, and only in a method.
 - A child that does not define `init` uses its parent's. A child that defines `init` does not get the parent's automatically: call it with `super.init(...)` when it is needed.
-- A child cannot declare a field or method with the name of one of its fields.
+- A child cannot declare a field that its parent already has, and a field and a method cannot share a name, whichever of the two is inherited (`E4-037`).
 - A class cannot extend itself, directly or through its ancestors, and can only extend a class (`E4-032`). The depth of inheritance and the number of members are limited (see [limits](limits.md)).
 
 ## Private members
@@ -175,7 +175,7 @@ false false
 
 A name after `isa` that is not a class is `E4-031`.
 
-The names of the types (`number`, `str`, `list`, `map`, `boolean`, `match`, `pattern`, `object`, `empty`) and of the classes are read as types only where a type may stand. Anywhere else they are ordinary names, so a variable may be called `list` or `pattern`.
+The names of the types and of the classes are read as types only where a type may stand ([names](language.md#15-names-and-reserved-words)). Anywhere else they are ordinary names, so a variable may be called `list` or `pattern`.
 
 ## Objects are values
 

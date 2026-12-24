@@ -23,7 +23,7 @@ reg["my_func"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Valu
 ```
 
 - If it must always exist, add it to `registerBuiltins()`.
-- If its first argument is the value it works on (`str_upper(s)`, `list_sort(xs)`), also add one row to
+- If it is always available or belongs to the string, list, map, math or json library, and its first argument is the value it works on (`str_upper(s)`, `list_sort(xs)`), also add one row to
   `methodTable()` in `engine/dlc/MethodTable.h`: the method name (the function name without its library prefix), the function,
   the kinds of value it accepts and the library it comes from. That one row makes `s.upper()` work, produces the "undefined
   method" hint and fills the Method column of the function index. A function with no receiver (`math_min`, `random_*`) gets no row.
@@ -97,6 +97,16 @@ Extend the `Value` class in `engine/interpreter/Value.h`.
 
 
 ## 3. Adding a new statement or expression
+
+Look first for a frame that the new construct fits, and add to it:
+
+- A construct with a body is `HEADER do: BODY end`. It parses its own header; `BodyParser::parseBlock` reads `do:` and the body, and
+  `closeBlock` the `end`, with the same errors for all of them.
+- A new kind of loop is a word after `loop`: a branch in `LoopParser::parse` that reads what follows the word, a `LoopKind`, and its code in the
+  compiler. The body, `stop`, `skip` and the scope of the loop variable come with the frame.
+- A header is made of parts that exist: `TYPE NAME` (`DeclarationParser::parseDeclaredType`), an expression (`ExpressionParser::parse`), a place
+  (`PlaceParser::parse`).
+- Close a bracket with `ParserCore::consumeClosing`. Line breaks inside brackets need nothing: the tokenizer gives none.
 
 1. `engine/parser/ASTNodes.h`: define the new struct and add it to `StmtKind`/
    `ExprKind` and the matching `variant`.
@@ -278,7 +288,8 @@ the reported line and column always agree with the offset.
 
 The engine is standard C++17 with no third-party dependencies. The only code that
 touches the platform is isolated: `engine/net/HttpClient.h` (POSIX sockets, or
-WinSock behind `#ifdef _WIN32`) and the terminal code in `cli/` (`Platform.h`,
+WinSock behind `#ifdef _WIN32`), `engine/common/Attributes.h` (the stack, sleeping, waiting on sockets),
+`engine/common/PathSandbox.h` (file names and links), `engine/DesktopHardware.h`, and the terminal code in `cli/` (`Platform.h`,
 `Terminal.h`, `LineEditor.h`). Keep it that way: put anything platform-specific in
 its own header behind a macro and let the rest of the engine see a small interface,
 as `NetworkDLC.h` does with the HTTP client.
@@ -286,7 +297,7 @@ as `NetworkDLC.h` does with the HTTP client.
 - **No sockets.** Build with `-DCUFF_DISABLE_NETWORK` to leave out the HTTP client
   and its headers (`make EXTRA_CXXFLAGS=-DCUFF_DISABLE_NETWORK`, and the same
   variable works for `make wasm` and `Makefile.win`). `use DLC:network` still loads;
-  its functions fail with `DLCFeatureUnavailable` (E5-005). The four
+  its functions fail with `DLCFeatureUnavailable` (E5-005). The
   `tests/errors/libraries/network_*.cuff` cases exercise the client itself, so they are
   expected to fail in such a build.
 - **Leaving libraries out.** `-DCUFF_EXCLUDE_DLC_<NAME>` (`make EXCLUDE_DLC="..."`)
@@ -297,9 +308,9 @@ as `NetworkDLC.h` does with the HTTP client.
   exist in every build. Code outside a library must not call into it, or leaving
   it out would leave that code broken; see [Building](building.md#leaving-libraries-out).
 - **Paths from scripts.** Wherever text written in a script becomes a file system
-  path, use `std::filesystem::u8path()` rather than `std::filesystem::path(str)`,
+  path, use `pathOfUtf8()` rather than `std::filesystem::path(str)`,
   which reads the string in the ANSI code page on Windows and garbles non-ASCII
-  names. Paths the host hands in (`scriptDir`, `rootDir`) become paths through
+  names, and `utf8OfPath()` to turn one back into text ([code style](code-style.md#platform-code)). Paths the host hands in (`scriptDir`, `rootDir`) become paths through
   `hostPath()` in `engine/common/PathSandbox.h`: UTF-8, or ANSI on Windows when
   the string is not UTF-8.
 - **Text is UTF-8** everywhere inside the engine. Convert at the edge (a console, a
@@ -307,8 +318,7 @@ as `NetworkDLC.h` does with the HTTP client.
 - **Dispatch.** The machine jumps between instructions through a table of labels, which GCC and Clang provide as an
   extension, and through a standard `switch` on any other compiler. `-DCUFF_VM_SWITCH` builds the `switch` form everywhere;
   run the suite on it after changing `Interpreter::runLoop`, because it is the form a third compiler would get.
-- **Checking a change on other targets.** Run the suite under the sanitizers (see
-  `tests/README.md`), build the `CUFF_DISABLE_NETWORK` variant if you touched
+- **Checking a change on other targets.** Run the suite [under the sanitizers](testing.md#sanitizers), build the `CUFF_DISABLE_NETWORK` variant if you touched
   `NetworkDLC.h`. CI also runs `tests/run.ps1` on Windows, so a change to paths or
   the CLI is checked there.
 

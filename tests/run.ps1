@@ -231,7 +231,12 @@ $hangul = [string][char]0xD55C + [char]0xAE00 # "한글"
 $none = Join-Path $cliDir 'none.cuff'
 Invoke-CliCase 'a folder is not a script' 1 "Cannot open file '$cliDir'" @($cliDir)
 Invoke-CliCase 'a file that is not there' 1 "Cannot open file '$none'" @($none)
+Invoke-CliCase 'an empty file name' 1 "Cannot open file ''" @('')
 Invoke-CliCase 'a name with Korean and a space' 0 'ok' @($script)
+[System.IO.File]::WriteAllText((Join-Path $korean 'module.cuff'), "str NAME = `"imported`"`n", $Utf8)
+$useScript = Join-Path $cliDir 'use.cuff'
+[System.IO.File]::WriteAllText($useScript, "use module from `"./$(Split-Path -Leaf $korean)`"`nprint(NAME)`n", $Utf8)
+Invoke-CliCase 'a module in a folder with a Korean name and a space' 0 'imported' @($useScript)
 Invoke-CliCase 'a file name after --' 0 'ok' @('--', $script)
 Invoke-CliCase 'the script from stdin (-)' 0 'from stdin' @('-') 'print("from stdin")'
 Invoke-CliCase 'an unknown option' 2 "unknown option '--nope'" @('--nope')

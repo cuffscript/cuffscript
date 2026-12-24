@@ -34,13 +34,15 @@ namespace
     }
 
     void rejects(const std::string &name, const std::string &src, const std::string &code = "E2-001",
-                 const std::string &hint = "")
+                 const std::string &hint = "", const std::string &message = "")
     {
         Engine::Parsed r = Engine::parse(src, false);
         const bool codeOk = !r.success && contains(r.error, "[" + code + "]");
         check(codeOk, name + ": should fail with " + code + ", got: " + (r.success ? std::string("success") : r.error.substr(0, 200)));
         if (codeOk && !hint.empty())
             check(contains(r.error, "hint: " + hint), name + ": hint should be '" + hint + "', got: " + r.error.substr(0, 300));
+        if (codeOk && !message.empty())
+            check(contains(r.error, message), name + ": should say '" + message + "', got: " + r.error.substr(0, 300));
     }
 
     // The text with every line end written as `eol`.
@@ -72,6 +74,9 @@ int main()
                                   "pattern e = p\"a\"\nmatch f = empty\nobject g = empty\nempty h = empty\n");
     accepts("class type", kClass + "Box b = Box()\n");
     rejects("no initial value", "number n\n", "E2-001", "to declare 'n' write `number n = value`");
+    rejects("no initial value of an object", "Player p\n", "E2-001", "to declare 'p' write `Player p = value`");
+    for (const char *src : {"for i in [1] do:\n    print(i)\nend\n", "import math\n", "x = new Player()\n"})
+        check(!contains(Engine::parse(src, false).error, "to declare"), std::string("a word that is no type declares nothing: ") + src);
     accepts("type names as variables", "number list = 1\nnumber map = 2\nnumber str = 3\nnumber number = 4\n"
                                        "number pattern = 5\nnumber count = 6\nnumber find = 7\nprint(list + map + str + number + pattern + count + find)\n");
 
@@ -205,6 +210,52 @@ int main()
     rejects("unterminated pattern", "pattern p = p\"abc\n");
     accepts("p as a name", "number p = 1\nprint(p + 1)\n");
 
+    accepts("use and or_else", "use a from ./b or_else do: end\nif true do: use a from ./end/b-2/do else do: use a from ../x.y end\n");
+    rejects("a space in a path", "use a from ./my lib\n", "E2-001", "", "the path of a module cannot contain a space");
+    rejects("a space before a slash", "use a from ./b /c\n", "E2-001", "", "the path of a module cannot contain a space");
+    rejects("a use without a path", "use a from\nprint(1)\n", "E2-001", "", "expected the path of a folder after 'from'");
+    rejects("a space in a path, with what to write", "use a from ./my lib\n", "E2-001", "write a path with a space in quotes, for example \"./my lib\"");
+    accepts("a path in quotes", "use a from \"./my lib\"\nuse a from \"./\xEB\x8F\x84\xEA\xB5\xAC\" or_else do: end\n");
+    rejects("an empty path in quotes", "use a from \"\"\n", "E2-001", "", "expected the path of a folder after 'from'");
+    rejects("a backslash in a path in quotes", "use a from \"..\\\\lib\"\n", "E2-001", "write it with forward slashes", "the path of a module cannot contain a backslash");
+    rejects("a word after a path in quotes", "use a from \"./lib\" b\n", "E2-001", "", "expected the end of the line after the statement");
+    rejects("a path in an f-string", "use a from f\"./lib\"\n", "E2-001", "", "expected the path of a folder after 'from'");
+    rejects("a module with its extension", "use a.cuff from ./lib\n", "E2-001", "", "expected 'from' after the name of the module");
+    rejects("a string without an end in an f-string", "print(f\"{it's}\")\n", "E2-001", "", "unterminated string literal in f-string");
+    rejects("a brace without an end in an f-string", "print(f\"{'}'\")\n", "E2-001", "", "unterminated '{' in f-string");
+    rejects("a bracket closed too often", "print(f\"{1)\n  2}\")\n", "E2-001", "", "unexpected ')'");
+
+    for (const char *src : {"print(true and not false)\n", "if not true do: print(1) end\n", "boolean b = not true\n"})
+        rejects(std::string("not as a negation: ") + src, src, "E2-001", "`not` only follows `is`; to negate a condition write `!`, for example `!ready`");
+
+    // ---- line breaks inside brackets: a break is a space, whatever the brackets are for ----------------------------
+    for (const std::string src : {"func f(number a, number b = (1 + 2)) do: return a end\n",
+                                  "print(-(1 + 2) * f(3, xs[1], xs[1 ~ 2], m[\"a\"]), [1, [2], {\"a\": 1, \"b\": {}}])\n",
+                                  "xs[f(1) + 1] = {\"a\": (!true or false)}\n",
+                                  "add (1 + 2) to m[\"a\"][f()]\nremove at (1) from o.items[(2)]\n",
+                                  "if (a is 1 and !(b isa Box)) do: print(\"a\".upper()) end\n",
+                                  "loop repeat number i = (1) ~ (n - 1) do: print(await go(i)) end\n"})
+    {
+        accepts("on one line", src);
+        const std::string plain = tokensOf(src);
+        int depth = 0;
+        for (const cuff::Token &t : cuff::Tokenizer(src).tokenize())
+        {
+            const bool closes = t.value == ")" || t.value == "]" || t.value == "}";
+            if (depth > 0 && t.value != ":")
+                for (const char *gap : {"\n", "\r\n\r\n        ", " note: here ( [\n  ", "\n    note:\n  )\n    endnote\n\t"})
+                {
+                    const std::string broken = std::string(src).insert(static_cast<size_t>(t.location.offset), gap);
+                    check(tokensOf(broken) == plain && Engine::parse(broken, false).success, "a line break inside brackets: " + broken);
+                }
+            depth += t.value == "(" || t.value == "[" || t.value == "{" ? 1 : closes ? -1 : 0;
+        }
+    }
+    rejects("a line break before the colon of a map entry", "print({\"a\"\n: 1})\n", "E2-001", "", "space before ':' is not allowed");
+    rejects("a line break after a closed bracket", "print(1)\n + 2\n");
+    rejects("a bracket open at the end", "if true do:\n    print((1 + 2)\n", "E2-001", "", "expected ')' to close function call (got end of file)");
+    rejects("a bracket open before the end of a block", "if true do:\n    print([1, 2)\nend\n", "E2-001", "", "expected ']' to close list literal (got ')')");
+
     // ---- removed syntax, with the hint that says what to write ----------------------------------------------------
     rejects("find from", "print(find \"[num]\" from t)\n", "E2-001", "use find(text, p\"[num]\")");
     rejects("find from global", "print(find \"[num]\" from t g)\n", "E2-001", "use find_all(text, p\"[num]\")");
@@ -239,6 +290,7 @@ int main()
     rejects("declared twice with another type", "number x = 1\nstr x = \"a\"\n", "E2-010");
     rejects("declared again in a nested block", "number x = 1\nif true do:\n    number x = 2\nend\n", "E2-010");
     rejects("a parameter declared again", "func f(number a) do:\n    number a = 1\nend\n", "E2-010");
+    rejects("two parameters of one name", "func f(number a, str a) do:\nend\n", "E2-010");
     rejects("a loop variable declared again", "number i = 0\nloop repeat number i = 1 ~ 3 do:\n    print(i)\nend\n", "E2-010");
     rejects("a loop element declared again", "str c = \"\"\nloop each str c in \"ab\" do:\n    print(c)\nend\n", "E2-010");
     rejects("an error name declared again", "any e = 0\nprint(1) or_else as Error e do:\n    print(e)\nend\n", "E2-010");

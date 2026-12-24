@@ -1,0 +1,154 @@
+note: what a constant protects: its name, a list it holds (from any name, but not what lies inside the list), and
+note: everything that is reached through its name when it holds a map or an object; a constant field does the same
+
+class Box do:
+    number v = 1
+    list items = [1]
+    map tags = {"a": [1]}
+end
+class Holder do:
+    constant list CL = [1, [2], {"a": 1}]
+    constant map CM = {"a": [1], "b": {"c": 1}}
+    constant any CO = empty
+    func init() do:
+        self.CO = Box()
+    end
+end
+
+func variable(str what) do:
+    constant list KL = [1, [2], {"a": 1}]
+    constant map KM = {"a": [1], "b": {"c": 1}}
+    constant any KO = Box()
+    if what is "list" do:
+        KL[1] = 5
+    else if what is "add to list" do:
+        add 5 to KL
+    else if what is "remove from list" do:
+        remove 1 from KL
+    else if what is "list in list" do:
+        KL[2][1] = 5
+        add 6 to KL[2]
+        remove "a" from KL[3]
+        return KL
+    else if what is "map" do:
+        KM["z"] = 5
+    else if what is "remove from map" do:
+        remove "a" from KM
+    else if what is "list in map" do:
+        KM["a"][1] = 5
+    else if what is "add to list in map" do:
+        add 5 to KM["a"]
+    else if what is "remove from map in map" do:
+        remove "c" from KM["b"]
+    else if what is "field" do:
+        KO.v = 5
+    else if what is "add to field" do:
+        add 5 to KO.items
+    else if what is "remove from field" do:
+        remove at 1 from KO.tags["a"]
+    else if what is "another name" do:
+        map same = KM
+        add 5 to same["a"]
+        any thing = KO
+        thing.v = 7
+        add 8 to thing.items
+        return [KM, KO.v, KO.items]
+    end
+    return "changed"
+end
+
+func field(Holder h, str what) do:
+    if what is "list" do:
+        h.CL[1] = 5
+    else if what is "add to list" do:
+        add 5 to h.CL
+    else if what is "remove from list" do:
+        remove 1 from h.CL
+    else if what is "list in list" do:
+        h.CL[2][1] = 5
+        add 6 to h.CL[2]
+        remove "a" from h.CL[3]
+        return h.CL
+    else if what is "map" do:
+        h.CM["z"] = 5
+    else if what is "remove from map" do:
+        remove "a" from h.CM
+    else if what is "list in map" do:
+        h.CM["a"][1] = 5
+    else if what is "add to list in map" do:
+        add 5 to h.CM["a"]
+    else if what is "remove from map in map" do:
+        remove "c" from h.CM["b"]
+    else if what is "field" do:
+        h.CO.v = 5
+    else if what is "add to field" do:
+        add 5 to h.CO.items
+    else if what is "remove from field" do:
+        remove at 1 from h.CO.tags["a"]
+    else if what is "another name" do:
+        map same = h.CM
+        add 5 to same["a"]
+        any thing = h.CO
+        thing.v = 7
+        add 8 to thing.items
+        return [h.CM, h.CO.v, h.CO.items]
+    end
+    return "changed"
+end
+
+list ways = ["list", "add to list", "remove from list", "list in list", "map", "remove from map", "list in map",
+    "add to list in map", "remove from map in map", "field", "add to field", "remove from field", "another name"]
+loop each str way in ways do:
+    any a = variable(way) or_else as Error e do:
+        a = e.code
+    end
+    any b = field(Holder(), way) or_else as Error e do:
+        b = e.code
+    end
+    print(f"{way}: {a} {b}")
+end
+
+note: a constant list stays read-only under any other name
+func change(list l, str what) do:
+    if what is "item" do:
+        l[1] = 9
+    else if what is "last item" do:
+        l[-1] = 9
+    else if what is "add" do:
+        add 9 to l
+    else if what is "remove" do:
+        remove 1 from l
+    else if what is "remove at" do:
+        remove at 1 from l
+    end
+    return l
+end
+constant list PRIMES = [2, 3, 1]
+list alias = PRIMES
+loop each str what in ["item", "last item", "add", "remove", "remove at"] do:
+    any given = change(PRIMES, what) or_else as Error e do:
+        given = e.code
+    end
+    any held = change([alias][1], what) or_else as Error e do:
+        held = e.code
+    end
+    print(f"{what}: {given} {held} {change([2, 3, 1], what)}")
+end
+alias[1] = 9 or_else as Error e do:
+    print(e.message)
+end
+print(PRIMES)
+
+note: the same at the top level, where a variable is reached another way, and through a bridge
+constant map BASE = {"a": [1]}
+add 5 to BASE["a"] or_else as Error e do:
+    print(e.message)
+end
+func bridged() do:
+    global BASE
+    remove 1 from BASE["a"]
+end
+bridged() or_else as Error e do:
+    print(e.message)
+end
+print(BASE)

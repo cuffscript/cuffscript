@@ -369,6 +369,7 @@ namespace cuff
         std::vector<Proto *> snapshotProtos_;
         static constexpr size_t kCallPoolCap = 256;
         std::vector<std::vector<Value>> argsPool_;
+        size_t argsDepth_ = 0;
 
         // The machine's stack. Frames and registers are kept in blocks that never move, so a pointer to either stays
         // good while something else (a native function that prints an object, a module being loaded) runs the loop
@@ -451,35 +452,25 @@ namespace cuff
         bool timed_ = false;
         std::chrono::steady_clock::time_point deadline_;
 
-        CUFF_ALWAYS_INLINE std::vector<Value> takeArgsBuffer()
-        {
-            if (argsPool_.empty())
-                return {};
-            std::vector<Value> v = std::move(argsPool_.back());
-            argsPool_.pop_back();
-            v.clear();
-            return v;
-        }
-
-        CUFF_ALWAYS_INLINE void returnArgsBuffer(std::vector<Value> &&v)
-        {
-            // Called from a destructor, so it must not allocate: the pool's own storage was reserved at the start.
-            if (argsPool_.size() < argsPool_.capacity())
-            {
-                v.clear();
-                argsPool_.push_back(std::move(v));
-            }
-        }
-
-        // The argument list of one call, borrowed from the pool for as long as the call needs it.
+        // The argument list of one call to a native function. Calls end in the reverse of the order they began in, so the
+        // lists are kept and used as a stack; a call nested deeper than there are lists has one of its own.
         struct PooledArgs
         {
-            Interpreter *interp;
-            std::vector<Value> v;
-            explicit PooledArgs(Interpreter *i) : interp(i), v(i->takeArgsBuffer()) {}
+            Interpreter &interp;
+            std::vector<Value> own;
+            std::vector<Value> &v;
+            explicit PooledArgs(Interpreter &i)
+                : interp(i), v(i.argsDepth_ < i.argsPool_.size() ? i.argsPool_[i.argsDepth_] : own)
+            {
+                ++interp.argsDepth_;
+            }
             PooledArgs(const PooledArgs &) = delete;
             PooledArgs &operator=(const PooledArgs &) = delete;
-            CUFF_ALWAYS_INLINE ~PooledArgs() { interp->returnArgsBuffer(std::move(v)); }
+            CUFF_ALWAYS_INLINE ~PooledArgs()
+            {
+                v.clear();
+                --interp.argsDepth_;
+            }
         };
 
         // While a run is in progress, printing an object (print, f-strings, to_str) may have to run its `to_str`
@@ -654,7 +645,7 @@ namespace cuff
         void initialize()
         {
             registerBuiltins(natives_);
-            argsPool_.reserve(kCallPoolCap);
+            argsPool_.resize(kCallPoolCap);
             cycles_.setEnabled(config_.collectCycles);
             cycles_.ringAt(&stepsLeft_);
             mainTask_.state = Task::State::Running;
@@ -754,6 +745,14 @@ namespace cuff
 
         [[noreturn]] CUFF_COLD static void throwUnknownClass(const std::string &name, const SourceLocation &loc)
         {
+            TypeKind kind;
+            if (builtinTypeFromName(name, kind))
+                throwClassError(ErrorCode::UnknownClass, "'" + name + "' is a type, not a class", loc,
+                                "`isa` and `extends` take a class; `type_of(value) is \"" + name + "\"` tests for a type");
+            if (!(name[0] >= 'A' && name[0] <= 'Z'))
+                throwClassError(ErrorCode::UnknownClass, "unknown type '" + name + "'", loc,
+                                "the types are number, str, boolean, list, map, match, pattern, object, empty, any, and the classes, "
+                                "whose names start with a capital letter");
             throwClassError(ErrorCode::UnknownClass, "unknown class '" + name + "'", loc,
                             "declare it with `class " + name + " do: ... end` at the top level of a file, and check the spelling");
         }
@@ -895,6 +894,10 @@ namespace cuff
                     throwClassError(ErrorCode::DuplicateMember,
                                     "field '" + f.name + "' is already declared by parent class '" + inherited->declaredIn->name + "'",
                                     f.nameLoc, "a child class inherits its parent's fields; use that one");
+                if (info->findMethod(f.nameId))
+                    throwClassError(ErrorCode::DuplicateMember,
+                                    "field '" + f.name + "' has the same name as a method that class '" + d.name + "' inherits", f.nameLoc,
+                                    "a field and a method cannot share a name");
                 if (f.isConstant && !isValidConstantName(f.name))
                     throw ConstantError(ErrorCode::InvalidConstantName,
                                         "constant name '" + f.name + "' must be written in ALL CAPS (uppercase letters, digits, underscores only)",
@@ -1122,16 +1125,11 @@ namespace cuff
             return hasUpper;
         }
 
-        static std::string typeNameOf(const Value &v)
-        {
-            return v.isObject() ? v.asObject()->cls->name : valueTypeName(v.type());
-        }
-
         [[noreturn]] CUFF_COLD static void throwDeclarationMismatch(const std::string &typeName, const Value &v, const std::string &name,
                                                                     const SourceLocation &loc, const char *what)
         {
             throw CuffRuntimeError(ErrorCode::DeclarationTypeMismatch,
-                                   "cannot assign a " + typeNameOf(v) + " value to " + typeName + " " + what + " '" + name + "'",
+                                   "cannot assign " + withArticle(v, " value") + " to " + typeName + " " + what + " '" + name + "'",
                                    loc, "a variable keeps the type it was declared with (" + typeName + "); use 'any' for a variable that holds different types");
         }
 
@@ -1206,8 +1204,8 @@ namespace cuff
         [[noreturn]] CUFF_COLD static void throwConstantListMutation(const SourceLocation &loc)
         {
             throw ConstantError(ErrorCode::ConstantReassignment,
-                                "cannot modify a constant list — it was declared with 'constant' and its contents are read-only",
-                                loc, "assigning it to another variable does not unfreeze it; build a new list instead, e.g. 'x = y + []'");
+                                "cannot change a constant list — it was declared with 'constant', and is read-only under any other name too",
+                                loc, "make a copy to change: `list mine = copy(...)`");
         }
 
         [[noreturn]] CUFF_COLD void throwPureGlobalAccess(const std::string &name, const SourceLocation &loc) const
@@ -1227,7 +1225,7 @@ namespace cuff
         [[noreturn]] CUFF_COLD static void throwNotAnObject(const std::string &what, const Value &v, const SourceLocation &loc)
         {
             throw CuffRuntimeError(ErrorCode::NotAnObject,
-                                   "cannot " + what + " a " + typeNameOf(v) + " value: it is not an object", loc,
+                                   "cannot " + what + " " + withArticle(v, " value") + ": it is not an object", loc,
                                    "only objects made from a class have fields and methods");
         }
 
@@ -1422,26 +1420,23 @@ namespace cuff
             return Value::makeObject(std::move(obj));
         }
 
-        [[noreturn]] CUFF_COLD static void throwUndefinedFunction(const std::string &name, const SourceLocation &loc)
+        // `owner`: the class of the method that made the call, if one did.
+        [[noreturn]] CUFF_COLD static void throwUndefinedFunction(const std::string &name, const SourceLocation &loc, const ClassInfo *owner = nullptr)
         {
-            throw UndefinedFunctionError("undefined function '" + name + "'", loc,
-                                         "check the spelling, or make sure it's declared before this point");
+            std::string hint = "check the spelling; the functions of a module are there after its `use`";
+            if (owner && owner->findMethod(internName(name)))
+                hint = "a method of the same object is called as `self." + name + "(...)`";
+            else if (const char *library = libraryOfFunction(name))
+                hint = needsLibrary(library);
+            throw UndefinedFunctionError("undefined function '" + name + "'", loc, hint);
         }
+
+        static std::string needsLibrary(const std::string &library) { return "it comes from a library: add 'use DLC:" + library + "'"; }
 
         [[noreturn]] CUFF_COLD static void throwNotCallable(const std::string &name, const Value &v, const SourceLocation &loc)
         {
-            throw UndefinedFunctionError("'" + name + "' is a " + typeNameOf(v) + ", not a function",
+            throw UndefinedFunctionError("'" + name + "' is " + withArticle(v) + ", not a function",
                                          loc, "did you mean to call a different name, or use '" + name + "' as a value instead?");
-        }
-
-        [[noreturn]] CUFF_COLD static void throwDivisionByZero(const SourceLocation &loc)
-        {
-            throw DivisionByZeroError("division by zero", loc);
-        }
-
-        [[noreturn]] CUFF_COLD static void throwModuloByZero(const SourceLocation &loc)
-        {
-            throw DivisionByZeroError("modulo by zero", loc);
         }
 
         // Where the value an error is about was written: the start of its expression, or `loc` without one.
@@ -1465,9 +1460,16 @@ namespace cuff
 
         static long long expectWholeNumber(double d, const char *what, const SourceLocation &loc, const Expr *at = nullptr, int part = 0)
         {
-            constexpr double kExactLimit = 9007199254740992.0;
-            if (!std::isfinite(d) || d != std::floor(d))
-            {
+            if (CUFF_UNLIKELY(!(std::fabs(d) <= kExactLimit) || d != std::floor(d)))
+                throwNotWhole(d, what, loc, at, part);
+            return static_cast<long long>(d);
+        }
+
+        static constexpr double kExactLimit = 9007199254740992.0;
+
+        [[noreturn]] CUFF_COLD static void throwNotWhole(double d, const char *what, const SourceLocation &loc, const Expr *at, int part)
+        {
+            if (d != std::floor(d))
                 raiseAbout(CuffRuntimeError(ErrorCode::FractionalIndex,
                                        std::string(what) + " must be a whole number, got " + formatCuffNumber(d),
                                        loc,
@@ -1477,32 +1479,39 @@ namespace cuff
                                        "make it a whole number first"),
 #endif
                            at, part);
-            }
-            if (std::fabs(d) > kExactLimit)
-            {
-                raiseAbout(CuffRuntimeError(ErrorCode::InvalidArgumentValue,
-                                            std::string(what) + " is outside the supported range (+/-9007199254740992), got " + formatCuffNumber(d),
-                                            loc),
-                           at, part);
-            }
-            return static_cast<long long>(d);
+            raiseAbout(CuffRuntimeError(ErrorCode::InvalidArgumentValue,
+                                        std::string(what) + " is outside the supported range (+/-9007199254740992), got " + formatCuffNumber(d),
+                                        loc),
+                       at, part);
         }
 
         static size_t resolveIndex1Based(long long idx, size_t length, const SourceLocation &loc, const Expr *at = nullptr, int part = 0)
+        {
+            const long long real = idx > 0 ? idx - 1 : static_cast<long long>(length) + idx;
+            if (CUFF_UNLIKELY(idx == 0 || real < 0 || static_cast<unsigned long long>(real) >= length))
+                throwNoSuchIndex(idx, length, loc, at, part);
+            return static_cast<size_t>(real);
+        }
+
+        [[noreturn]] CUFF_COLD static void throwNoSuchIndex(long long idx, size_t length, const SourceLocation &loc, const Expr *at, int part)
         {
             if (idx == 0)
                 raiseAbout(IndexError(ErrorCode::ZeroIndexAccess,
                                       "index 0 does not exist — CuffScript indexing starts at 1", loc,
                                       "use 1 for the first element, or -1 for the last"),
                            at, part);
-            long long real = (idx > 0) ? (idx - 1) : (static_cast<long long>(length) + idx);
-            if (real < 0 || static_cast<unsigned long long>(real) >= length)
-            {
-                raiseAbout(IndexError(ErrorCode::IndexOutOfRange,
-                                      "index " + std::to_string(idx) + " is out of range (length " + std::to_string(length) + ")", loc),
-                           at, part);
-            }
-            return static_cast<size_t>(real);
+            raiseAbout(IndexError(ErrorCode::IndexOutOfRange,
+                                  "index " + std::to_string(idx) + " is out of range (length " + std::to_string(length) + ")", loc),
+                       at, part);
+        }
+
+        // The item a number counted from the front names, or null when finding it takes more than that.
+        CUFF_ALWAYS_INLINE static Value *itemAt(ValueList &list, double d)
+        {
+            if (!(d >= 1.0 && d <= static_cast<double>(list.items.size())))
+                return nullptr;
+            const size_t at = static_cast<size_t>(d);
+            return static_cast<double>(at) == d ? &list.items[at - 1] : nullptr;
         }
 
         // `at` is the index's expression, where an error about the index is reported; `loc`, the `[`, is for one about
@@ -1531,7 +1540,7 @@ namespace cuff
             if (target.isMap())
             {
                 if (!indexVal.isStr())
-                    raiseAbout(TypeError("map keys are strings — cannot index with a " + valueTypeName(indexVal.type()), loc), at, 1);
+                    raiseAbout(TypeError("map keys are strings — cannot index with " + withArticle(indexVal), loc), at, 1);
                 const Value *v = target.asMap()->get(indexVal.asStrData());
                 if (!v)
                     raiseAbout(KeyError("key " + utf8::quoted(indexVal.asStr()) + " does not exist in this map", loc), at, 1);
@@ -1554,7 +1563,7 @@ namespace cuff
                 }
                 raiseAbout(TypeError("a match result's index must be a number (positional) or str (named capture)", loc), at, 1);
             }
-            throw TypeError("cannot index into a " + valueTypeName(target.type()) + " value", loc);
+            throw TypeError("cannot index into " + withArticle(target, " value"), loc);
         }
 
         // `from` and `to` are the bounds' expressions, where an error about one of them is reported.
@@ -1591,7 +1600,7 @@ namespace cuff
                 const size_t end = sd.offsetOf(re + 1);
                 return Value::makeStr(sd.text().substr(first, end - first));
             }
-            throw TypeError("cannot slice a " + valueTypeName(target.type()) + " value", loc);
+            throw TypeError("cannot slice " + withArticle(target, " value"), loc);
         }
 
         CUFF_NOINLINE Value evalBinaryOpSlow(const BinaryOp &b, const Value &l, const Value &r)
@@ -1629,15 +1638,11 @@ namespace cuff
                                 "'+' works on number+number, str+str, or list+list");
 
             case BinOp::Sub:
-                throw TypeError("'-' requires two numbers, got " + typeNameOf(l) + " and " + typeNameOf(r), b.loc);
             case BinOp::Mul:
-                throw TypeError("'*' requires two numbers, got " + typeNameOf(l) + " and " + typeNameOf(r), b.loc);
             case BinOp::Div:
-                throw TypeError("'/' requires two numbers, got " + typeNameOf(l) + " and " + typeNameOf(r), b.loc);
             case BinOp::Mod:
-                throw TypeError("'%' requires two numbers, got " + typeNameOf(l) + " and " + typeNameOf(r), b.loc);
             case BinOp::Pow:
-                throw TypeError("'**' requires two numbers, got " + typeNameOf(l) + " and " + typeNameOf(r), b.loc);
+                throw TypeError(std::string("'") + binOpName(b.op) + "' requires two numbers, got " + typeNameOf(l) + " and " + typeNameOf(r), b.loc);
             case BinOp::And:
             case BinOp::Or:
                 break;
@@ -1671,9 +1676,13 @@ namespace cuff
             return Value::makeBool(regex::RegexEngine::fullMatch(pat.compiled, l.asStr(), pat.flags(), b.loc, out));
         }
 
-        [[noreturn]] CUFF_COLD static void throwModuloNotFinite(const SourceLocation &loc)
+        // What an arithmetic operator answers when its result is not a finite number: a division by zero, or a result that is
+        // too large for one.
+        [[noreturn]] CUFF_COLD static void throwNotFinite(const BinaryOp &b, const Value &right)
         {
-            throw ValueError("'%' result is not a finite number", loc);
+            if (right.asNumber() == 0.0 && (b.op == BinOp::Div || b.op == BinOp::Mod))
+                throw DivisionByZeroError(b.op == BinOp::Div ? "division by zero" : "modulo by zero", b.loc);
+            throw ValueError(std::string("'") + binOpName(b.op) + "' result is too large to represent", b.loc);
         }
 
         CUFF_NOINLINE static double powerOf(double x, double y, const SourceLocation &loc)
@@ -1685,8 +1694,7 @@ namespace cuff
                 throw DivisionByZeroError("'**' cannot raise 0 to a negative power (division by zero)", loc);
             case arith::PowStatus::NegativeToFraction:
                 throw ValueError("'**' cannot raise a negative number to a fractional power", loc);
-            case arith::PowStatus::TooLarge:
-                throw ValueError("'**' result is too large to represent", loc);
+            case arith::PowStatus::TooLarge: // for the instruction to report
             case arith::PowStatus::Ok:
                 break;
             }
@@ -1726,8 +1734,8 @@ namespace cuff
                     return Value::makeBool(a <= c);
                 }
             }
-            throw TypeError(std::string("cannot compare ") + valueTypeName(l.type()) + " and " +
-                                valueTypeName(r.type()) + " with '" + binOpName(op) + "'",
+            throw TypeError(std::string("cannot compare ") + typeNameOf(l) + " and " +
+                                typeNameOf(r) + " with '" + binOpName(op) + "'",
                             loc, "comparisons work on two numbers or two strings");
         }
 
@@ -1789,14 +1797,14 @@ namespace cuff
                                                                    const MethodEntry &entry, const SourceLocation &loc)
         {
             throw CuffRuntimeError(ErrorCode::UnknownMember,
-                                   "undefined method '" + name + "' for " + valueTypeName(receiver.type()), loc,
-                                   "it comes from a library: add 'use DLC:" + std::string(entry.library) + "'");
+                                   "undefined method '" + name + "' for " + typeNameOf(receiver), loc,
+                                   needsLibrary(entry.library));
         }
 
         [[noreturn]] CUFF_COLD static void throwNoBuiltinMethod(const Value &receiver, const std::string &name,
                                                                 const SourceLocation &loc)
         {
-            throw CuffRuntimeError(ErrorCode::UnknownMember, valueTypeName(receiver.type()) + " has no method '" + name + "'", loc,
+            throw CuffRuntimeError(ErrorCode::UnknownMember, typeNameOf(receiver) + " has no method '" + name + "'", loc,
 #ifndef CUFF_EXCLUDE_DLC_STRING
                                    "a built-in method is a library function that takes the value first, "
                                    "such as text.upper() for str_upper(text)");
@@ -1832,6 +1840,12 @@ namespace cuff
             return *v.asObject();
         }
 
+        [[noreturn]] CUFF_COLD static void throwConstantField(const std::string &name, const SourceLocation &loc)
+        {
+            throw ConstantError(ErrorCode::ConstantReassignment, "cannot change constant field '" + name + "'", loc,
+                                "a constant field gets its value while the object is being made, and keeps it");
+        }
+
         void writeField(ObjectData &o, size_t index, Value v, const ClassInfo *owner, const SourceLocation &loc)
         {
             const ClassInfo::Field &f = o.cls->fields[index];
@@ -1840,9 +1854,7 @@ namespace cuff
             if (f.isConstant)
             {
                 if (!o.constructing)
-                    throw ConstantError(ErrorCode::ConstantReassignment,
-                                        "cannot change constant field '" + f.name + "'", loc,
-                                        "a constant field gets its value while the object is being made, and keeps it");
+                    throwConstantField(f.name, loc);
                 if (v.isList())
                     v = freezeList(v);
             }
@@ -1955,6 +1967,9 @@ namespace cuff
             return found;
         }
 
+        // The class of the method that is running, or null: code outside a method can have an owner and has no `self`.
+        static const ClassInfo *classOfMethod(const Frame &fr) { return fr.proto->kind == Proto::Kind::Function ? fr.owner : nullptr; }
+
         // A global that isn't bridged into the running function resolves to nothing; say why instead of "undefined".
         [[noreturn]] CUFF_COLD void throwUnresolved(const Frame &fr, uint32_t nameId, const std::string &name, const std::string &message,
                                                     const SourceLocation &loc, const std::string &hint = "")
@@ -1966,6 +1981,10 @@ namespace cuff
                 throw UndefinedVariableError("global variable '" + name + "' is not visible inside a function unless it is bridged",
                                              loc, "add 'global " + name + "' before using it");
             }
+            if (fr.proto->kind == Proto::Kind::Thunk)
+                throw UndefinedVariableError(message, loc, "the default value of a field can use no variables; give the field its value in `init`");
+            if (const ClassInfo *cls = classOfMethod(fr); cls && cls->fieldIndex.count(nameId))
+                throw UndefinedVariableError(message, loc, "inside a method a field is written `self." + name + "`");
             throw UndefinedVariableError(message, loc, hint);
         }
 
@@ -2096,7 +2115,7 @@ namespace cuff
             {
                 if (!collection)
                     throwUndefinedTarget(fr, pl);
-                throwUnresolved(fr, pl.nameId, pl.name, "undefined collection '" + pl.name + "'", pl.loc);
+                throwUnresolved(fr, pl.nameId, pl.name, "undefined variable '" + pl.name + "'", pl.loc);
             }
             return r;
         }
@@ -2104,7 +2123,7 @@ namespace cuff
         [[noreturn]] CUFF_COLD void throwUndefinedTarget(Frame &fr, const Place &pl)
         {
             throwUnresolved(fr, pl.nameId, pl.name, "cannot assign to undefined variable '" + pl.name + "'", pl.loc,
-                            "declare it first, for example 'number " + pl.name + " = 0', or bridge a global with 'global " + pl.name + "'");
+                            "declare it first, for example 'number " + pl.name + " = 0'");
         }
 
         static bool touchesField(const Place &pl, const PlaceRoot &root)
@@ -2117,14 +2136,9 @@ namespace cuff
             return false;
         }
 
-        [[noreturn]] CUFF_COLD static void throwConstantAssign(const AssignStmt &c)
+        [[noreturn]] CUFF_COLD static void throwConstantChange(const std::string &name, const SourceLocation &loc)
         {
-            throw ConstantError(ErrorCode::ConstantReassignment, "cannot change constant '" + c.target.name + "'", c.loc);
-        }
-
-        [[noreturn]] CUFF_COLD static void throwConstantCollection(const std::string &name, const SourceLocation &loc)
-        {
-            throw ConstantError(ErrorCode::ConstantReassignment, "cannot modify constant collection '" + name + "'", loc);
+            throw ConstantError(ErrorCode::ConstantReassignment, "cannot change constant '" + name + "'", loc);
         }
 
         // What must hold before the indexes and the value of a place statement are worked out: its first name exists,
@@ -2141,15 +2155,9 @@ namespace cuff
             // one of the program, was declared as is in its meta.
             const bool constant = kind == bc::RootKind::Local ? (ins.x & bc::kRootConstant) != 0
                                                               : root.var && (root.var->meta & bc::kMetaConst);
-            if (collection)
-            {
-                if (constant && pl.steps.empty())
-                    throwConstantCollection(pl.name, op->loc);
-            }
-            else if (constant && (pl.steps.empty() || !root.var->v.isList()))
-            {
-                throwConstantAssign(*assign);
-            }
+            // What lies inside a constant list is not protected; whatever is reached through any other constant is.
+            if (constant && (pl.steps.empty() || !root.var->v.isList()))
+                throwConstantChange(pl.name, collection ? op->loc : assign->loc);
             if (fr.isPure && touchesField(pl, root))
                 throwPureFieldWrite(collection ? op->loc : assign->loc);
         }
@@ -2184,11 +2192,6 @@ namespace cuff
             w.current = std::move(next);
         }
 
-        [[noreturn]] CUFF_COLD static void throwConstantBarrier(const std::string &name, const char *what, const SourceLocation &loc)
-        {
-            throw ConstantError(ErrorCode::ConstantReassignment, std::string("cannot ") + what + " '" + name + "' — it is constant", loc);
-        }
-
         // container[index] = newVal
         void writeIndex(const Value &container, const Value &index, Value newVal, const SourceLocation &loc, const Expr *at = nullptr)
         {
@@ -2206,14 +2209,14 @@ namespace cuff
             if (container.isMap())
             {
                 if (!index.isStr())
-                    raiseAbout(TypeError("map keys are strings — cannot assign with a " + valueTypeName(index.type()), loc), at, 1);
+                    raiseAbout(TypeError("map keys are strings — cannot assign with " + withArticle(index), loc), at, 1);
                 ValueMap &map = *container.asMap();
                 if (map.size() >= limits::kMaxCollectionItems && !map.has(index.asStrData()))
                     throwSizeLimit("collection", loc);
                 map.set(index.asStrData(), std::move(newVal));
                 return;
             }
-            throw TypeError("cannot index-assign into a " + typeNameOf(container) + " value", loc);
+            throw TypeError("cannot index-assign into " + withArticle(container, " value"), loc);
         }
 
         // Stores `newVal` where the last step of a place points.
@@ -2224,12 +2227,12 @@ namespace cuff
                 ObjectData &o = expectObject(w.current, *op.name, op.loc);
                 const size_t index = fieldIndexOrThrow(o, op.nameId, *op.name, op.loc);
                 if (w.barrier)
-                    throwConstantBarrier(*w.barrierName, "change", op.loc);
+                    throwConstantField(*w.barrierName, op.loc);
                 writeField(o, index, std::move(newVal), w.owner, op.loc);
                 return;
             }
             if (w.barrier)
-                throwConstantBarrier(*w.barrierName, "change", op.loc);
+                throwConstantField(*w.barrierName, op.loc);
             writeIndex(w.current, *op.index, std::move(newVal), op.loc, op.indexExpr);
         }
 
@@ -2297,12 +2300,12 @@ namespace cuff
                 if (co.atPosition)
                     throw TypeError("'remove at' needs a list, got a map", co.loc, "remove a key with `remove \"key\" from map`");
                 if (!operand.isStr())
-                    throw TypeError("map keys are strings; cannot remove using a " + typeNameOf(operand), co.loc);
+                    throw TypeError("map keys are strings; cannot remove using " + withArticle(operand), co.loc);
                 target.asMap()->remove(operand.asStrData());
             }
             else
             {
-                throw TypeError("'add' and 'remove' require a list or map, got " + typeNameOf(target), co.loc);
+                throw TypeError("'remove' requires a list or map, got " + typeNameOf(target), co.loc);
             }
         }
 
@@ -2320,7 +2323,7 @@ namespace cuff
             while (ops.pos < ops.total)
                 readOp(w, ops.next());
             if (w.barrier)
-                throwConstantCollection(*w.barrierName, co.loc);
+                throwConstantField(*w.barrierName, co.loc);
             applyCollectionOp(co, w.current, std::move(operand));
         }
 
@@ -2907,7 +2910,7 @@ namespace cuff
 
         Value callNative(const NativeFn &fn, Reg *args, uint32_t argc, const SourceLocation &loc)
         {
-            PooledArgs pooled(this);
+            PooledArgs pooled(*this);
             if (pooled.v.capacity() < argc)
                 pooled.v.reserve(argc);
             for (uint32_t k = 0; k < argc; ++k)
@@ -3039,7 +3042,7 @@ namespace cuff
             }
             if (const Reg *var = variableNamed(fr, ins, nameId))
                 throwNotCallable(*site.name, var->v, loc);
-            throwUndefinedFunction(*site.name, loc);
+            throwUndefinedFunction(*site.name, loc, classOfMethod(fr));
         }
 
         // `await name(args)`: settled before the arguments are worked out.
@@ -3534,7 +3537,7 @@ namespace cuff
             Task *task = taskOf(slot);
             if (!task)
                 throw CuffRuntimeError(ErrorCode::AwaitOnNonAsync,
-                                       "'await' cannot wait for a " + typeNameOf(slot) + " value: it needs a task, or a call of an async function",
+                                       "'await' cannot wait for " + withArticle(slot, " value") + ": it needs a task, or a call of an async function",
                                        aw.loc, "a task is what a call of an async function gives when it is written without 'await'");
             switch (task->state)
             {
@@ -4134,11 +4137,14 @@ namespace cuff
                 throwConstantName(d.name, d.nameLoc);
             }
             case bc::RaiseKind::ConstantAssign:
-                throwConstantAssign(*static_cast<const AssignStmt *>(node));
+            {
+                const auto &as = *static_cast<const AssignStmt *>(node);
+                throwConstantChange(as.target.name, as.loc);
+            }
             case bc::RaiseKind::ConstantCollection:
             {
                 const auto &co = *static_cast<const CollectionOpStmt *>(node);
-                throwConstantCollection(co.target.name, co.loc);
+                throwConstantChange(co.target.name, co.loc);
             }
             case bc::RaiseKind::PureFieldWrite:
                 throwPureFieldWrite(static_cast<const AssignStmt *>(node)->loc);
@@ -4273,12 +4279,12 @@ namespace cuff
 
         [[noreturn]] CUFF_COLD static void throwNegate(const Value &v, const UnaryOp &u)
         {
-            throw TypeError("unary '-' requires a number, got " + valueTypeName(v.type()), u.loc);
+            throw TypeError("unary '-' requires a number, got " + typeNameOf(v), u.loc);
         }
 
         [[noreturn]] CUFF_COLD static void throwWithNeedsObject(const Value &v, const WithStmt &w)
         {
-            throw CuffRuntimeError(ErrorCode::NotAnObject, "'with' needs an object, got a " + typeNameOf(v) + " value", whereIs(w.object.get(), w.loc),
+            throw CuffRuntimeError(ErrorCode::NotAnObject, "'with' needs an object, got " + withArticle(v, " value"), whereIs(w.object.get(), w.loc),
                                    "only objects made from a class can be used with 'with'");
         }
 
@@ -4402,7 +4408,8 @@ namespace cuff
 #define CUFF_KB (*reinterpret_cast<const Value *>(reinterpret_cast<const char *>(consts) + i->b))
 #define CUFF_KC (*reinterpret_cast<const Value *>(reinterpret_cast<const char *>(consts) + i->c))
 #define CUFF_NODE(T) (static_cast<const T *>(P->nodes[static_cast<size_t>(i - P->code.data())]))
-#define CUFF_SITE_LOC [&]() -> const SourceLocation & { return *siteOf(*P, *i).loc; }
+// By value: a local that a lambda holds by reference lives in memory, and these are used by every instruction.
+#define CUFF_SITE_LOC [P, i]() -> const SourceLocation & { return *siteOf(*P, *i).loc; }
 #define CUFF_TICK(LOC)                                                                                                 \
     do                                                                                                                 \
     {                                                                                                                  \
@@ -4452,45 +4459,13 @@ namespace cuff
         if (CUFF_LIKELY(l.isNumber() && (RIGHT_IS_NUMBER)))                                                            \
         {                                                                                                              \
             const double x = l.asNumber(), y = r.asNumber();                                                           \
-            CUFF_RA.v.setNumber(RESULT);                                                                               \
+            const double result = RESULT;                                                                              \
+            if (CUFF_UNLIKELY(!std::isfinite(result)))                                                                 \
+                throwNotFinite(*CUFF_NODE(BinaryOp), r);                                                               \
+            CUFF_RA.v.setNumber(result);                                                                               \
             CUFF_VM_NEXT();                                                                                            \
         }                                                                                                              \
-        binarySlow(CUFF_RA.v, *CUFF_NODE(BinaryOp), l, r, i);                                                             \
-        CUFF_VM_NEXT();                                                                                                \
-    }
-#define CUFF_DIVIDE(NAME, RIGHT, RIGHT_IS_NUMBER)                                                                      \
-    CUFF_VM_CASE(NAME)                                                                                                 \
-    {                                                                                                                  \
-        const Value &l = CUFF_RB.v;                                                                                    \
-        const Value &r = RIGHT;                                                                                        \
-        if (CUFF_LIKELY(l.isNumber() && (RIGHT_IS_NUMBER)))                                                            \
-        {                                                                                                              \
-            const double x = l.asNumber(), y = r.asNumber();                                                           \
-            if (CUFF_UNLIKELY(y == 0.0))                                                                               \
-                throwDivisionByZero(CUFF_NODE(BinaryOp)->loc);                                                         \
-            CUFF_RA.v.setNumber(x / y);                                                                                \
-            CUFF_VM_NEXT();                                                                                            \
-        }                                                                                                              \
-        binarySlow(CUFF_RA.v, *CUFF_NODE(BinaryOp), l, r, i);                                                             \
-        CUFF_VM_NEXT();                                                                                                \
-    }
-#define CUFF_MODULO(NAME, RIGHT, RIGHT_IS_NUMBER)                                                                      \
-    CUFF_VM_CASE(NAME)                                                                                                 \
-    {                                                                                                                  \
-        const Value &l = CUFF_RB.v;                                                                                    \
-        const Value &r = RIGHT;                                                                                        \
-        if (CUFF_LIKELY(l.isNumber() && (RIGHT_IS_NUMBER)))                                                            \
-        {                                                                                                              \
-            const double x = l.asNumber(), y = r.asNumber();                                                           \
-            if (CUFF_UNLIKELY(y == 0.0))                                                                               \
-                throwModuloByZero(CUFF_NODE(BinaryOp)->loc);                                                           \
-            const double m = arith::floorMod(x, y);                                                                    \
-            if (CUFF_UNLIKELY(!std::isfinite(m)))                                                                      \
-                throwModuloNotFinite(CUFF_NODE(BinaryOp)->loc);                                                        \
-            CUFF_RA.v.setNumber(m);                                                                                    \
-            CUFF_VM_NEXT();                                                                                            \
-        }                                                                                                              \
-        binarySlow(CUFF_RA.v, *CUFF_NODE(BinaryOp), l, r, i);                                                             \
+        binarySlow(CUFF_RA.v, *CUFF_NODE(BinaryOp), l, r, i);                                                          \
         CUFF_VM_NEXT();                                                                                                \
     }
 #define CUFF_COMPARE(NAME, OP)                                                                                         \
@@ -4615,7 +4590,7 @@ namespace cuff
                         if (!(g->meta & bc::kMetaDeclared))
                             throwUndefinedTarget(*fr, c.target);
                         if (g->meta & bc::kMetaConst)
-                            throwConstantAssign(c);
+                            throwConstantChange(c.target.name, c.loc);
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(DeclG)
@@ -4628,11 +4603,8 @@ namespace cuff
                     CUFF_VM_CASE(PlaceholdG)
                     {
                         Reg *g = P->gcells[static_cast<size_t>(i->a)];
-                        if (!(g->meta & bc::kMetaDeclared))
-                        {
-                            g->v.clear();
-                            setSlotMeta(*g, static_cast<uint32_t>(i->c));
-                        }
+                        g->v.clear();
+                        setSlotMeta(*g, static_cast<uint32_t>(i->c));
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(GetName)
@@ -4690,11 +4662,8 @@ namespace cuff
                     CUFF_VM_CASE(PlaceholdL)
                     {
                         Reg &cell = CUFF_RA;
-                        if (!(cell.meta & bc::kMetaDeclared))
-                        {
-                            cell.v.clear();
-                            cell.meta = static_cast<uint32_t>(i->c);
-                        }
+                        cell.v.clear();
+                        cell.meta = static_cast<uint32_t>(i->c);
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(BindL)
@@ -4727,14 +4696,14 @@ namespace cuff
                     CUFF_ARITH(Add, CUFF_RC.v, r.isNumber(), x + y)
                     CUFF_ARITH(Sub, CUFF_RC.v, r.isNumber(), x - y)
                     CUFF_ARITH(Mul, CUFF_RC.v, r.isNumber(), x * y)
-                    CUFF_DIVIDE(Div, CUFF_RC.v, r.isNumber())
-                    CUFF_MODULO(Mod, CUFF_RC.v, r.isNumber())
+                    CUFF_ARITH(Div, CUFF_RC.v, r.isNumber(), x / y)
+                    CUFF_ARITH(Mod, CUFF_RC.v, r.isNumber(), arith::floorMod(x, y))
                     CUFF_ARITH(Pow, CUFF_RC.v, r.isNumber(), powerOf(x, y, CUFF_NODE(BinaryOp)->loc))
                     CUFF_ARITH(AddK, CUFF_KC, true, x + y)
                     CUFF_ARITH(SubK, CUFF_KC, true, x - y)
                     CUFF_ARITH(MulK, CUFF_KC, true, x * y)
-                    CUFF_DIVIDE(DivK, CUFF_KC, true)
-                    CUFF_MODULO(ModK, CUFF_KC, true)
+                    CUFF_ARITH(DivK, CUFF_KC, true, x / y)
+                    CUFF_ARITH(ModK, CUFF_KC, true, arith::floorMod(x, y))
                     CUFF_ARITH(PowK, CUFF_KC, true, powerOf(x, y, CUFF_NODE(BinaryOp)->loc))
                     CUFF_VM_CASE(Neg)
                     {
@@ -4876,19 +4845,11 @@ namespace cuff
                         const Value &target = CUFF_RB.v;
                         const Value &index = CUFF_RC.v;
                         if (CUFF_LIKELY(target.isList() && index.isNumber()))
-                        {
-                            const auto &items = target.asList()->items;
-                            const double d = index.asNumber();
-                            if (CUFF_LIKELY(d >= 1.0 && d <= static_cast<double>(items.size())))
+                            if (const Value *item = itemAt(*target.asList(), index.asNumber()); CUFF_LIKELY(item != nullptr))
                             {
-                                const size_t at = static_cast<size_t>(d);
-                                if (CUFF_LIKELY(static_cast<double>(at) == d))
-                                {
-                                    CUFF_RA.v.putOwned(items[at - 1]);
-                                    CUFF_VM_NEXT();
-                                }
+                                CUFF_RA.v.putOwned(*item);
+                                CUFF_VM_NEXT();
                             }
-                        }
                         {
                             Value v = indexInto(target, index, CUFF_NODE(IndexAccess)->loc);
                             CUFF_RA.v = std::move(v);
@@ -5213,7 +5174,15 @@ namespace cuff
                         {
                             Value v;
                             CUFF_TAKE(v, CUFF_RC.v, i->x & bc::kMoveSource);
-                            writeIndex(CUFF_RA.v, CUFF_RB.v, std::move(v), CUFF_NODE(PlaceStep)->loc);
+                            const Value &target = CUFF_RA.v;
+                            const Value &index = CUFF_RB.v;
+                            Value *item = nullptr;
+                            if (CUFF_LIKELY(target.isList() && index.isNumber() && !target.asList()->isConstant))
+                                item = itemAt(*target.asList(), index.asNumber());
+                            if (CUFF_LIKELY(item != nullptr))
+                                *item = std::move(v);
+                            else
+                                writeIndex(target, index, std::move(v), CUFF_NODE(PlaceStep)->loc);
                         }
                         CUFF_VM_NEXT();
                     }
@@ -5317,8 +5286,6 @@ namespace cuff
 #undef CUFF_VM_CASE
 #undef CUFF_VM_NEXT
 #undef CUFF_ARITH
-#undef CUFF_DIVIDE
-#undef CUFF_MODULO
 #undef CUFF_COMPARE
 #undef CUFF_JUMP_IF
 #undef CUFF_JUMP_ORDERED

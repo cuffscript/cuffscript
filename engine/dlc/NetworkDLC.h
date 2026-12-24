@@ -155,7 +155,7 @@ namespace cuff
                                      " of the map: its name is empty or has a character that a header name cannot have",
                                  loc, i + 1);
             if (!values[k].isStr())
-                throw TypeError(std::string(fn) + "() expects the header '" + utf8::clip(name, utf8::kQuotedChars) + "' to be a str, got " + valueTypeName(values[k].type()), loc, i + 1);
+                throw TypeError(std::string(fn) + "() expects the header '" + utf8::clip(name, utf8::kQuotedChars) + "' to be a str, got " + typeNameOf(values[k]), loc, i + 1);
             if (!fitsHeaderLine(values[k].asStr()))
                 throw ValueError(std::string(fn) + "() cannot send the header '" + utf8::clip(name, utf8::kQuotedChars) + "': its value has a line break or a control character", loc, i + 1);
             const std::string plain = net::detail::toLower(name);

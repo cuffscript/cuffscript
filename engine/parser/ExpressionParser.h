@@ -78,9 +78,19 @@ namespace cuff
 
                     size_t j = i + 1;
                     int depth = 1;
+                    char quote = 0; // of the string that `j` is in, whose braces are text
                     while (j < raw.size() && depth > 0)
                     {
-                        if (raw[j] == '{')
+                        if (quote != 0)
+                        {
+                            if (raw[j] == '\\')
+                                ++j;
+                            else if (raw[j] == quote)
+                                quote = 0;
+                        }
+                        else if (raw[j] == '\'' || raw[j] == '"')
+                            quote = raw[j];
+                        else if (raw[j] == '{')
                             ++depth;
                         else if (raw[j] == '}')
                         {
@@ -91,7 +101,7 @@ namespace cuff
                         ++j;
                     }
                     if (depth != 0)
-                        throw SyntaxError("unterminated '{' in f-string", originAt(i).map(SourceLocation()));
+                        throw SyntaxError(quote != 0 ? "unterminated string literal in f-string" : "unterminated '{' in f-string", originAt(i).map(SourceLocation()));
 
                     std::string exprSource = raw.substr(i + 1, j - i - 1);
                     auto innerExpr = parseEmbeddedExpression(exprSource, originAt(i + 1), p.ctx);
@@ -388,20 +398,17 @@ namespace cuff
     {
         p.consume(TokenType::LPAREN, "expected '('");
         std::vector<std::unique_ptr<Expr>> args;
-        p.skipNewlines();
 
         if (!p.check(TokenType::RPAREN))
         {
             args.push_back(ExpressionParser::parse(p));
             while (p.match(TokenType::COMMA))
             {
-                p.skipNewlines();
                 args.push_back(ExpressionParser::parse(p));
             }
         }
 
-        p.skipNewlines();
-        p.consume(TokenType::RPAREN, "expected ')' to close function call");
+        p.consumeClosing(TokenType::RPAREN, "expected ')' to close function call");
         return args;
     }
 
@@ -419,13 +426,13 @@ namespace cuff
                 if (p.match(TokenType::TILDE))
                 {
                     auto end = ExpressionParser::parse(p);
-                    p.consume(TokenType::RBRACKET, "expected ']' to close slice");
+                    p.consumeClosing(TokenType::RBRACKET, "expected ']' to close slice");
                     base = std::make_unique<Expr>(ExprKind::SliceAccess,
                                                   SliceAccess(std::move(base), std::move(first), std::move(end), loc));
                 }
                 else
                 {
-                    p.consume(TokenType::RBRACKET, "expected ']' to close index");
+                    p.consumeClosing(TokenType::RBRACKET, "expected ']' to close index");
                     base = std::make_unique<Expr>(ExprKind::IndexAccess,
                                                   IndexAccess(std::move(base), std::move(first), loc));
                 }
@@ -472,7 +479,6 @@ namespace cuff
         p.consume(TokenType::LBRACKET, "expected '[' for list literal");
 
         std::vector<std::unique_ptr<Expr>> elements;
-        p.skipNewlines();
 
         if (p.check(TokenType::RBRACKET))
         {
@@ -483,10 +489,8 @@ namespace cuff
         elements.push_back(ExpressionParser::parse(p));
         while (true)
         {
-            p.skipNewlines();
             if (p.match(TokenType::COMMA))
             {
-                p.skipNewlines();
                 if (p.check(TokenType::RBRACKET))
                     break;
                 elements.push_back(ExpressionParser::parse(p));
@@ -497,8 +501,7 @@ namespace cuff
             }
         }
 
-        p.skipNewlines();
-        p.consume(TokenType::RBRACKET, "expected ']' to close list literal");
+        p.consumeClosing(TokenType::RBRACKET, "expected ']' to close list literal");
         return std::make_unique<Expr>(ExprKind::List, ListLiteral(std::move(elements), loc));
     }
 
@@ -508,7 +511,6 @@ namespace cuff
         p.consume(TokenType::LBRACE, "expected '{' for map literal");
 
         std::vector<MapLiteral::Pair> pairs;
-        p.skipNewlines();
 
         if (p.check(TokenType::RBRACE))
         {
@@ -520,7 +522,6 @@ namespace cuff
         {
             auto key = ExpressionParser::parse(p);
             p.consume(TokenType::COLON, "expected ':' after map key");
-            p.skipNewlines();
             auto value = ExpressionParser::parse(p);
 
             MapLiteral::Pair pair;
@@ -528,16 +529,13 @@ namespace cuff
             pair.value = std::move(value);
             pairs.push_back(std::move(pair));
 
-            p.skipNewlines();
             if (!p.match(TokenType::COMMA))
                 break;
-            p.skipNewlines();
             if (p.check(TokenType::RBRACE))
                 break;
         }
 
-        p.skipNewlines();
-        p.consume(TokenType::RBRACE, "expected '}' to close map literal");
+        p.consumeClosing(TokenType::RBRACE, "expected '}' to close map literal");
         return std::make_unique<Expr>(ExprKind::Map, MapLiteral(std::move(pairs), loc));
     }
 
@@ -826,7 +824,7 @@ namespace cuff
         {
             p.advance();
             auto expr = ExpressionParser::parse(p);
-            p.consume(TokenType::RPAREN, "expected ')' to close grouped expression");
+            p.consumeClosing(TokenType::RPAREN, "expected ')' to close grouped expression");
             return expr;
         }
         case TokenType::AWAIT:
@@ -856,7 +854,7 @@ namespace cuff
         std::vector<Token> rawTokens;
         try
         {
-            Tokenizer tokenizer(exprSource);
+            Tokenizer tokenizer(exprSource, true);
             rawTokens = tokenizer.tokenize();
         }
         catch (const CuffError &e)
@@ -874,7 +872,6 @@ namespace cuff
             ParserCore innerParser(std::move(innerTokens));
             innerParser.ctx = ctx;
             std::unique_ptr<Expr> expr = ExpressionParser::parse(innerParser);
-            innerParser.skipNewlinesOnly();
             if (!innerParser.atEnd())
                 throw SyntaxError("unexpected " + describeToken(innerParser.current()) + " after the expression",
                                   innerParser.current().location);

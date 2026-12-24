@@ -20,3 +20,7 @@ end
 	loop repeat number i=1~3 do:
 		print( area(i , 4) )
 	end
+func pick(boolean last) do:
+  if last do: use tail from ./parts/end else do: use head from ./parts/do/else/if end
+  print("still in the function")
+end

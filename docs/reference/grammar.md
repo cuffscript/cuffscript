@@ -17,7 +17,7 @@ CLASSNAME   an identifier that starts with a capital letter
 NEWLINE     the end of a line
 ```
 
-Spaces between tokens are free except where the language reference says otherwise (a space is not allowed before a `:`, and the `use` path is read to the end of its line). Keywords are
+Spaces between tokens are free except where the language reference says otherwise (a space is not allowed before a `:` or inside the path of a `use` that is not in quotes). Between an opening bracket `(`, `[` or `{` and its closing one a line break is a space, and so gives no `NEWLINE`: that is why no rule below mentions one inside brackets. Keywords are
 case sensitive and lower case; the list is in [reserved words](language.md#15-names-and-reserved-words).
 
 ## Program
@@ -27,7 +27,7 @@ program        = { statement } ;
 
 statement      = ( simple_statement | block_statement ) [ or_else ] NEWLINE ;
 
-or_else        = "or_else" [ "as" type NAME ] "do" ":" NEWLINE { statement } "end" ;
+or_else        = "or_else" [ "as" type NAME ] "do" ":" body "end" ;
 ```
 
 An `or_else` follows the statement it protects, on the same line for a simple statement and after the closing `end` for a block. The handler is a block of its own and has its own
@@ -96,7 +96,7 @@ field          = [ "constant" ] type NAME "=" expression ;
 body           = { statement } ;
 ```
 
-- The body of an `if`, a loop, a `with`, a function or a class may be written on the same line as its header (`if x is 1 do: print("one") end`). On the header's line a body is one statement or nothing: `func later() do: end`, `class Oops extends Error do: end`, `if ready do: else do: print("not yet") end`.
+- The body of an `if`, a loop, a `with`, a function, a class or an `or_else` may be written on the same line as its header (`if x is 1 do: print("one") end`). On the header's line a body is one statement or nothing: `func later() do: end`, `class Oops extends Error do: end`, `if ready do: else do: print("not yet") end`.
 - The words `async` and `pure` can appear in any order before `func`, each at most once. `private` may only appear in front of a member of a class.
 - A parameter is a type followed by its name (`list items`), and `any` takes every value. A parameter with a default is written `type NAME = expression`; the parameters without one come first.
 - A class contains fields and methods only, and appears only at the top level of a program or a module. A function is not declared inside another function or a method.
@@ -107,10 +107,10 @@ body           = { statement } ;
 use            = "use" "DLC" ":" NAME { "," "DLC" ":" NAME }
                | "use" NAME "from" path ;
 
-path           = { WORD | NUMBER | "." | "/" | "-" } ;
+path           = { WORD | NUMBER | "." | "/" | "-" } | STRING ;
 ```
 
-A `path` runs to the end of the line. It is written with forward slashes and has no quotes. The library names after `DLC:` are listed in [libraries](dlc/README.md); each name in a list needs its own `DLC:` prefix.
+A `path` without quotes runs to the first space or the end of the line. One with other signs in it is a `STRING`. Both are written with forward slashes. The library names after `DLC:` are listed in [libraries](dlc/README.md); each name in a list needs its own `DLC:` prefix.
 
 ## Expressions
 
@@ -151,7 +151,7 @@ Some consequences:
 - `is` compares values for every type; it never reads its right side as a pattern. `matches` needs a `str` on the left and a `pattern` on the right and tells whether the whole text fits ([patterns](patterns.md)).
 - A call is written directly after a name (`f(...)`), after a member (`x.name(...)`) or after `super.name`: `f(1)(2)` is a syntax error. Indexing can follow any primary or call: `f()[1]`. A member name after a `.` may be any word, including one that is otherwise reserved (`x.count`, `m.end`).
 - A method is only reached by calling it: `x.name` without the parentheses is allowed for a field only.
-- A line may break inside `(...)`, `[...]` and `{...}`, but not after an operator.
+- After an operator the line has to go on, unless the expression is inside brackets: `(1 +` may continue on the next line, `1 +` may not.
 
 ```text
 primary        = NUMBER
@@ -226,7 +226,7 @@ ESCAPABLE      = one of the symbols listed under "Escaping special symbols" in t
 ```
 
 - A `token` whose word is not one of the named tokens is read as a `set` of its letters, not rejected.
-- A quantifier applies to the atom before it. `+`, `*` and `?` at the very start of a pattern or group are ordinary characters.
+- A quantifier applies to the atom before it. `+`, `*`, `?` and `~` at the very start of a pattern or group are ordinary characters.
 - Everything else is a literal character, `.`, `|`, `:`, `-`, `{` and `}` included.
 - A set ends at the first `]`; inside it nothing is escaped.
 - `[one:...]` has no escapes either: its alternatives are literal text separated by bars.

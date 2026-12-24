@@ -36,7 +36,7 @@ namespace cuff
         {
             if (!args[i].isPattern())
                 throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a pattern, got " +
-                                    valueTypeName(args[i].type()), loc, i + 1, "write the pattern as p\"...\", or build one from a str with pattern(text)");
+                                    typeNameOf(args[i]), loc, i + 1, "write the pattern as p\"...\", or build one from a str with pattern(text)");
             return *args[i].asPattern();
         }
 
@@ -297,9 +297,7 @@ namespace cuff
         reg["type_of"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("type_of", args, 1, loc);
-            if (args[0].isObject())
-                return Value::makeStr(args[0].asObject()->cls->name);
-            return Value::makeStr(valueTypeName(args[0].type()));
+            return Value::makeStr(typeNameOf(args[0]));
         };
 
         registerTextBuiltins(reg);
@@ -333,7 +331,7 @@ namespace cuff
                 out->origin = src.origin;
                 return Value::makeObject(std::move(out));
             }
-            throw TypeError("copy() expects a list, map or object, got " + valueTypeName(v.type()), loc);
+            throw TypeError("copy() expects a list, map or object, got " + typeNameOf(v), loc);
         };
 
         // Conversion functions are available as core builtins.
@@ -420,6 +418,23 @@ namespace cuff
 #endif
         };
         return table;
+    }
+
+    // The library that has the function `name`, or null when none does.
+    CUFF_COLD inline const char *libraryOfFunction(const std::string &name)
+    {
+        const std::vector<DLCEntry> &libraries = dlcTable();
+        static const std::vector<NativeTable> functions = [&]
+        {
+            std::vector<NativeTable> tables(libraries.size());
+            for (size_t k = 0; k < tables.size(); ++k)
+                libraries[k].registerFn(tables[k], DLCOptions());
+            return tables;
+        }();
+        for (size_t k = 0; k < functions.size(); ++k)
+            if (functions[k].count(name))
+                return libraries[k].name;
+        return nullptr;
     }
 
     // Whether `use DLC:<name>` can load `name` in this build.

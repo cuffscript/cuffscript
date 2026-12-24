@@ -1,0 +1,20 @@
+1 cannot assign an empty value to number variable 'n'
+2 cannot index into an empty value
+3 cannot slice an empty value
+4 cannot index-assign into an empty value
+5 cannot read '.name' of an empty value: it is not an object
+6 'with' needs an object, got an empty value
+7 map keys are strings — cannot index with empty
+8 map keys are strings — cannot assign with empty
+9 map keys are strings; cannot remove using empty
+10 'value' is empty, not a function
+11 list_sum() requires a list of numbers, found empty
+12 math_max() expects a list of numbers, found empty
+13 list_sort_by() sorts a list of maps or objects, and item 1 is empty
+14 list_join() requires every element to be a str (index 1 is a list) — use to_str() first
+15 csv_write() expects a list of rows, each a list of fields; row 1 is empty
+16 csv_write_records() expects a list of maps; item 1 is empty
+17 to_number() cannot convert empty to a number
+cannot assign an Animal value to number variable 'n' | cannot assign a User value to number variable 'n' | cannot assign a str value to number variable 'n'
+cannot index into an Animal value | to_number() cannot convert an Animal to a number | to_number() cannot convert a list to a number
+map keys are strings — cannot index with a boolean | 'with' needs an object, got a number value

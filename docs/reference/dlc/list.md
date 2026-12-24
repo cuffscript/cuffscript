@@ -18,7 +18,7 @@ wrong type is `E4-005` and the wrong number of arguments is `E4-010`.
 | `list_reverse(xs)` | A copy in reverse order. |
 | `list_join(xs, separator)` | The elements of a list of strings joined with `separator`. Every element must already be a string (`E4-005`; use `to_str` first). An empty list gives the empty string. |
 | `list_unique(xs)` | A copy with later duplicates removed; the first occurrence stays. Elements are compared by value, so equal lists inside are duplicates too, and `1` and `"1"` are different. |
-| `list_sum(xs)`, `list_average(xs)` | The sum and the average of a list of numbers. The sum of an empty list is `0`; the average of an empty list is `E4-025`. |
+| `list_sum(xs)`, `list_average(xs)` | The sum and the average of a list of numbers. The sum of an empty list is `0`; the average of an empty list is `E4-025`, and so is a sum too large to represent. |
 | `list_flatten(xs)` | A copy with the lists inside it spliced in, one level deep. |
 | `list_range(start, end [, step])` | The numbers `start`, `start + step`, `start + 2 * step`, ... up to `end`. `end` is included only when a whole number of steps reaches it. The step defaults to `1`, or to `-1` when `start` is larger than `end`. `start`, `end` and `step` need not be whole numbers; a `step` of `0` is `E4-025`; a step that points away from `end` gives an empty list; a result larger than the [collection limit](../limits.md) is `E4-026`. |
 

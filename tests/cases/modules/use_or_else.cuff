@@ -1,0 +1,36 @@
+note: the path of a module ends at the first space, so an or_else can follow it as it follows any statement
+use missing from ./fixtures or_else as Error e do:
+    print(e.code, e.line)
+end
+use helpers from ./fixtures or_else do:
+    print("not reached")
+end
+print(GREETING)
+
+func load(boolean broken) do:
+    if broken do: use missing from ./fixtures/end else do: use inner from ./fixtures end or_else do: print("no such module") end
+    print("done")
+end
+load(true)
+load(false)
+
+note: a module that failed is not loaded, and the program can go on without it
+loop repeat number i = 1 ~ 2 do:
+    use failing from ./fixtures or_else as Error e do:
+        map where = e.backtrace[1]
+        print(i, e.code, e.line, where["function"], where["file"])
+    end
+end
+
+note: a path in quotes may hold any name, and an or_else follows it as well
+use spaced from "./fixtures/two words"
+print(NOTE)
+use helpers from "./fixtures" or_else do:
+    print("not reached")
+end
+use missing from "./no such folder" or_else as Error e do:
+    print(e.message)
+end
+use spaced from "/fixtures/two words" or_else as Error e do:
+    print(e.code)
+end

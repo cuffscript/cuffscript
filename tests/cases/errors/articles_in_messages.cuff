@@ -1,0 +1,68 @@
+note: a message puts "an" before a type name that begins with a vowel, and "a" before the others
+use DLC:list
+use DLC:math
+use DLC:csv
+use DLC:convert
+
+class Animal do:
+    str name = "Rex"
+end
+
+class User do:
+    str name = "Ann"
+end
+
+func check(number what, any value) do:
+    map m = {"k": 1}
+    if what is 1 do:
+        number n = value
+    else if what is 2 do:
+        print(value[1])
+    else if what is 3 do:
+        print(value[1~2])
+    else if what is 4 do:
+        value[1] = 5
+    else if what is 5 do:
+        print(value.name)
+    else if what is 6 do:
+        with value do:
+            print(1)
+        end
+    else if what is 7 do:
+        print(m[value])
+    else if what is 8 do:
+        m[value] = 1
+    else if what is 9 do:
+        remove value from m
+    else if what is 10 do:
+        print(value(1))
+    else if what is 11 do:
+        print(list_sum([value]), list_average([value]))
+    else if what is 12 do:
+        print(math_max([value]))
+    else if what is 13 do:
+        print(list_sort_by([value], "k"))
+    else if what is 14 do:
+        print(list_join([[], value], ","))
+    else if what is 15 do:
+        print(csv_write([value]))
+    else if what is 16 do:
+        print(csv_write_records([value]))
+    else do:
+        print(to_number(value))
+    end
+end
+
+func said(number what, any value) do:
+    check(what, value) or_else as Error e do:
+        return e.message
+    end
+    return "no error"
+end
+
+loop repeat number i = 1 ~ 17 do:
+    print(i, said(i, empty))
+end
+print(said(1, Animal()), "|", said(1, User()), "|", said(1, "a"))
+print(said(2, Animal()), "|", said(17, Animal()), "|", said(17, []))
+print(said(7, true), "|", said(6, 5))

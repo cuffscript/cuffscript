@@ -1,0 +1,116 @@
+note: what the message and the hint of an error say: the same mistake is named the same way wherever it is made, and a
+note: hint is something that can be done
+use DLC:list
+
+class Player do:
+    number score = 1
+    list items = []
+    func add_points() do:
+        return score + 1
+    end
+    func set_points() do:
+        score = 5
+    end
+    func collect() do:
+        add 1 to items
+    end
+    func twice() do:
+        return add_points() * 2
+    end
+end
+class Team do:
+    number size = 1 + 1
+    number bonus = size * 2
+end
+constant map LIMITS = {"a": [1]}
+constant any BEST = Player()
+constant number MAX = 1
+
+func attempt(number what) do:
+    global LIMITS, BEST, MAX
+    Player p = Player()
+    if what is 1 do:
+        str_upper("a")
+    else if what is 2 do:
+        file_read("a")
+    else if what is 3 do:
+        nothing_like_this(1)
+    else if what is 4 do:
+        p.add_points()
+    else if what is 5 do:
+        p.set_points()
+    else if what is 6 do:
+        p.collect()
+    else if what is 7 do:
+        p.twice()
+    else if what is 8 do:
+        Team()
+    else if what is 9 do:
+        string s = "a"
+    else if what is 10 do:
+        print(5 isa number)
+    else if what is 11 do:
+        print(5 isa Ghost)
+    else if what is 12 do:
+        MAX = 2
+    else if what is 13 do:
+        add 1 to MAX
+    else if what is 14 do:
+        LIMITS["b"] = 1
+    else if what is 15 do:
+        add 2 to LIMITS["a"]
+    else if what is 16 do:
+        remove "a" from LIMITS
+    else if what is 17 do:
+        BEST.score = 2
+    else if what is 18 do:
+        add 2 to BEST.items
+    else if what is 19 do:
+        missing = 1
+    else if what is 20 do:
+        add 1 to missing
+    else if what is 21 do:
+        print(missing)
+    end
+end
+
+func text_less(any value) do:
+    str text = "abc"
+    remove value from text
+end
+
+loop each number i in list_range(1, 21) do:
+    attempt(i) or_else as Error e do:
+        print(f"{i} {e.code} {e.message}")
+        if e.hint is not "" do:
+            print("   " + e.hint)
+        end
+    end
+end
+text_less("a") or_else as Error e do:
+    print(e.code, e.message)
+end
+
+note: an object is called by the name of its class, as type_of calls it
+func named(number what, any value) do:
+    list xs = [1]
+    if what is 1 do: xs[value] end
+    if what is 2 do: value[1] end
+    if what is 3 do: value[1~2] end
+    if what is 4 do: -value end
+    if what is 5 do: value < 1 end
+    if what is 6 do: length(value) end
+    if what is 7 do: list_sum([value]) end
+    if what is 8 do: list_sort(value) end
+    if what is 9 do: to_number(value) end
+    if what is 10 do: find("a", value) end
+    if what is 11 do: value + 1 end
+    if what is 12 do: value(1) end
+    if what is 13 do: {"a": 1}[value] end
+    if what is 14 do: "a"[value] end
+end
+loop repeat number i = 1 ~ 14 do:
+    named(i, Player()) or_else as Error e do:
+        print(i, e.code, e.message)
+    end
+end

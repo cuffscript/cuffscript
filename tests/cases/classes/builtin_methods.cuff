@@ -34,3 +34,14 @@ print(m["a"], mcopy["a"])
 note: both forms run the same function
 print(str_upper("same") is "same".upper())
 print(length("héllo"), "héllo".length())
+
+note: so does every other function that begins with the value it works on, whatever that value is
+print("7".pad_left(3, "0"), "ab".pad_right(4, ".") + "|", 97.from_char_code(), "a".char_code().from_char_code())
+class Point do:
+    number x = 1
+end
+async func later() do:
+    return 1
+end
+print(5.type_of(), "a".type_of(), true.type_of(), [1].type_of(), {}.type_of(), empty.type_of(), p"a".type_of())
+print(Point().type_of(), later().type_of(), match("a", p"a").type_of(), 5.type_of().type_of())

@@ -173,7 +173,7 @@ reproduce, and codes that nothing in an ordinary program raises, are described a
 number x
 ```
 
-**E2-010.** A name is declared a second time where the same function, or the top level of the program, already declares it: in the same block, in a block inside it, or as a parameter or a loop variable with the name of a variable declared before. Give the second one another name, or assign to the first (`total = 2`). Two blocks side by side may declare the same name, and so may two functions. It is also raised for a second function of the same name at the top level of one file: both cannot be meant, so rename one or remove it (a later shell entry may still declare a function again).
+**E2-010.** A name is declared a second time where the same function, or the top level of the program, already declares it: in the same block, in a block inside it, or as a parameter or a loop variable with the name of a variable declared before. Give the second one another name, or assign to the first (`total = 2`). Two blocks side by side may declare the same name, and so may two functions. It is also raised for a second function of the same name at the top level of one file: both cannot be meant, so rename one or remove it.
 
 ```cuff error E2-010
 number total = 1
@@ -251,13 +251,13 @@ print(s matches p"([any]*)*x")
 print(missing)
 ```
 
-**E4-002.** A function that does not exist. Check the spelling, and remember that library functions need their `use DLC:...` line first; `length` needs one of the string, list or map libraries.
+**E4-002.** A function that does not exist. Check the spelling, and remember that a library function needs its `use DLC:...` line first (the hint names the library) and a function of a module the module's `use`.
 
 ```cuff error E4-002
 print(missing_fn(1))
 ```
 
-**E4-003.** A constant, or a constant list, was changed. Declare the value without `constant` if it has to change. To change a constant list, copy it first into an ordinary list.
+**E4-003.** A constant was changed, or what it holds: see [constants](language.md#33-constants) for what is protected. Declare the value without `constant` if it has to change. To change a constant list, copy it first into an ordinary list.
 
 ```cuff error E4-003
 constant number MAX = 1
@@ -377,7 +377,7 @@ stop
 print("abc"[1.5])
 ```
 
-**E4-025.** The argument has the right type, but a value the function cannot use: text that is not a number, a negative square root, an empty list where the function needs one element, and so on. The message says which. Check the value first, or recover with `or_else`.
+**E4-025.** The argument has the right type, but a value the function cannot use: text that is not a number, a negative square root, an empty list where the function needs one element, and so on. An operator raises it when its result is [too large for a number](language.md#42-arithmetic). The message says which. Check the value first, or recover with `or_else`.
 
 ```cuff error E4-025
 print(to_number("abc"))
@@ -477,7 +477,7 @@ if true do:
 end
 ```
 
-**E4-037.** A class declares two members with the same name, or a child declares a field its parent already has, or a method has the name of a field. Rename one of them.
+**E4-037.** A class declares two members with the same name, or a child declares a field its parent already has, or a field and a method have the same name, whichever of the two is inherited. Rename one of them.
 
 ```cuff error E4-037
 class Box do:

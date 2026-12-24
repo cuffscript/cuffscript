@@ -74,6 +74,7 @@ namespace cuff
             {"to_str", "to_str", RecvAny, ""},
             {"to_number", "to_number", RecvAny, ""},
             {"to_boolean", "to_boolean", RecvAny, ""},
+            {"type_of", "type_of", RecvAny, ""},
             {"length", "length", RecvStr | RecvList | RecvMap, ""},
             {"contains", "contains", RecvStr | RecvList | RecvMap, ""},
             {"index_of", "index_of", RecvStr | RecvList, ""},
@@ -88,7 +89,10 @@ namespace cuff
             {"starts_with", "str_starts_with", RecvStr, "string"},
             {"ends_with", "str_ends_with", RecvStr, "string"},
             {"repeat", "str_repeat", RecvStr, "string"},
+            {"pad_left", "str_pad_left", RecvStr, "string"},
+            {"pad_right", "str_pad_right", RecvStr, "string"},
             {"char_code", "str_char_code", RecvStr, "string"},
+            {"from_char_code", "str_from_char_code", RecvNumber, "string"},
 
             // DLC:list
             {"sort", "list_sort", RecvList, "list"},

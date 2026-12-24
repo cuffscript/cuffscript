@@ -22,7 +22,7 @@ We review a report as soon as we can and answer in the advisory. Once a fix is r
 
 ## Scope
 
-This policy covers what this repository contains: the engine (`engine/`), `cuffc`, `cuffsh`, the IDE, the WebAssembly build and the npm package.
+This policy covers what this repository contains: the engine (`engine/`), `cuffc`, `cuffsh`, `cufffmt`, the IDE, the WebAssembly build and the npm package.
 
 | A vulnerability is, for example | It is not |
 | :--- | :--- |

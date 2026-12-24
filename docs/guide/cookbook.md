@@ -152,8 +152,8 @@ go
 use DLC:string
 str word = "stressed"
 str reversed = ""
-loop repeat number i = length(word) ~ 1 do:
-    reversed = reversed + word[i]
+loop each str letter in word do:
+    reversed = letter + reversed
 end
 print(reversed)
 ```
@@ -169,8 +169,8 @@ use DLC:string
 func is_palindrome(str text) do:
     str clean = str_lower(text)
     str back = ""
-    loop repeat number i = length(clean) ~ 1 do:
-        back = back + clean[i]
+    loop each str letter in clean do:
+        back = letter + back
     end
     return clean is back
 end
@@ -319,12 +319,12 @@ use DLC:list
 func min_max(list numbers) do:
     number low = numbers[1]
     number high = numbers[1]
-    loop repeat number i = 2 ~ length(numbers) do:
-        if numbers[i] < low do:
-            low = numbers[i]
+    loop each number n in numbers do:
+        if n < low do:
+            low = n
         end
-        if numbers[i] > high do:
-            high = numbers[i]
+        if n > high do:
+            high = n
         end
     end
     return [low, high]

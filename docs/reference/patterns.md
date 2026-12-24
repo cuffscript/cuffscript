@@ -257,6 +257,9 @@ intuitively.
 - `N~` : at least N (no upper limit)
 - `~M` : at most M (from a minimum of 0 up to M)
 
+A number is a count only after what [takes one](#8-exact-repeat-count-n). After a plain character it is text, so `p"a2~5"` is an `a` and then up to
+five `2`s; two to five `a`s are `p"(a)2~5"`.
+
 ```cuff
 note: a password of 8 to 16 English letters/digits
 if password matches p"[str]8~16" do:
@@ -527,11 +530,13 @@ Which symbols have to be escaped to mean themselves:
 | :--- | :--- |
 | `[`, `(`, `<` | Yes. They open a token or set, a group, or a named capture. |
 | `]`, `)`, `>` | Yes. An unescaped one with nothing to close is `E3-010`. |
-| `~` | Yes, unless it is part of a repeat range (`3~5`, `3~`, `~5`); any other `~` is `E3-009`. |
-| `+`, `*`, `?` | Only after something they could repeat. At the start of a pattern or group they are plain characters. |
+| `~` | Yes, unless it is part of a repeat range (`3~5`, `3~`, `~5`); any other `~` after something it could repeat is `E3-009`. |
+| `+`, `*`, `?` | Only after something they could repeat. |
 | `\` | Yes. |
 | `\|` | No. Outside `[one:...]` it is an ordinary character: there is no alternation operator, so `"(a\|b)"` matches the text `a\|b`, not `a` or `b`. Use `[one:a\|b]`. |
 | `.`, `:`, `!`, `{`, `}` | No. They are ordinary characters; escaping them is allowed. |
+
+At the very start of a pattern or a group there is nothing to repeat, so `+`, `*`, `?` and `~` are plain characters there: `p"+[num]+"` matches `+82`.
 
 > `.` is an ordinary literal character in CuffScript patterns (it does **not** mean
 > "any character"; that is `[any]`), so `\.` is accepted but not required. The [design notes](../internals/design-notes.md#patterns) say why.
@@ -614,8 +619,8 @@ the whole string, use the `find` and `find_all` functions.
 - No match: **`find` returns `empty`**, and `find_all` returns an empty list `[]`.
 
 Matches are found from left to right and never overlap. Because `find` returns the
-matched text itself (a `str`), declare its result as `str`; a `match` value comes only from the
-`match` function.
+matched text itself, declare its result as `str` when something is sure to be found and as `any` when it may not be, since
+`empty` is not a `str`; a `match` value comes only from the `match` function.
 
 A match can be empty: `[num]*` matches nothing at a place with no digit. After an empty match the search goes on from
 the next character, so a character of several bytes is never cut in two, and right after a match that took something, an
@@ -812,7 +817,7 @@ end
 no number in the text
 ```
 
-`or_else` is for the errors a pattern can raise at run time: matching that runs past its step, time or recursion budget (`E3-101`, `E3-102`, `E3-103`), a text that is not a `str` (`E4-005`) or a statement that is too large (`E4-026`). The matching budget is the usual way to meet one, with a pattern that backtracks badly:
+`or_else` is for the errors a pattern can raise at run time: matching that runs past its step, time or recursion budget (`E3-101`, `E3-102`, `E3-103`), a text that is not a `str` (`E4-005`) or a result that is too large (`E4-026`). The matching budget is the usual way to meet one, with a pattern that backtracks badly:
 
 ```cuff
 str text = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!"
@@ -1027,6 +1032,6 @@ end
   count       : count pattern occurrences (0 when none)
 
 [Flags, directly after the closing quote of a literal]
-  i           : ignore English letter case
+  i           : ignore letter case
   m           : [start] and [end] match at every line
 ```

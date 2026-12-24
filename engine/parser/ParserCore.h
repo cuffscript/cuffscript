@@ -278,9 +278,11 @@ namespace cuff
             case TokenType::AT:
                 if (afterWord)
                     return "'" + t.value + "' is a reserved word, so it cannot be used as a name";
+                if (t.is(TokenType::NOT))
+                    return "`not` only follows `is`; to negate a condition write `!`, for example `!ready`";
                 break;
             case TokenType::IDENTIFIER:
-                if (before && before->is(TokenType::IDENTIFIER) && !peek(1).is(TokenType::ASSIGN))
+                if (before && before->is(TokenType::IDENTIFIER) && namesType(before->value) && !peek(1).is(TokenType::ASSIGN))
                     return "to declare '" + t.value + "' write `" + before->value + " " + t.value + " = value`";
                 break;
             default:
@@ -289,7 +291,7 @@ namespace cuff
             return "";
         }
 
-        [[noreturn]] void failUnexpected(const std::string &errMsg) const
+        [[noreturn]] CUFF_COLD void failUnexpected(const std::string &errMsg) const
         {
             throw SyntaxError(ErrorCode::UnexpectedToken, errMsg + " (got " + describeToken(current()) + ")",
                               current().location, hintForUnexpected());
@@ -317,6 +319,26 @@ namespace cuff
             return advance();
         }
 
+        // The bracket that closes a list, a call and so on.
+        void consumeClosing(TokenType bracket, const char *errMsg)
+        {
+            if (!match(bracket))
+                failOpenBracket(errMsg);
+        }
+
+        // A line may break anywhere before a closing bracket, so what stands in its place can be the next statement: the
+        // mistake is then where the line that was left open ends.
+        [[noreturn]] CUFF_COLD void failOpenBracket(const char *errMsg) const
+        {
+            const Token &last = tokens[pos > 0 ? pos - 1 : 0];
+            if (!source || atEnd() || current().location.line <= last.location.line || last.value.find('\n') != std::string::npos)
+                failUnexpected(errMsg);
+            const size_t end = source->text.find_first_of("\r\n", static_cast<size_t>(last.location.offset));
+            throw SyntaxError(ErrorCode::UnexpectedToken,
+                              errMsg + (" (got " + describeToken(current()) + " on line " + std::to_string(current().location.line) + ")"),
+                              locationAfter(source->text, last.location, end), hintForUnexpected());
+        }
+
         bool match(TokenType t)
         {
             if (check(t))
@@ -333,12 +355,6 @@ namespace cuff
             {
                 advance();
             }
-        }
-
-        void skipNewlinesOnly()
-        {
-            while (check(TokenType::NEWLINE))
-                advance();
         }
 
         bool peekTerminator(std::initializer_list<TokenType> terminators) const
@@ -366,7 +382,8 @@ namespace cuff
         // header; a body with nothing in it (`end`, `else` or the end of the text comes next) needs no indentation.
         void openBody()
         {
-            skipNewlinesOnly();
+            while (check(TokenType::NEWLINE))
+                advance();
             if (check(TokenType::INDENT))
             {
                 advance();

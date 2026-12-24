@@ -18,3 +18,24 @@ end
 string s = "a
    b"
 print(s)
+
+number long = (total
+-  4
+  *-2
+) + (rows
+[1])
+print(rows[
+2  ~
+length(rows)
+-1], "abc"
+  .  length( ), (rows
+  [ 1~2 ]))
+if (total is 1
+and !( total is 2 ) ) do:
+  print("both")
+end
+use shared from "./my  lib"   or_else   do:   end
+if true do:
+  if true do: use shared from "./my  lib"end
+end
+print("after")

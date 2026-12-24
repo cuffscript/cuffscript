@@ -26,8 +26,9 @@ place that decides which kinds `or_else` can catch (regex matching, runtime, mod
 [errors](../reference/errors.md) is generated from `ErrorCodes.h`, including a one-line description written next to each
 enumerator and a note on which codes nothing raises.
 
-Syntax problems are all reported as `E2-001`; the other lexical and syntax numbers are reserved and kept so that the code
-space does not have to be renumbered.
+Syntax problems are reported as `E2-001`, apart from a few that have a code of their own (a malformed number, a place that cannot be
+assigned to, a name declared twice, code that is too deep or too long). The other lexical and syntax numbers are reserved and kept so
+that the code space does not have to be renumbered.
 
 ## Errors as objects
 

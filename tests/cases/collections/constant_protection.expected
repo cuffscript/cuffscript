@@ -1,0 +1,23 @@
+list: E4-003 E4-003
+add to list: E4-003 E4-003
+remove from list: E4-003 E4-003
+list in list: [1, [5, 6], {}] [1, [5, 6], {}]
+map: E4-003 E4-003
+remove from map: E4-003 E4-003
+list in map: E4-003 E4-003
+add to list in map: E4-003 E4-003
+remove from map in map: E4-003 E4-003
+field: E4-003 E4-003
+add to field: E4-003 E4-003
+remove from field: E4-003 E4-003
+another name: [{"a": [1, 5], "b": {"c": 1}}, 7, [1, 8]] [{"a": [1, 5], "b": {"c": 1}}, 7, [1, 8]]
+item: E4-003 E4-003 [9, 3, 1]
+last item: E4-003 E4-003 [2, 3, 9]
+add: E4-003 E4-003 [2, 3, 1, 9]
+remove: E4-003 E4-003 [2, 3]
+remove at: E4-003 E4-003 [3, 1]
+cannot change a constant list — it was declared with 'constant', and is read-only under any other name too
+[2, 3, 1]
+cannot change constant 'BASE'
+cannot change constant 'BASE'
+{"a": [1]}

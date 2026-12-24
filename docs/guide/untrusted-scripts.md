@@ -41,7 +41,7 @@ Switch a library back on only for scripts that need it, after reading its sectio
 ## Files
 
 [`DLC:filesystem`](../reference/dlc/filesystem.md) and `use ... from` reach one folder and what is in it: the script's own, or the one given with `--root` or `Options::rootDir`. An absolute path, a `../` that
-climbs out and a link that leads out are `E5-008`.
+climbs out and a link that leads out are refused: `E5-008`, or `E5-006` for a module.
 
 - **Everything inside that folder can be read, changed and deleted,** a `.env` file too. Give a script a folder of its own, with nothing else in it.
 - **`--allow-read` and `--allow-write` open [other folders](../reference/dlc/filesystem.md#files-outside-the-folder).** Give the narrowest one that does, a single file if that is enough, and `--allow-read` unless the script has to change something.

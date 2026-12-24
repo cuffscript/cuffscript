@@ -1,9 +1,11 @@
 // Text and lists where the engine keeps more than the plain value: the places of characters in a str that is not ASCII, the
 // count that is carried on when text is added, and the hashes of list_unique. Each answer is compared with the plain way
 // of working it out, on random values, damaged UTF-8 among them; and work that grows with the square of the size fails.
+// Numbers with more digits than a double can tell apart are read here too, at the places halfway between two doubles.
 #include "engine/CuffEngine.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <random>
 #include <string>
@@ -152,12 +154,65 @@ namespace
                                        "assert(length(list_unique(l)) is " + size(120000) + ")\n");
         quick("one list many times", "list big = list_range(1, " + size(100000) + ")\nlist l = []\nloop repeat number i = 1 ~ " + size(100000) + " do:\n    add big to l\nend\nassert(length(list_unique(l)) is 1)\n");
     }
+
+    // The digits of odd * 2^-exponent, which is odd * 5^exponent / 10^exponent.
+    std::string digitsOf(unsigned long long odd, int exponent)
+    {
+        std::vector<unsigned> parts; // of nine digits, the lowest first
+        for (; odd; odd /= 1000000000)
+            parts.push_back(static_cast<unsigned>(odd % 1000000000));
+        for (int k = 0; k < exponent; ++k)
+        {
+            unsigned long long carry = 0;
+            for (unsigned &part : parts)
+            {
+                carry += part * 5ULL;
+                part = static_cast<unsigned>(carry % 1000000000);
+                carry /= 1000000000;
+            }
+            if (carry)
+                parts.push_back(static_cast<unsigned>(carry));
+        }
+        std::string text = std::to_string(parts.back());
+        for (size_t k = parts.size() - 1; k-- > 0;)
+        {
+            const std::string part = std::to_string(parts[k]);
+            text += std::string(9 - part.size(), '0') + part;
+        }
+        return text;
+    }
+
+    void longNumbers()
+    {
+        size_t wrong = 0, longest = 0;
+        for (int round = 0; round < 400; ++round)
+        {
+            // Halfway between two neighbours, the even one first: (m + 1/2) * 2^-e. The longest have 768 digits.
+            const unsigned long long m = (round ? (1ULL << 52) + (((static_cast<unsigned long long>(rng()) << 32) | rng()) >> 12) : (1ULL << 53) - 2) & ~1ULL;
+            const int e = round < 200 ? 1074 : 900 + static_cast<int>(below(174));
+            const double lower = std::ldexp(static_cast<double>(m), -e), upper = std::ldexp(static_cast<double>(m + 1), -e);
+            const std::string half = digitsOf(2 * m + 1, e + 1);
+            const std::string scale = "e-" + std::to_string(e + 1);
+            longest = std::max(longest, half.size());
+            const std::string zeros(below(3) ? below(900) : 0, '0'), nines(below(3) ? below(900) : 0, '9');
+            const std::string below1 = half.substr(0, half.size() - 1) + static_cast<char>(half.back() - 1);
+            const std::string sign = round % 2 ? "-" : "";
+            const double s = round % 2 ? -1 : 1;
+            wrong += numtext::parse(sign + half + scale) != s * lower;
+            wrong += numtext::parse(sign + "0000" + half + "." + zeros + "0" + scale) != s * lower;
+            wrong += numtext::parse(sign + half + "." + zeros + "1" + scale) != s * upper;
+            wrong += numtext::parse(sign + below1 + ".9" + nines + scale) != s * lower;
+        }
+        check(longest == 768, "the longest number tried has " + std::to_string(longest) + " digits");
+        check(wrong == 0, std::to_string(wrong) + " long numbers were read as a neighbour of the nearest double");
+    }
 }
 
 int main()
 {
     placesOfCharacters();
     uniqueValues();
+    longNumbers();
     timeGrowsWithSize();
     std::cout << pass << " passed, " << fail << " failed\n";
     return fail == 0 ? 0 : 1;

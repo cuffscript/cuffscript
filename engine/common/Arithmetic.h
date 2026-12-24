@@ -6,7 +6,15 @@
 namespace cuff::arith
 {
 
-    // Floored modulo: the result takes the sign of the divisor (like Python's %). The divisor must not be 0.
+    // a * b, rounded before anything is added to it. On a processor that has the instruction (ARM, x86 with FMA) a compiler
+    // may join a product and a sum into one that rounds once, and a program would get other digits there than elsewhere.
+    inline double product(double a, double b)
+    {
+        volatile double p = a * b;
+        return p;
+    }
+
+    // Floored modulo: the result takes the sign of the divisor (like Python's %), and is NaN for a divisor of 0.
     // The `%` operator and math_mod() share it.
     inline double floorMod(double dividend, double divisor)
     {
@@ -18,7 +26,7 @@ namespace cuff::arith
         {
             const int64_t a = static_cast<int64_t>(dividend);
             const int64_t b = static_cast<int64_t>(divisor);
-            if (static_cast<double>(a) == dividend && static_cast<double>(b) == divisor)
+            if (b != 0 && static_cast<double>(a) == dividend && static_cast<double>(b) == divisor)
             {
                 int64_t r = a % b;
                 if (r == 0)
@@ -50,7 +58,7 @@ namespace cuff::arith
         if (base < 0 && exponent != std::floor(exponent))
             return PowStatus::NegativeToFraction;
         result = std::pow(base, exponent);
-        if (std::isfinite(base) && std::isfinite(exponent) && !std::isfinite(result))
+        if (!std::isfinite(result))
             return PowStatus::TooLarge;
         return PowStatus::Ok;
     }

@@ -52,7 +52,7 @@ namespace cuff
         {
             if (!values_[need(i)].isBool())
                 throw TypeError(function_ + "() expects argument " + std::to_string(i + 1) + " to be a boolean, got " +
-                                    valueTypeName(values_[i].type()), loc_, i + 1);
+                                    typeNameOf(values_[i]), loc_, i + 1);
             return values_[i].asBool();
         }
 
@@ -151,7 +151,12 @@ namespace cuff
         // Calls a function that an earlier run() declared, with these arguments, and gives its value.
         Outcome call(const std::string &function, std::vector<Value> arguments = {})
         {
-            return guarded(nullptr, [&](Outcome &outcome) { outcome.value = interp_->call(function, std::move(arguments)); });
+            return guarded(nullptr, [&](Outcome &outcome)
+                           {
+                               for (const Value &argument : arguments)
+                                   requireFinite(argument);
+                               outcome.value = interp_->call(function, std::move(arguments));
+                           });
         }
 
         // The value of a variable of the program's top level; nothing when the program declares no such variable.
@@ -168,7 +173,11 @@ namespace cuff
         // respected), or declares it as `any` when the program has no such variable yet.
         Outcome set(const std::string &variable, Value value)
         {
-            return guarded(nullptr, [&](Outcome &) { interp_->writeGlobal(variable, std::move(value)); });
+            return guarded(nullptr, [&](Outcome &)
+                           {
+                               requireFinite(value);
+                               interp_->writeGlobal(variable, std::move(value));
+                           });
         }
 
         // Makes `function` callable from scripts as `name(...)`, for as long as the engine lasts (reset() keeps it).
@@ -288,6 +297,15 @@ namespace cuff
             return names;
         }
 
+        // A program's numbers are finite, so one from the host has to be.
+        static bool isFinite(const Value &v) { return !v.isNumber() || std::isfinite(v.asNumber()); }
+
+        static void requireFinite(const Value &v)
+        {
+            if (!isFinite(v))
+                throw ValueError("a program cannot hold a number that is not finite", SourceLocation());
+        }
+
         void start()
         {
             interp_ = std::make_unique<Interpreter>(options_);
@@ -302,7 +320,10 @@ namespace cuff
                                    Args args(name, values, loc);
                                    try
                                    {
-                                       return function(args);
+                                       Value result = function(args);
+                                       if (!isFinite(result))
+                                           args.fail("it returned a number that is not finite");
+                                       return result;
                                    }
                                    catch (const CuffError &)
                                    {

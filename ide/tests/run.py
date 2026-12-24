@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Drives the IDE's own window class for the faults that only show in a running IDE: a save that fails half way, a
-program that prints without end, a window closed while a program runs, and a link to a folder that is deleted. It also checks where a comment ends.
+program that prints without end, a window closed while a program runs, a link to a folder that is deleted, and how the
+window is divided. It also checks where a comment ends.
 
     python ide/tests/run.py
 
@@ -112,6 +113,27 @@ def highlighting(_folder):
           "the line that ends a comment on lines of its own is all comment")
     check(comments("x = 1 note:\na\nendnote + 5\nprint(2)\n") == ["note:\na\nendnote"],
           "after a comment that began behind code the statement goes on")
+    check(comments("note:\nendnotes legendnote my_endnote\nendnote\nprint(2)\n") == ["note:\nendnotes legendnote my_endnote\nendnote"],
+          "only the word itself ends a comment")
+
+
+def layout(_folder):
+    root = tk.Tk()
+    app = ide.CuffScriptIDE(root)
+    check(getattr(app, "app_icon", None), "run from the repository, the window has the program's icon")
+
+    def heights():
+        for _ in range(40):
+            root.update()
+            time.sleep(0.01)
+        return [root.nametowidget(str(pane)).winfo_height() for pane in app.paned.panes()]
+
+    editor, terminal = heights()
+    check(editor > terminal >= 200, f"the editor starts with more room than the terminal ({editor} and {terminal})")
+    root.geometry("1080x680")
+    shorter, same = heights()
+    check(shorter < editor and same == terminal, f"a change of the window's height goes to the editor ({shorter} and {same})")
+    app.close_window()
 
 
 def running(folder):
@@ -167,7 +189,7 @@ def main():
     timer = threading.Timer(LIMIT, give_up)
     timer.daemon = True
     timer.start()
-    for test in (saving, deleting, highlighting, running):
+    for test in (saving, deleting, highlighting, layout, running):
         folder = Path(tempfile.mkdtemp(prefix="cuffscript_ide_test_"))
         test(folder)
         for _ in range(20):  # a program that was stopped a moment ago may still hold its folder on Windows

@@ -42,7 +42,8 @@ true of its release for ever.
 - The **changelog** says what changed for someone who uses the project, one or two sentences for each change. What was run to check a release is one sentence.
 - The **design notes** hold a decision that someone will ask about again: what was chosen, what was not, and why, in a few lines. A bug fix rarely needs one.
   When a decision is replaced, rewrite its entry; do not add a second one beside it.
-- The [archive](../internals/design-notes-archive.md) is closed.
+- The [archive](../internals/design-notes-archive.md) gets one item for each release that decided something: what was found, what was tried and what was measured. An item is not changed
+  once its release is out.
 
 ## Generated parts
 

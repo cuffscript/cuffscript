@@ -1,0 +1,11 @@
+note: a field and a method cannot share a name, whichever of the two is inherited
+class Shape do:
+    func area() do:
+        return 0
+    end
+end
+class Square extends Shape do:
+    number side = 2
+    number area = 4
+end
+print(Square().area)
