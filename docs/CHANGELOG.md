@@ -1,3 +1,28 @@
+## v6.12.1 - 2026-12-25
+
+## Description
+
+- **New in the IDE: the parameters of a call while you type it.** Typing `(` or `,` shows the function's parameters below the line, with the one being written marked, and what the function does. It knows the built-in and library functions, and the functions, classes and methods of the file and of the modules it uses, with the comment above them. **Edit > Show Parameters** (Ctrl+Shift+Space) opens it for the call the cursor is in, and Escape closes it.
+- **New in the IDE: Insert, in the right-click menu.** Keywords, types, the functions of the file, the built-in functions and those of every library, with their parameters. A library function brings its `use` line along.
+- **Changed: Autocomplete knows the functions and classes of the file and its modules,** and offers methods after a dot. Its menu shows every match, no longer the first thirty.
+- **Changed: Enter follows brackets.** After a bracket that stays open the next line is one level deeper, and after the last one is closed it is back at the level of the statement.
+- **Fixed: Ctrl+C or Ctrl+X with nothing selected emptied the clipboard.**
+- **Fixed: Enter and Paste at the bottom of the editor moved the cursor out of sight.**
+- **Fixed: one Undo took back every line typed since the last deletion.** It takes back one line. A paste over a selection is one step, where it was two.
+- **Fixed: shortcuts such as Ctrl+S did nothing while Caps Lock was on.**
+- **Fixed: Enter indented after a comment that ends in `do:`,** and did not after `do:` with a comment behind it.
+- **Fixed: completing a word on a line with an emoji damaged the line.**
+- **Fixed: the Outline showed only `(` for parameters written over several lines,** and an `end` in the path of a `use` ended the function around it. In the editor, a member such as `m.end` is no longer coloured as a keyword, and the path of a `use` is one colour.
+- **Fixed: the column in the status bar counted an emoji twice,** and the Problems panel named the wrong menu for choosing the compiler.
+- **Fixed: a new file was numbered by all open tabs:** "Untitled 7" beside six saved files. It counts those without a file.
+- **Internal: the source of the IDE is divided.** `ide/ide.py`, one file of 7,800 lines, starts the package `ide/cuffide/`: plain functions that need no window (the language, what a program declares, error reports, files, search), and one file for each part of the window. `docs/internals/source-map.md` lists them.
+- The engine, the shell, the formatter and the language are those of 6.12.0.
+- **Tests.** The IDE test covers all of this, and takes neither the keyboard nor the clipboard of the computer it runs on.
+- **Documentation.** The IDE's guide describes the new parts. What the IDE knows of the functions is generated from the reference (`ide/cuffide/functions.py`), and the documentation check compares them. Design notes, item 96.
+- **Checked:** the IDE test on Windows 11 and on Ubuntu under WSL; every method of the divided source against the old file, and both driven through the same seventy steps; and the hint, Enter, completion and Undo at 5,000 random places of the programs of the repository. **Not checked:** macOS.
+
+---
+
 ## v6.12.0 - 2026-12-25
 
 ## Description
