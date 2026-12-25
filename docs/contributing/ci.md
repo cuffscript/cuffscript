@@ -8,7 +8,7 @@ how to reproduce a failure on your own machine.
 | Build and Test | `build-and-test.yaml` | Every pull request, and every push to `main` that changes more than `docs/CHANGELOG.md`, `.workflowignore`, `formatter/`, `ide/` and the other programs' workflows | Builds `cuffc` and runs the engine and language suite on Linux and macOS; builds with MinGW-w64 and runs it on Windows; builds without the libraries that can be left out; builds for Android |
 | Formatter Build and Test | `formatter-test.yaml` | Changes under `formatter/`, `engine/`, `examples/` and `tests/` | Builds `cufffmt` and runs the formatter suite on Linux, macOS and Windows, under the sanitizers, and compiles it as C++17, C++20 and C++23 |
 | REPL Build and Test | `repl-test.yaml` | Changes under `cli/`, `engine/`, `main.cpp`, `Makefile`, `Makefile.win` | Builds `cuffsh` and runs the shell suites, and builds it without some libraries |
-| IDE Build | `ide-build.yaml` | Changes under `ide/`, `assets/` and `VERSION.txt` | Compiles `ide.py`, runs the IDE test and builds the IDE with PyInstaller on Linux and Windows |
+| IDE Build | `ide-build.yaml` | Changes under `ide/`, `assets/` and `VERSION.txt` | Compiles its sources, runs the IDE test and builds the IDE with PyInstaller on Linux and Windows |
 | Documentation Check | `docs-check.yaml` | Every pull request and every push to `main` | `python3 tools/docs.py check --require-binaries` |
 | Sanitizers | `sanitizers.yaml` | Changes under `engine/`, `tests/`, `examples/`, `main.cpp`, `Makefile` | The engine suite and the pattern comparison under AddressSanitizer and UndefinedBehaviorSanitizer, and the suite on the two other forms of the bytecode machine |
 | Retry Unassigned Jobs | `retry-unassigned.yaml` | A run of one of the workflows above that failed, and a schedule | Nothing: it starts the jobs that never got a machine again |
@@ -45,9 +45,9 @@ To reproduce locally: `bash formatter/build.sh && python3 formatter/tests/run.py
 
 ## IDE Build
 
-On Linux and Windows the workflow installs `ide/requirements-build.txt`, compiles `ide/ide.py`, runs
+On Linux and Windows the workflow installs `ide/requirements-build.txt`, compiles the sources under `ide/`, runs
 [the IDE test](testing.md#the-ide-test) (on Linux under `xvfb-run`, which gives it a display) and builds the single-file program with
-`pyinstaller CuffScriptIDE.spec`, as a release does. The function lists that the IDE colours are checked against the engine by the
+`pyinstaller CuffScriptIDE.spec`, as a release does. What the IDE knows of the functions is checked against the engine and the reference by the
 [documentation check](documentation.md#what-the-check-covers), which runs on every change. To reproduce locally:
 `python ide/tests/run.py`, then `pyinstaller CuffScriptIDE.spec` in `ide/`.
 

@@ -56,9 +56,9 @@ reg["my_func"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Valu
   library. The command-line flag is added once, in `engine/EngineOptionsCli.h`
   (`parseEngineOption` and `engineOptionsHelp`); `cuffc` and `cuffsh` both read their
   engine flags through it, so neither needs to change.
-- Every function you add must be mentioned on its library's page under
-  `docs/reference/dlc/`: `python3 tools/docs.py check` fails otherwise, and the function
-  index is generated.
+- Every function you add must have a row in a table of its library's page under
+  `docs/reference/dlc/` with its parameters: `python3 tools/docs.py check` fails otherwise. The function
+  index and what the IDE shows of it (`ide/cuffide/functions.py`) are generated.
 - `expectArgCount`/`expectArgRange`/`expectNumber`/`expectStr` validate arguments
   and produce consistent `ArgumentError`/`TypeError` messages — reuse them in new
   functions. For integer arguments use `expectWhole` (which also checks the ±2^53

@@ -2778,3 +2778,30 @@ Greek and Cyrillic, so half of a Vietnamese word changed (`ếộữ ĐườNG`)
 - **The tests were tested.** The new code was broken in 37 places, one at a time. Five went unnoticed: a constant list changed under
   another name, a logarithm a little off a whole power, two messages, and a condition that changed nothing. The first four have a test and the
   condition is gone.
+
+## 96. v6.12.1: parameters while typing, a menu of what there is, and an editor used by hand
+
+- **The hint for a call takes its text from the reference.** `tools/docs.py` writes `ide/cuffide/functions.py`: names, libraries and methods from the
+  engine, parameters and the first sentence from the tables a reader sees. All 165 functions had a row already; two rows that described
+  several functions in one sentence were split. The two lists of names that the IDE kept by hand are gone.
+- **The hint is drawn in the editor and is no window of its own.** A window without a frame takes the keyboard on some systems and floats over other
+  programs on others. It opens at `(` and `,` and not when the cursor merely passes through a call, which would cover the text while reading.
+- **Which call the cursor is in is read from the hundred lines above it.** Lines may break inside brackets, so a bracket left open far above would make
+  everything a call; a line that begins with a word only a statement begins with ends that.
+- **A method's receiver is typed by its declaration, by text.** Nothing is run or inferred. Where that says nothing, the candidates are listed.
+- **Only the declaration that is shown is read in full.** Reading the parameters of all of them took 21 seconds in a file of 12,000 lines, and
+  takes 30 ms this way.
+- **One file of 7,800 lines became 28.** Faults hid in it: the same number for a new tab was worked out in two places, wrongly in both. The split was made
+  by a script over the syntax tree, and every one of the 342 methods compared with the old one. Classes of their own for the parts, with references to one another in
+  place of `self`, were the alternative; every part reaches the editor and the terminal, so it would have moved the ties and not cut them.
+  What needs no window was cut loose. A scenario of some seventy steps, driven through both versions on Windows and Linux, gave the same output.
+- **Twelve faults that using the editor showed.** Copying with nothing selected emptied the clipboard. Enter and Paste at the bottom moved the cursor out of
+  sight. Undo took back every line typed since the last deletion, and needed two steps for a paste over a selection. Enter indented
+  after a comment that ends in `do:` and did not after `do: note: ...`. Completion on a line with an emoji cut the text in the wrong place.
+  Shortcuts did nothing with Caps Lock on, since Tk then reports the capital letter. The outline showed `(` for parameters on several lines, and took an `end`
+  in the path of a `use` for the end of a function. A member called `end` had the colour of a keyword. The status bar counted
+  an emoji as two columns, the Problems panel sent the reader to a menu that has no such item, and a new file beside six saved ones was called
+  "Untitled 7".
+- **Checked:** the IDE test on Windows and Linux; the hint, Enter, completion and Undo at 5,000 random places of the programs of the repository; pictures of the
+  hint and the menus on both systems. The test hands keys to the bindings: sent through the window system they went to whatever window had the
+  keyboard, and the test failed when somebody used the computer.

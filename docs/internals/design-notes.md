@@ -161,6 +161,10 @@ measurements and the alternatives that were tried.
 - **The formatter lives beside the engine and is built from its headers.** It scans with the tokenizer's own functions and checks
   with the parser and the syntax-tree printer, so a change to the grammar reaches it in the same commit, and its version is the
   engine's. [91]
+- **What the IDE knows of the functions is generated from the reference,** one table for the colours, completion, the parameter hint and the
+  Insert menu. Lists kept by hand had to be corrected with every new function, and a second description of one would drift from the first. [96]
+- **The IDE is a layer without a window under a window of parts.** What a text means is worked out by plain functions; the window is one class, put
+  together from one file for each part, since the parts share the same editor and terminal. A test keeps two parts from defining one name. [96]
 - **A formatted file is proved, not trusted.** The result must parse to the same tokens and the same tree, differ only in
   whitespace and be stable; anything else is refused and left as it was. Rules can be wrong; a refused file costs a report, a
   changed program costs a bug. [91]

@@ -25,6 +25,9 @@ If the same fact is written in two places, one of them goes stale. So every fact
   generated.
 - **Library functions** are discovered from the engine; the [function index](../reference/functions.md) is generated and each library
   page must cover its functions.
+- **What the IDE says of a function**, its parameters and one sentence, is taken from the tables of the reference into
+  `ide/cuffide/functions.py` by the same generator. So a function's row begins with a sentence that stands on its own, and its forms extend one
+  another: `f(a)` and `f(a, b)` are read as `f(a [, b])`.
 - **Command-line help** is the program's own `--help`, embedded in [`cuffc`](../reference/cuffc.md), [`cuffsh`](../reference/cuffsh.md) and [`cufffmt`](../reference/cufffmt.md).
 - **The reason for a decision** lives in the [design notes](../internals/design-notes.md).
 - **The language** is defined once, in the [language reference](../reference/language.md); guides teach it and link to it.

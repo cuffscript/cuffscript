@@ -1,8 +1,8 @@
 # The CuffScript IDE
 
 A desktop editor for CuffScript: tabs, highlighting, a file explorer, search across files, an outline of the file, syntax
-problems as you type, and a terminal that runs your program and takes what it reads with `input()`. It is one Python file,
-`ide/ide.py`, built on Tkinter, and it runs programs with `cuffc`, so what a program does in the IDE is what it does on the
+problems as you type, and a terminal that runs your program and takes what it reads with `input()`. It is a Python
+program, `ide/ide.py`, built on Tkinter, and it runs programs with `cuffc`, so what a program does in the IDE is what it does on the
 command line.
 
 ## Starting it
@@ -32,8 +32,19 @@ the one in use. **Settings > Select Compiler...** picks another, and `%ENGINE <p
   one over 8 MB. Saving over a file that something else changed after it was opened asks first.
 - **Highlighting** knows the keywords, the types, the built-in functions and every library function, and colours strings,
   f-strings, patterns, numbers and comments.
+- **Parameters.** Typing the `(` of a call, or a `,` in it, shows the function's parameters below the line, with the one being
+  written marked, and what the function does. It knows the built-in and library functions, and the functions, classes and
+  methods of the file and of the modules it loads with `use ... from`; for these it shows the `note:` lines right above the
+  declaration. For a library that the file does not load it names the `use` that is missing. A method is looked up by the type its variable is
+  declared with, and where the text does not say, every method of that name is shown, four at most. **Escape** closes it, and so
+  does leaving the call. **Edit > Show Parameters** (**Ctrl+Shift+Space**) opens it for the call the cursor is in.
+- **Insert.** The right-click menu puts in a keyword, a type, a function of the file, a built-in function or one of a library, by
+  name and parameters. A function gets its brackets, around the selection when there is one, and the first call of a library
+  adds its `use` line. **Undo** takes both back at once.
 - **Autocomplete** (**Ctrl+Space** or **Alt+/**; **⌥Space** or **⌥/** on macOS) completes keywords, type names, built-in
-  functions and library functions.
+  and library functions, and the functions and classes of the file and its modules; after a dot, methods.
+- **Enter** keeps the indentation of the line, goes one level deeper after `do:` and after a bracket that stays open, and comes
+  back to the level of the statement when its last bracket is closed.
 - **Edit** has the usual commands and these: **Find** (**Ctrl+F**, then **F3** and **Shift+F3**), **Replace** (**Ctrl+H**),
   **Go to Line** (**Ctrl+G**), **Duplicate Line** (**Ctrl+D**), **Delete Line** (**Ctrl+Shift+K**), **Toggle Comment**
   (**Ctrl+Shift+C**, which puts `note: ` in front of each line or takes it away, and unwraps a `note:` ... `endnote` block), and **Tab** and **Shift+Tab** to indent and outdent the selected lines.

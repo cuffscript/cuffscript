@@ -88,7 +88,7 @@ A maintainer reviews every pull request. Expect questions about behaviour that i
 | The language or the engine | [Architecture](docs/internals/architecture.md), then [Extending the engine](docs/contributing/extending.md) |
 | Which file does what | [Source map](docs/internals/source-map.md) |
 | The interactive shell | [The shell's architecture](docs/internals/shell-architecture.md) |
-| The desktop IDE | [The IDE](docs/guide/ide.md) and `ide/ide.py` |
+| The desktop IDE | [The IDE](docs/guide/ide.md) and the [source map](docs/internals/source-map.md#ide-the-desktop-ide) |
 | Tests | [Testing](docs/contributing/testing.md) |
 | Docs | [Documentation](docs/contributing/documentation.md) |
 | Continuous integration | [Continuous integration](docs/contributing/ci.md) |

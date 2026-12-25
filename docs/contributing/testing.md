@@ -171,11 +171,14 @@ to change the house style needs the same over the whole repository, and the expe
 python3 ide/tests/run.py
 ```
 
-`ide/tests/run.py` opens the window class of `ide/ide.py` and checks what shows only while it runs: that the editor gets the room
+`ide/tests/run.py` opens the IDE's window class (`cuffide.app`) and checks what shows only while it runs: that the editor gets the room
 the terminal does not need, that a save which fails half way (a full disk) leaves the script as it was, that a program which prints
 without end leaves the window answering and can be stopped, that all a program printed is shown, that closing the window while a
-program runs leaves no temporary file, and that deleting a link removes the link and not what it leads to. It also checks where the
-highlighting ends a comment of several lines. Python stands in for `cuffc`, so nothing has to be built. It needs a display; on a server, run it under `xvfb-run -a`. It is not
+program runs leaves no temporary file, and that deleting a link removes the link and not what it leads to. It also checks what
+typing does to the text (Enter, Undo, the clipboard, completion, shortcuts with Caps Lock on), the hint with a call's parameters and
+the Insert menu, the outline, and where the highlighting ends a comment. It hands keys to what the IDE binds to them, and gives it a clipboard of its own, so it
+takes neither from whoever uses the computer. Two checks are about the sources: no two parts of the window define the same name, and what needs no
+window can be loaded without Tkinter. Python stands in for `cuffc`, so nothing has to be built. It needs a display; on a server, run it under `xvfb-run -a`. It is not
 part of `run_all_tests`: run it when you touch `ide/`.
 
 ## Documentation checks

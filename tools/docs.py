@@ -13,12 +13,13 @@ moment someone changes the code. So the facts that live in the code are taken fr
         <!-- BEGIN GENERATED: <id> -->  and  <!-- END GENERATED: <id> -->
     and is never edited by hand.
   * The command-line help of cuffc, cuffsh and cufffmt is embedded the same way.
+  * ide/cuffide/functions.py, what the desktop IDE knows of the functions: their names, libraries and methods come from the
+    engine, their parameters and descriptions from the tables of the reference.
 
 and what is written by hand is checked against the code:
 
   * every library function must be mentioned on its library's page, and a page may not mention a function the
     library does not have;
-  * the lists of functions that the desktop IDE (ide/ide.py) colours must be the engine's;
   * every relative link and heading anchor in every Markdown file must resolve;
   * every example in a ```cuff block that is followed by an ```output block is run and its output compared; a
     ```cuff error E4-006 block must fail with that error; a ```cuff run block must succeed.
@@ -29,6 +30,7 @@ pass --require-binaries (CI does) to make that an error. Only the Python standar
 """
 import argparse
 import difflib
+import json
 import os
 import re
 import shutil
@@ -259,6 +261,74 @@ def block_dlc_table(records):
     for lib in libraries(records):
         rows.append("| %s | `use DLC:%s` | %d | [%s](%s.md) |" % (lib, lib, len(libs.get(lib, [])), lib, lib))
     return BANNER.format(src="the engine's library tables") + "\n\n" + "\n".join(rows)
+
+
+def one_signature(forms):
+    """The forms a page lists for one function as a single parameter list: `(text)` and `(text, flags)` are
+    `(text [, flags])`."""
+    text = forms[0]
+    for longer in forms[1:]:
+        inner = text[1:-1]
+        extra = longer[1:-1]
+        if not extra.startswith(inner):
+            return None
+        text = "(%s%s[%s])" % (inner, " " if inner else "", extra[len(inner):])
+    return text
+
+
+def plain_sentence(cell):
+    """The first sentence of a table cell, without Markdown."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell.replace("\\|", "|"))
+    text = re.sub(r"[`]|\*\*", "", text).strip()
+    for end in re.finditer(r"(?<=[^.]\.)\s|;\s", text):
+        if text.count("(", 0, end.start()) == text.count(")", 0, end.start()):
+            text = text[:end.start()]
+            break
+    return text.rstrip(".;") + "."
+
+
+def ide_functions(records):
+    """The text of ide/cuffide/functions.py."""
+    methods = methods_of(records)
+    entries = {}
+    for lib in libraries(records):
+        for name in functions_by_library(records)[lib]:
+            entries[name] = (lib, "dlc/%s.md" % lib)
+    for r in records:
+        if r[0] == "builtin":
+            entries[r[1]] = ("", "builtins.md")
+    rows = []
+    for name, (lib, page) in sorted(entries.items()):
+        forms, descriptions = [], []
+        for line in read(DOCS / "reference" / page).splitlines():
+            cells = re.split(r"(?<!\\)\|", line)
+            found = re.findall(r"`%s(\([^`]*\))`" % name, cells[1]) if line.startswith("|") and len(cells) > 2 else []
+            new = [form for form in found if form not in forms]
+            if new:
+                forms += new
+                descriptions.append(plain_sentence(cells[2]))
+        signature = one_signature(sorted(forms, key=len)) if forms else None
+        if signature is None:
+            problem("docs/reference/%s: no table gives the parameters of %s, or its forms do not extend one another" % (page, name))
+            continue
+        rows.append("    %s: (%s, %s, %s, %s)," % tuple(
+            json.dumps(value, ensure_ascii=False) for value in (name, lib, signature, " ".join(methods.get((lib, name), [])), " ".join(descriptions))))
+    return ("# Written by tools/docs.py from the engine's tables and the tables of docs/reference/. Change those, then run\n"
+            "# `python3 tools/docs.py generate`.\n\n"
+            "# name: (library, or \"\" for a built-in; parameters; names as a method, separated by spaces; description)\n"
+            "FUNCTIONS = {\n" + "\n".join(rows) + "\n}\n")
+
+
+def apply_ide_functions(records, write):
+    path = ROOT / "ide" / "cuffide" / "functions.py"
+    text = ide_functions(records)
+    if path.exists() and read(path) == text:
+        return
+    if write:
+        path.write_text(text, encoding="utf-8", newline="\n")
+        print("updated ide/cuffide/functions.py")
+    else:
+        problem("ide/cuffide/functions.py is out of date; run: python3 tools/docs.py generate")
 
 
 def run_help(binary):
@@ -538,32 +608,6 @@ def check_examples(require_binaries):
 
 # ---------------------------------------------------------------------------------------------------------------
 
-def check_ide_words(records):
-    """The desktop IDE (ide/ide.py) colours the built-in and library functions from lists of its own: they must be the
-    engine's, or a new function is shown as an ordinary name."""
-    path = ROOT / "ide" / "ide.py"
-    if not path.exists():
-        return
-    text = read(path)
-    m = re.search(r"    BUILTINS = \{(.*?)\n    \}", text, re.S)
-    n = re.search(r"    LIBRARY_FUNCTIONS = set\(\s*\((.*?)\)\.split\(\)", text, re.S)
-    if not m or not n:
-        problem("ide/ide.py: could not find BUILTINS and LIBRARY_FUNCTIONS")
-        return
-    ide_builtins = set(re.findall(r'"(\w+)"', m.group(1)))
-    ide_functions = set(" ".join(re.findall(r'"([^"]*)"', n.group(1))).split())
-    builtins = {r[1] for r in records if r[0] == "builtin"}
-    functions = {r[2] for r in records if r[0] == "fn"}
-    for name in sorted(builtins - ide_builtins):
-        problem("ide/ide.py: BUILTINS lacks the built-in %s" % name)
-    for name in sorted(ide_builtins - builtins):
-        problem("ide/ide.py: BUILTINS has %s, which is not a built-in" % name)
-    for name in sorted(functions - ide_functions):
-        problem("ide/ide.py: LIBRARY_FUNCTIONS lacks %s" % name)
-    for name in sorted(ide_functions - functions):
-        problem("ide/ide.py: LIBRARY_FUNCTIONS has %s, which no library has" % name)
-
-
 def check_dlc_lists():
     """A build leaves libraries out by name (EXCLUDE_DLC), and checks the names against the one list of them,
     engine/dlc/libraries.txt: it must be the libraries of engine/interpreter/NativeFunctions.h that can be left out, in the
@@ -655,13 +699,14 @@ def main():
 
     apply_blocks(build_blocks(limits, descriptions, records), write=(args.command == "generate"), require_binaries=args.require_binaries)
 
+    if records is not None:
+        apply_ide_functions(records, write=(args.command == "generate"))
+
     if args.command == "check":
         if records is not None:
             check_library_pages(records)
         if records is not None:
             check_limit_duplicates(limits, records)
-        if records is not None:
-            check_ide_words(records)
         check_versions()
         check_dlc_lists()
         check_engine_stands_alone()

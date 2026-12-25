@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Drives the IDE's own window class for the faults that only show in a running IDE: a save that fails half way, a
 program that prints without end, a window closed while a program runs, a link to a folder that is deleted, and how the
-window is divided. It also checks where a comment ends.
+window is divided. It also checks what typing does to the text, the hint with a call's parameters, the Insert menu, the
+outline, and where a comment ends.
 
     python ide/tests/run.py
 
@@ -12,6 +13,7 @@ run it under xvfb-run). Exit status 0 when everything passed.
 import errno
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -22,8 +24,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import tkinter as tk
 
 import ide
+from cuffide import files, functions, language, program
 
-LIMIT = 40  # seconds for the whole test
+LIMIT = 90  # seconds for the whole test
 failures = 0
 
 
@@ -33,8 +36,21 @@ def check(condition, what):
     failures += not condition
 
 
+def structure(_folder):
+    """The window's class is put together from one class for each part, so a method that two parts define would hide the
+    other one without a word."""
+    parts = [part for part in ide.CuffScriptIDE.__mro__ if part is not object]
+    names = [name for part in parts for name in vars(part) if not name.startswith("__")]
+    twice = sorted({name for name in names if names.count(name) > 1})
+    check(not twice, f"no two parts of the window define the same name {twice or ''}")
+
+    source = "import sys\nsys.modules['tkinter'] = None\nfrom cuffide import files, functions, language, program, reports, text_search\n"
+    done = subprocess.run([sys.executable, "-c", source], cwd=str(Path(ide.__file__).parent), capture_output=True, text=True)
+    check(done.returncode == 0, "what needs no window does not load the window system" + done.stderr[-300:])
+
+
 def saving(folder):
-    write = ide.CuffScriptIDE._write_file
+    write = files.write_file
     script = folder / "keep.cuff"
     script.write_bytes(b"one\n")
     write(script, "two\nthree\n", "\r\n", True)
@@ -81,13 +97,11 @@ def deleting(folder):
     script = filled / "read_only.cuff"
     script.write_bytes(b"one")
     script.chmod(0o444)
-    app = ide.CuffScriptIDE.__new__(ide.CuffScriptIDE)
-
-    check(app._is_link(link) and not app._is_link(outside), "a link to a folder is told from a folder")
-    app._delete_path(link)
+    check(files.is_link(link) and not files.is_link(outside), "a link to a folder is told from a folder")
+    files.delete_path(link)
     check(not os.path.lexists(link), "deleting a link to a folder removes the link")
     check((outside / "kept.cuff").read_bytes() == b"kept", "and leaves the folder it leads to")
-    app._delete_path(filled)
+    files.delete_path(filled)
     check(not filled.exists(), "deleting a folder removes a read-only file in it")
 
     def refused(path, *_args, **_kwargs):
@@ -95,7 +109,7 @@ def deleting(folder):
 
     scandir, os.scandir = os.scandir, refused
     try:
-        app._delete_path(outside)
+        files.delete_path(outside)
         check(False, "a folder that cannot be read is reported")
     except OSError as exc:
         check(exc.errno == errno.EACCES, "a folder that cannot be read is reported")
@@ -104,10 +118,8 @@ def deleting(folder):
 
 
 def highlighting(_folder):
-    app = ide.CuffScriptIDE.__new__(ide.CuffScriptIDE)
-
     def comments(source):
-        return [source[a:b] for a, b, tag in app._scan_highlights(source) if tag == "comment"]
+        return [source[a:b] for a, b, tag in language.scan_highlights(source) if tag == "comment"]
 
     check(comments("  note:\na\nendnote print(1)\nprint(2)\n") == ["note:\na\nendnote print(1)"],
           "the line that ends a comment on lines of its own is all comment")
@@ -115,6 +127,313 @@ def highlighting(_folder):
           "after a comment that began behind code the statement goes on")
     check(comments("note:\nendnotes legendnote my_endnote\nendnote\nprint(2)\n") == ["note:\nendnotes legendnote my_endnote\nendnote"],
           "only the word itself ends a comment")
+
+
+    source = "x = m.end\ny = m.keys().count()\nuse a from ./lib/end or_else do: end\n"
+    words = [(source[a:b], tag) for a, b, tag in language.scan_highlights(source)]
+    check(("keys", "builtin") in words and ("./lib/end", "string") in words and words.count(("end", "keyword")) == 1,
+          "a word after a dot is a member and the path of a use is one piece, whatever words are in them")
+
+
+class Editor:
+    """The IDE with one tab whose text a test sets and reads. Keys are handed to what the IDE binds to them and not sent
+    through the window system, which gives them to whatever window has the keyboard, and the clipboard is one of its own:
+    the system's belongs to the user, and to every other program."""
+
+    def __init__(self, folder):
+        self.root = tk.Tk()
+        self.errors = []
+        self.root.report_callback_exception = lambda _type, error, _trace: self.errors.append(error)
+        clipboard = []
+        self.root.clipboard_clear = clipboard.clear
+        self.root.clipboard_append = clipboard.append
+
+        def clipboard_get():
+            if not clipboard:
+                raise tk.TclError("nothing in the clipboard")
+            return "".join(clipboard)
+
+        self.root.clipboard_get = clipboard_get
+        self.app = ide.CuffScriptIDE(self.root)
+        self.app.new_file()
+        self.app.editor.unbind("<FocusOut>")
+        self.folder = folder
+        self.turn(0.3)
+
+    def turn(self, seconds=0.02):
+        end = time.monotonic() + seconds
+        while True:
+            self.root.update()
+            if time.monotonic() >= end:
+                return
+            time.sleep(0.002)
+
+    def set(self, text):
+        """The text, with the cursor at `|`."""
+        editor = self.app.editor
+        self.app.close_hint()
+        at = text.index("|")
+        text = text[:at] + text[at + 1 :]
+        editor.delete("1.0", "end")
+        editor.insert("1.0", text)
+        editor.edit_reset()
+        editor.mark_set("insert", f"1.0+{at}c")
+        editor.see("insert")  # the window is as high as the screen lets it be
+        self.turn(0.2)  # the colours, which tell a comment that began above
+
+    def get(self):
+        editor = self.app.editor
+        before = editor.get("1.0", "insert")
+        return before + "|" + editor.get("insert", "end-1c")
+
+    def type(self, text):
+        app, event = self.app, tk.Event()
+        event.state = 0
+        for event.char in text:
+            if event.char == "\n":
+                app.insert_newline(event)
+            elif app.auto_pair(event) != "break":
+                app.editor.insert("insert", event.char)
+            app.on_key_release(event)
+            self.turn(0)
+
+    def hint(self):
+        """The hint's text with the current parameter in < >, or None."""
+        self.turn(0.02)
+        if self.app.hint is None:
+            return None
+        text = self.app.hint.winfo_children()[0]
+        shown = text.get("1.0", "end-1c")
+        ranges = text.tag_ranges("current")
+        for index in reversed(range(0, len(ranges), 2)):
+            first, last = (text.count("1.0", at, "chars") for at in ranges[index : index + 2])
+            first, last = (value[0] if isinstance(value, tuple) else value or 0 for value in (first, last))
+            shown = f"{shown[:first]}<{shown[first:last]}>{shown[last:]}"
+        return shown
+
+    def close(self):
+        for doc in self.app.docs:
+            doc.dirty = False
+        self.app.close_window()
+
+
+def editing(folder):
+    window = Editor(folder)
+    app, editor = window.app, window.app.editor
+    root = window.root
+
+    root.clipboard_clear()
+    root.clipboard_append("kept")
+    window.set("abc|")
+    app.copy()
+    app.cut()
+    check(root.clipboard_get() == "kept", "copying with nothing selected leaves the clipboard as it is")
+    window.set("one two|")
+    editor.tag_add("sel", "1.0", "1.3")
+    app.paste()
+    pasted = editor.get("1.0", "end-1c")
+    app.undo()
+    check(pasted != "one two" and editor.get("1.0", "end-1c") == "one two", "one Undo takes back a paste over a selection")
+
+    window.set("\n".join(f"line {n}" for n in range(200)) + "|")
+    editor.see("insert")
+    window.type("\n")
+    check(editor.bbox("insert"), "Enter on the last line in sight keeps the cursor in sight")
+    root.clipboard_clear()
+    root.clipboard_append("p\n" * 100)
+    app.paste()
+    window.turn()
+    check(editor.bbox("insert"), "and so does a paste")
+
+    window.set("|")
+    window.type("one\ntwo\nthree\n")
+    app.undo()
+    check(editor.get("1.0", "end-1c") == "one\ntwo\n", "Undo takes back one line and not all that was typed")
+
+    for before, after, what in (
+        ("if a do:|", "if a do:\n    |", "after do:"),
+        ("if a do: note: why|", "if a do: note: why\n    |", "after do: with a comment behind it"),
+        ("note: what to do:|", "note: what to do:\n|", "after a comment that ends in do:"),
+        ("note:\n  what to do:|\nendnote", "note:\n  what to do:\n  |\nendnote", "inside a comment of several lines"),
+        ('print("do:|")', 'print("do:\n|")', "inside a text"),
+        ("    print(1,|", "    print(1,\n        |", "after a bracket opened on the line"),
+        ("    print(1,\n      2,|", "    print(1,\n      2,\n      |", "on a line inside that bracket"),
+        ("    print(1,\n      2)|", "    print(1,\n      2)\n    |", "after the bracket is closed"),
+        ("func f(\n    number a\n) do:|", "func f(\n    number a\n) do:\n    |", "after a header of several lines"),
+        ("print(1)|", "print(1)\n|", "after a line that is complete"),
+        ("list xs = [|]", "list xs = [\n    |\n]", "between two brackets"),
+    ):
+        window.set(before)
+        window.type("\n")
+        check(window.get() == after, f"the indentation {what}" + ("" if window.get() == after else f": {window.get()!r}"))
+
+    popup, tk.Menu.tk_popup = tk.Menu.tk_popup, lambda *_args: None
+    window.set('func printed() do: end\nstr s = "\U0001F600\U0001F600" + pri|')
+    app.autocomplete()
+    words = [app.completion_menu.entrycget(n, "label") for n in range(app.completion_menu.index("end") + 1)]
+    app.completion_menu.invoke(words.index("printed"))
+    check("print" in words and window.get().endswith('"\U0001F600\U0001F600" + printed|'),
+          "completion knows the functions of the file, and an emoji on the line does not move it")
+    tk.Menu.tk_popup = popup
+
+    class Keys(dict):
+        bind = dict.__setitem__
+
+    def press(sequence, state):
+        event = tk.Event()
+        event.state = state
+        return keys[sequence](event) if sequence in keys else None
+
+    keys, done = Keys(), []
+    app._bind_shortcut(keys, "<Control-s>", lambda: done.append("save"))
+    app._bind_shortcut(keys, "<Control-Shift-S>", lambda: done.append("save as"))
+    pressed = [press("<Control-s>", 4), press("<Control-S>", 6), press("<Control-Shift-S>", 5), press("<Control-Shift-s>", 7)]
+    check(done == ["save", "save", "save as", "save as"] and pressed == ["break"] * 4 and press("<Control-S>", 5) is None,
+          "a shortcut is the same with Caps Lock on, and another one with Shift")
+
+    source = ("func area(\n    number w, note: wide\n    number h = (1 + 2)\n) do:\n"
+              "    use a from ./end/end\nend\nnumber z = 1\n")
+    saved = [folder / "one.cuff", folder / "two.cuff"]
+    for path in saved:
+        path.write_text("print(1)\n", encoding="utf-8")
+        app.load_file(path)
+    app.new_file()
+    named = [app._display_name(doc) for doc in app.docs]
+    app.close_current_document()
+    lost = app._find_document(files.resolve_path(saved[1]))
+    app._detach_document(lost)
+    check(named == ["Untitled", "Untitled 2", "one.cuff", "two.cuff", "Untitled 3"] and app._display_name(lost) == "Untitled 3",
+          "a new file, and one deleted under its tab, are numbered among those without a file")
+
+    symbols = program.outline_symbols(source, language.scan_highlights(source))
+    check([(item["name"], item["detail"], item["line"], item["end_line"]) for item in symbols]
+          == [("area", "(number w, number h = (1 + 2))", 1, 6), ("z", "number", 7, 7)],
+          "the outline shows parameters written over several lines, and a path does not end a function")
+    check(not window.errors, f"nothing failed on the way {window.errors or ''}")
+    window.close()
+
+
+def hints(folder):
+    (folder / "my lib").mkdir()
+    (folder / "my lib" / "tools.cuff").write_text("note: from the module\nfunc helper(str text) do: end\n", encoding="utf-8")
+    window = Editor(folder)
+    app, editor = window.app, window.app.editor
+    app.doc.path = folder / "main.cuff"
+
+    window.set("|")
+    window.type("split")
+    check(window.hint() is None, "no hint while a name is typed")
+    window.type("(")
+    check(window.get() == "split(|)" and window.hint() == "split(<text>, pattern)\nThe pieces of the text between the fits, as a list.",
+          "an opening bracket shows the parameters of a function")
+    window.type("a,")
+    check("split(text, <pattern>)" in window.hint(), "a comma goes on to the next one")
+    window.type('"b, c')
+    check("split(text, <pattern>)" in window.hint(), "a comma in a text does not")
+    editor.mark_set("insert", "end-1c")
+    app.on_key_release()
+    check(window.hint() is None, "leaving the call closes it")
+    editor.mark_set("insert", "1.7")
+    app.on_key_release()
+    check(window.hint() is None, "and moving into one does not open it")
+    app.show_parameters()
+    check("split(<text>, pattern)" in window.hint(), "Show Parameters does")
+    app.escape()
+    check(window.hint() is None, "Escape closes it")
+
+    program = (
+        'use DLC:list\nuse tools from "./my lib"\nnote: how big it is\nfunc area(\n    number w,\n    list h = [1, 2]\n) do:\n    return 1\nend\n'
+        "class Shape do:\n    func init(str name) do: end\n    func grow(number by) do: end\nend\n"
+        "class Box extends Shape do:\n    func upper(any x) do: end\n    func test() do:\n        self.grow(1)\n    end\nend\n"
+        "Box b = Box(1)\nstr s = \"\"\n"
+    )
+    for call, expected, what in (
+        ("area(1, |)", "area(number w, <list h = [1, 2]>)\nhow big it is", "a function of the file, with the comment above it"),
+        ("Box(|)", "Box(<str name>)", "a class: the init it has or inherits"),
+        ("helper(|)", "helper(<str text>)\nfrom the module", "a function of a module"),
+        ("b.grow(|)", "Shape.grow(<number by>)", "a method, found through the type of the variable"),
+        ("b.upper(|)", "Box.upper(<any x>)", "a method with the name of a built-in one"),
+        ("s.upper(|)", "upper()\nThe string in upper or lower case.", "a built-in method, without the value it is called on"),
+        ("list_range(1, 5, |)", "list_range(start, end [, <step>])\nThe numbers start, start + step, start + 2 * step, ... up to end.", "a parameter that may be left out"),
+        ("math_max(1, 2, 3, |)", "math_max(a, <...>)\nThe smallest or largest of one or more numbers, or of the numbers in a single list.\nNeeds: use DLC:math",
+         "any number of values, and a library that is not loaded"),
+        ("print(area(1), [2, (3 + |)])", "print(a, <b>, ...)\nWrites its arguments to standard output separated by single spaces, then a line feed.",
+         "the call around a list and a group"),
+        ("print(1,\n    2, |\n)", "print(a, b, <...>)\nWrites its arguments to standard output separated by single spaces, then a line feed.", "a call over several lines"),
+        ("area(1, 2, |)", "area(number w, list h = [1, 2])\nhow big it is", "too many arguments: none is marked"),
+        ("nothing(|)", None, "a function nobody knows"),
+        ("if (|)", None, "a group after a keyword"),
+        ("func fresh(|)", None, "a function being declared"),
+        ("print(1) note: area(|", None, "a comment"),
+        ("print(\nif area(1) is 1 do: |", None, "a line after one that was not finished"),
+    ):
+        window.set(program + call)
+        app.update_hint(True)
+        shown = window.hint()
+        check(shown == expected, f"the hint for {what}" + ("" if shown == expected else f": {shown!r}"))
+    window.set("class A do:\n    func go(number n) do: end\n    func run() do:\n        self.go(|)\n    end\nend\n")
+    app.update_hint(True)
+    check(window.hint() == "A.go(<number n>)", "the hint for a method of self")
+
+    window.set("print(1)\n" * 60 + "print(|)")
+    editor.see("insert")
+    app.update_hint(True)
+    window.turn()
+    top, bottom = app.hint.winfo_y(), app.hint.winfo_y() + app.hint.winfo_height()
+    line = editor.bbox("insert")
+    check(top >= 0 and bottom <= editor.winfo_height() and (bottom <= line[1] or top >= line[1] + line[3]),
+          "at the bottom of the editor the hint is above the line, and never over it")
+    editor.yview_moveto(0)
+    check(window.hint() is None, "scrolling the call out of sight closes it")
+    app.show_parameters()
+    check(window.hint() and editor.bbox("insert"), "Show Parameters brings the call back in sight")
+
+    # ---- the Insert menu
+    popup, tk.Menu.tk_popup = tk.Menu.tk_popup, lambda *_args: None
+    grab, tk.Menu.grab_release = tk.Menu.grab_release, lambda *_args: None
+
+    def entries(menu):
+        end = menu.index("end")
+        return [] if end is None else [menu.entrycget(n, "label") if menu.type(n) != "separator" else "" for n in range(end + 1)]
+
+    def pick(*labels):
+        event = tk.Event()
+        event.widget = editor
+        event.x, event.y = (editor.bbox("insert") or (0, 0))[:2]
+        event.x_root = event.y_root = 0
+        app.show_editor_menu(event)
+        menu = app.insert_menu
+        for label in labels[:-1]:
+            menu = editor.nametowidget(menu.entrycget(entries(menu).index(label), "menu"))
+        menu.invoke(entries(menu).index(labels[-1]))
+        window.turn()
+
+    window.set("note: a program\nuse DLC:math\nprint(1)\n|")
+    pick("DLC:list", "list_range(start, end [, step])")
+    check(window.get() == "note: a program\nuse DLC:math\nuse DLC:list\nprint(1)\nlist_range(|)" and "<start>" in (window.hint() or ""),
+          "the menu inserts a call, the use of its library, and shows the parameters" + repr(window.get()))
+    app.undo()
+    check(editor.get("1.0", "end-1c") == "note: a program\nuse DLC:math\nprint(1)\n", "which one Undo takes back")
+    window.set("note: only a comment\n|")
+    pick("DLC:time", "time_now()")
+    check(window.get() == "note: only a comment\nuse DLC:time\ntime_now()|", "a use goes below the comment a file begins with")
+    window.set("|x")
+    editor.tag_add("sel", "1.0", "1.1")
+    pick("Built-in Function", "to_str(x)")
+    check(window.get() == "to_str(x|)", "a call goes around the selection")
+    window.set("func area(number w) do: end\n|")
+    pick("From This File", "area(number w)")
+    check(window.get().endswith("\narea(|)"), "the functions of the file are in the menu")
+    window.set("|")
+    pick("Keyword", "or_else")
+    check(window.get() == "or_else|", "and so are the keywords")
+    listed = {label.split("(")[0] for n in range(app.insert_menu.index("end") + 1)
+              if app.insert_menu.type(n) == "cascade" and app.insert_menu.entrycget(n, "label")[:4] in ("DLC:", "Buil")
+              for label in entries(editor.nametowidget(app.insert_menu.entrycget(n, "menu")))}
+    check(listed == set(functions.FUNCTIONS), "every function is in the menu")
+    tk.Menu.tk_popup, tk.Menu.grab_release = popup, grab
+    check(not window.errors, f"nothing failed on the way {window.errors or ''}")
+    window.close()
 
 
 def layout(_folder):
@@ -189,7 +508,7 @@ def main():
     timer = threading.Timer(LIMIT, give_up)
     timer.daemon = True
     timer.start()
-    for test in (saving, deleting, highlighting, layout, running):
+    for test in (structure, saving, deleting, highlighting, editing, hints, layout, running):
         folder = Path(tempfile.mkdtemp(prefix="cuffscript_ide_test_"))
         test(folder)
         for _ in range(20):  # a program that was stopped a moment ago may still hold its folder on Windows

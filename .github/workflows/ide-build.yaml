@@ -1,6 +1,6 @@
 name: IDE Build
 
-# This checks that ide.py compiles, runs its test (ide/tests/run.py) and that PyInstaller makes the single-file program
+# This checks that the sources compile, runs its test (ide/tests/run.py) and that PyInstaller makes the single-file program
 # from it, with VERSION.txt packed in for the About box. The lists of functions it colours are checked against the
 # engine by the documentation check (tools/docs.py), which runs on every change.
 "on":
@@ -52,8 +52,8 @@ jobs:
             -   name: Install the build dependencies
                 run: python -m pip install -r ide/requirements-build.txt
 
-            -   name: Compile ide.py
-                run: python -m py_compile ide/ide.py
+            -   name: Compile the sources
+                run: python -m compileall -q ide
 
             -   name: Run the IDE test (Linux, on a virtual display)
                 if: runner.os == 'Linux'
