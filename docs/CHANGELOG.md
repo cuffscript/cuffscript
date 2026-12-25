@@ -1,3 +1,35 @@
+## v6.12.0 - 2026-12-25
+
+## Description
+
+- **Changed (behavior change): `+`, `-`, `*` and `/` refuse a result that is too large for a number,** with `E4-025`, as `**` and the libraries already did. They used to give infinity, which a program can neither write nor test for, and which turned into "not a number" later on. A number in a program is always finite: `list_sum` and `list_average` follow the same rule, and so does what a C++ host puts in (`Engine::set` and `Engine::call`, `E4-025`; a host function that returns such a number, `E4-042`). `list_sort_by` refuses a "not a number" inside a list that a host made, as `list_sort` did. A division by zero is still `E4-006`.
+- **Fixed (behavior change): `add` and `remove` could change what lies inside a constant map or object.** `KM["a"][1] = 5` was refused and `add 5 to KM["a"]` was not. Nothing can be changed through the name of such a constant (`E4-003`). A constant list protects itself and not what lies in it, as before.
+- **Fixed (behavior change): a child class could declare a field with the name of a method it inherits,** which hid the method. It is `E4-037`, as the reverse already was.
+- **Fixed (behavior change): the path in `use NAME from PATH` lost its spaces,** so `./my lib` loaded a module from `./mylib`. A path ends at the first space, and what follows it can be an `or_else`: `use extra from ./lib or_else do:` was a syntax error. A folder called `end` can be named.
+- **New: a path in quotes.** `use extra from "./my lib"` reaches a folder whose name has a space or a letter that is not English, which could not be named before.
+- **New: inside brackets a line may break anywhere.** This held for calls, lists and maps, and only around their commas. It holds for every bracket, so a long condition or calculation can be put into parentheses and a parameter list can be written one per line. When a bracket is never closed, the error points at the end of the line that was left open.
+- **Fixed: `list_range` with decimal steps gave another last digit on some processors** (ARM, Apple silicon among them, and builds for newer x86 processors): the item of `list_range(-0.3, 0.3, 0.1)` next to zero was `2.77555756156289e-17` there and `5.55111512312578e-17` elsewhere. It is the second everywhere.
+- **Fixed: a declaration that failed kept the value of the round before** when it ran again in a loop and its `or_else` let the program go on. The name is `empty`, as it is the first time.
+- **Fixed: the indentation of a line inside brackets was checked like that of a statement.** A list, map or call over several lines may be indented in any way; some layouts were refused with "inconsistent indentation".
+- **Fixed: a brace inside a string inside an f-string ended the expression.** `f"{names['}']}"` works.
+- **Fixed: a multi-line comment ended inside a longer word,** such as `legendnote`. Only the word `endnote` ends it, in the engine, the IDE and the formatter.
+- **Fixed: very long numbers in text were slow to read on Windows, or refused.** The time grew with the square of the number of digits: 400,000 digits took six seconds and take less than a hundredth of one.
+- **Fixed: `list_range` stopped one step early and `math_log(x, base)` missed whole results** by the rounding of a division. `list_range(0, 0.3, 0.1)` ends with `0.3`, and `math_log(243, 3) is 5` is `true`.
+- **Fixed: on Linux the IDE opened with an editor of six lines,** and the terminal had the rest of the window. A window that grew gave its new room to the terminal, on Windows too. The terminal has a height of its own, and the editor gets everything else.
+- **Fixed: `cuffc ""` ran what came on standard input.** It reports that it cannot open the file.
+- **Fixed: `cufffmt` counted an `end` in the path of a `use` as the end of a block** and indented the lines after it wrongly. An assignment whose place spans several lines is laid out like any other statement.
+- **Fixed: `str_pad_left`, `str_pad_right`, `str_from_char_code` and `type_of` could not be called as methods,** which the language reference says of every such function. `"7".pad_left(3, "0")` and `x.type_of()` work.
+- **Fixed: hints that could not be followed.** A call of `str_upper` without its library says `add 'use DLC:string'`, `string x = "a"` lists the types there are, a field or method used without `self.` in a method is pointed out, and `not ready` says to write `!ready`.
+- **Fixed: messages named one thing in several ways, and said "a empty value".** An object goes by the name of its class (`cannot add Player and number`), and a constant is `constant 'NAME'` whatever is done to it. Error codes are the same, except that two parameters of one name are `E2-010`, as every other name declared twice.
+- **Faster: calls of library functions, lists, text and maps** take 2 to 9% fewer instructions. Arithmetic pays for its check: a loop of nothing but `+ - * /` takes about a tenth more.
+- `cuffc` is a little smaller than 6.11.3 on Windows and on Linux.
+- Apart from these changes, the language, the libraries and their results are those of 6.11.3.
+- **Tests.** Twelve new cases and error cases cover the changes above, and the unit tests for syntax, text and embedding, the formatter's cases and the IDE test are extended. `Sanitizers` compares random programs with a build that uses fused multiply-add.
+- **Documentation.** The pages follow the changes, and were read against the engine from the first to the last: statements that earlier versions had left behind are corrected, among them how to loop over a map, when a function may be declared again, and recipes that failed on a list of one item. Design notes, item 95.
+- **Checked:** every suite on Windows 11 (MinGW-w64) and on Ubuntu under WSL, the IDE included; for macOS everything was compiled and nothing run; the test cases with MSVC, with Clang, with fused multiply-add, in WebAssembly and under AddressSanitizer and UndefinedBehaviorSanitizer; the task, thread, network and embedding tests under ThreadSanitizer; 32,000 random programs against a second interpreter written from the language reference; 990 statements of the reference tried one by one; 70,000 library calls against Python; every library function with every mix of up to three extreme values; and the new code broken on purpose in 37 places, to see that a test notices.
+
+---
+
 ## v6.11.3 - 2026-12-24
 
 ## Description
