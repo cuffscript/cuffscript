@@ -1,3 +1,31 @@
+## v6.13.0 - 2026-12-26
+
+## Description
+
+This version is about speed. Programs behave as they did in 6.12.1, apart from the faults listed as fixed, and run about twice as fast on Windows and one and a half times as fast on Linux, start included, on a set of twenty programs.
+
+- **Faster: texts, lists, maps and objects.** A value takes 16 bytes instead of 24, and copying one no longer uses an instruction meant for several threads. `cuffc` and `cuffsh` have a memory allocator of their own for small blocks. On Windows these two were most of what such programs spent their time on.
+- **Faster: code outside of functions.** A loop at the top level costs what the same loop costs in a function.
+- **Faster: arithmetic, comparisons and loops.** Variables declared `number`, and whatever else can only be a number, are calculated with without looking at the type each time. `%` on whole numbers no longer divides 64-bit integers.
+- **Faster: calls.** A call checks once what cannot change between calls. This covers functions, methods, making objects, and library functions, which read their arguments where they are.
+- **Faster: `rows[i][j]`, `self.items[i] = x`, `add x to self.items`,** `loop each`, comparisons with a literal such as `x is "a"`, and f-strings.
+- **Faster: showing and reading numbers with a fraction,** about ten times. The text is the same.
+- **Faster: starting `cuffc` on Windows.** Of the 8 ms that a one-line program took beyond what Windows takes to start any program, 2.5 are left. `cuffc`, `cuffsh` and `cufffmt` no longer load `shell32.dll`.
+- **Faster: writing a lot of output into a file on Windows.**
+- **Fixed: a long row of tasks, each with the one before it in its result, ended the process.** `last = next_step(last)` some ten thousand times, and letting the last one go, overflowed the machine's stack.
+- **Fixed: a task's error that was awaited more than once collected the calls of every `await`** in its backtrace. Each `await` has a backtrace of its own.
+- **Fixed: `file_move` on Windows gave `false` now and then for a file just written,** while a virus scanner had it open. It keeps trying for a few tenths of a second.
+- **Fixed for C++ hosts: running out of memory while the source text is copied** threw `std::bad_alloc` out of `Engine::run`, `execute` and `parse`. It is an `Outcome` with `E6-003`, like running out anywhere else, and an `Outcome` for which there was no memory at all carries `[E6-003]` instead of an empty text.
+- **Fixed: strict builds (warnings as errors) with Clang for Windows and with 32-bit Visual C++** stopped at a warning.
+- **Changed for C++ hosts: `Value::asList()` and `asMap()` give a `Ref`** and no longer a `std::shared_ptr`. It is used the same way and turns into a `std::shared_ptr` where one is asked for, and `makeList(std::make_shared<ValueList>())` works as before. Code that spells the old type as a non-const reference has to change. The count is not made for several threads: engines that run at the same time on different threads must not share a value, not even a text.
+- **New for C++ hosts: `engine/ProgramAllocator.h`,** the allocator of `cuffc`, for programs that do little besides running scripts.
+- **Changed: a default value or a `to_str` that calls itself without end nests a little deeper before `E4-017`,** since a level takes less of the stack.
+- **Tests.** Two programs for what this version could have broken: expressions whose functions change the variables already read, and places in the code that meet something else on every pass. Unit tests for lists that a host keeps a pointer to, for the text of numbers, and for memory that runs out at each allocation of a program in turn. A case with 100,000 tasks in a row. Two new build switches for tests, `CUFF_VM_CHECK` and `CUFF_FAR_GLOBALS`, both used in CI.
+- **Documentation.** The bytecode page describes the new instructions, how calls settle and what the compiler works out about registers. Design notes, item 97, has the measurements and what was tried and left out.
+- **Checked:** The whole suite (416 tests) on Windows and on Linux with GCC and Clang; under AddressSanitizer and UndefinedBehaviorSanitizer with `CUFF_VM_CHECK`; looking for cycles at nearly every step with every name looked up at run time; through a `switch` with `CUFF_FAR_GLOBALS`; and for processors with fused multiply-add. The task and thread tests under ThreadSanitizer. The cases, on 32-bit Windows and Linux, with musl, with Clang for Windows, and with Visual C++ (64 and 32 bits, and as C++20). The WebAssembly module on every case. Compiled without warnings for ARM (32 and 64 bits, Linux; 64 bits, Windows) and for macOS. Every case, example and error file, and some 25,000 random programs and sessions, against 6.12.1, on the builds made along the way: the same output and the same error reports, to the byte, except for what is listed as fixed. The libraries against Python on 250,000 questions. The remainder on more than 100 million pairs, and four million numbers with what printf writes. **Not checked:** running on macOS, Android and ARM.
+
+---
+
 ## v6.12.1 - 2026-12-25
 
 ## Description
