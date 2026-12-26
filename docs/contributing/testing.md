@@ -102,7 +102,7 @@ checker before sending a change. `--list` also prints the first tests that cover
 | `threads_test.cpp` | One `Engine` on each of several threads; build it with `-fsanitize=thread`. |
 | `embedding_test.cpp` | What a host does with an `Engine`. |
 | `network_test.cpp` | `DLC:network` against a server in the test, one that answers before it has read the request included. |
-| `text_test.cpp` | Finding and counting characters, `list_unique`, and that their time grows with the size and not its square; and that a number of up to 768 digits and more is read as the nearest double, at the places halfway between two. |
+| `text_test.cpp` | Finding and counting characters, `list_unique`, adding to a list in a map, and that their time grows with the size and not its square; and that a number of up to 768 digits and more is read as the nearest double, at the places halfway between two. |
 | `tasks_test.cpp` | Budgets, failures and host calls while tasks wait, and requests that overlap. |
 | `hardware_test.cpp` | `DLC:hardware` from the host's side. |
 

@@ -153,7 +153,7 @@ whose work is described by the node itself.
 
 | Instruction | Does |
 | :--- | :--- |
-| `Add` `Sub` `Mul` `Div` `Mod` `Pow` | `a = b op c` on registers. Two numbers are handled in place; anything else (text joined with `+`, a type error) goes to the general routine. A flag on `Add` says that the left operand is a temporary, whose text or list may be added to where it is. |
+| `Add` `Sub` `Mul` `Div` `Mod` `Pow` | `a = b op c` on registers. Two numbers are handled in place; anything else (text joined with `+`, a type error) goes to the general routine. A flag on `Add` says that the left operand is a temporary, whose text or list may be added to where it is: when nothing else holds it, or only the global, field or item that the instruction after the `Add` overwrites with the result (`placeOverwritten`). |
 | `AddK` ... `PowK` | The same with a number constant on the right, as in `n - 1`. |
 | `AddN` ... `ModN`, `AddNK` ... `ModNK` | The same for operands that can only be numbers (see [Numbers](#numbers)). |
 | `Neg` `Not` `ToBool` | `-x`, `!x`, and the truth of a value as a boolean. |

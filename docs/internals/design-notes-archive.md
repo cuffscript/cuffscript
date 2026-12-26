@@ -2878,3 +2878,19 @@ every rule that depends on the caller holds. The others were older:
 - Clang for Windows with MinGW's headers warned of the address of a local in `stackPointer`, and Visual C++ for 32 bits of a hash made narrower, which strict builds take for errors.
 
 **Checked:** the whole suite (416 tests) on Windows and on Linux with GCC and Clang; under AddressSanitizer and UndefinedBehaviorSanitizer with `CUFF_VM_CHECK`; looking for cycles at nearly every step with every name looked up at run time; through a `switch` with `CUFF_FAR_GLOBALS`; and for processors with fused multiply-add. The task and thread tests under ThreadSanitizer. The cases, on 32-bit Windows and Linux, with musl, with Clang for Windows, and with Visual C++ (64 and 32 bits, and as C++20). The WebAssembly module on every case. Compiled without warnings for ARM (32 and 64 bits, Linux; 64 bits, Windows) and for macOS. Every case, example and error file, and some 25,000 random programs and sessions, against 6.12.1, on the builds made along the way: the same output and the same error reports, to the byte, except for what is listed as fixed. The libraries against Python on 250,000 questions. The remainder on more than 100 million pairs, and four million numbers with what printf writes.
+
+## 98. v6.13.1: adding in place, wherever the value is
+
+- **`xs + more` could change `xs`.** The rule of items 82 and 90 lets `+` add to a value with two holders when one of them is about to be overwritten with the result. It took the other for the register that the value had been read into, and did not ask. In
+  `b.items = xs + more`, where `b.items` already holds the list of `xs`, the other holder is the variable `xs`: the list was added to where it is, and `xs` showed the change. The same happened to a text, and to a global assigned from a function's variable
+  (`own = text`, then `text = own + "!"`). `soleHolder` begins with the question it had left out: the left operand has to be a temporary that ends with the `Add` (`kMoveSource`), or the register the result goes to. Everything else lives on and is a holder like any other.
+- **`m["k"] = m["k"] + more` copied the value every time.** The `+` knew the places that `SetG` and `SetField` write, and not those of `SetIndex` and `PlaceSet`, so a list built inside a map took time with the square of its length. LogSieve keeps response times that way. `placeOverwritten` asks
+  `replaceableAt` for these two, the search that the write itself does right after, so the two cannot disagree on where a place leads or whether it may be written. It also looks past the `GetG` that a function runs before it writes a field or an item of a global, which had kept `b.items = b.items + more` slow there.
+- **A place is followed through maps** as it was through lists, without a copy of each step (`itemOf`). An assignment or an `add` to a place inside maps uses the same search.
+
+40,000 items added one by one, on Windows: a list in a map or in a list, about 2,450 ms before and 20 after; a field of a global, written from a function, the same; a text of 400,000 characters in a map, 261 and 18. A plain variable, and a counter in a map, are as they were.
+
+**How it was checked.** A build that never adds in place gives the right answer by construction. Random programs that assign and add among variables, globals, fields and items, with many of them holding the same value, printed the same with it as with this version, in the plain build and in the three that take the machine's other routes; 6.13.0 differed on some
+of them. Comparing versions with each other had not found the fault, because both had it.
+
+`t = t + a + b` still copies `t` once: the first `+` makes a value of its own, and what `b` calls may look at the place before it is written.

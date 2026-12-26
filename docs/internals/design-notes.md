@@ -125,8 +125,8 @@ measurements and the alternatives that were tried.
 - **No text is longer than the string limit, however it is made,** and text that grows as it is written (JSON, CSV, a display, a
   replacement) is stopped as it reaches the limit, not measured once it is whole. `print` cuts a display short where `to_str` raises,
   since what `print` writes is no value of the program. A message quotes 100 characters of a value, so it does not grow with the data. [90]
-- **`x = x + more` adds in place when nothing else holds the value,** a `str` or a list. No other holder can see it, and a loop that
-  builds one costs its pieces and not their copies. [80, 82, 90]
+- **`x = x + more` adds in place when nothing else holds the value,** a `str` or a list, whatever place `x` is. No other holder can see it, and a loop that
+  builds one costs its pieces and not their copies. A variable on the left that is not itself overwritten is such a holder. [80, 82, 90, 98]
 - **An error from a library function is offered to the handlers where the function was called,** not in the loop of the machine:
   unwinding a frame as large as the loop's is most of what an error costs. [90]
 - **Text from outside is hashed with a key** drawn once per process, so that a file cannot carry keys that all collide. [85]

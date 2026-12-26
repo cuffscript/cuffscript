@@ -150,6 +150,9 @@ namespace
         quick("overlapping slices", text + "number n = 0\nloop repeat number i = 1 ~ size * 5 - 2 do:\n    n = n + length(s[i~i+2])\nend\nassert(n is (size * 5 - 2) * 3)\n");
         quick("from the end", text + "number n = 0\nloop repeat number i = 1 ~ size * 5 do:\n    if s[size * 5 + 1 - i] is \"\xED\x95\x9C\" do: n = n + 1 end\nend\nassert(n is size)\n");
         quick("length while adding", "str s = \"\"\nloop repeat number i = 1 ~ " + size(200000) + " do:\n    s = s + \"\xED\x95\x9C\"\n    assert(length(s) is i)\nend\n");
+        quick("adding to a list in a map", "map m = {\"in\": {\"xs\": []}, \"xs\": []}\nfunc fill() do:\n    global m\n    loop repeat number i = 1 ~ " + size(200000) + " do:\n"
+                                           "        m[\"xs\"] = m[\"xs\"] + [i]\n        m[\"in\"][\"xs\"] = m[\"in\"][\"xs\"] + [i]\n    end\nend\nfill()\n"
+                                           "assert(length(m[\"xs\"]) + length(m[\"in\"][\"xs\"]) is " + size(400000) + ")\n");
         quick("unique lists and maps", "list l = []\nloop repeat number i = 1 ~ " + size(60000) + " do:\n    add [i, \"a\"] to l\n    add {\"id\": i} to l\n    add [i, \"a\"] to l\nend\n"
                                        "assert(length(list_unique(l)) is " + size(120000) + ")\n");
         quick("one list many times", "list big = list_range(1, " + size(100000) + ")\nlist l = []\nloop repeat number i = 1 ~ " + size(100000) + " do:\n    add big to l\nend\nassert(length(list_unique(l)) is 1)\n");

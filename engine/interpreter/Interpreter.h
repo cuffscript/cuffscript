@@ -2244,20 +2244,47 @@ namespace cuff
         }
 
         // Where the first `count` steps of a place lead, when nothing is in the way that needs a second look: items of
-        // lists that are there, and fields noted before. Null otherwise, with nothing changed. `indexes` is moved on.
+        // lists and maps that are there, and fields noted before. Null otherwise, with nothing changed. `indexes` is
+        // moved on.
         Value *followPlace(const PlaceRoot &root, const Place &pl, size_t count, const Reg *&indexes)
         {
             if (root.synthetic)
                 return nullptr;
             Value *at = root.var ? &root.var->v : const_cast<Value *>(root.object);
             for (size_t k = 0; k < count && at; ++k)
-                at = pl.steps[k].isIndex ? listItem(*at, (indexes++)->v) : knownField(*at, pl.steps[k]);
+                at = pl.steps[k].isIndex ? itemOf(*at, (indexes++)->v) : knownField(*at, pl.steps[k]);
             return at;
         }
 
-        static Value *listItem(const Value &list, const Value &index)
+        static Value *itemOf(const Value &container, const Value &index)
         {
-            return list.isList() && index.isNumber() ? itemAt(*list.asList(), index.asNumber()) : nullptr;
+            if (container.isList())
+                return index.isNumber() ? itemAt(*container.asList(), index.asNumber()) : nullptr;
+            if (container.isMap() && index.isStr())
+                return const_cast<Value *>(container.asMap()->get(index.asStrData()));
+            return nullptr;
+        }
+
+        // The item an assignment to container[index] replaces; null when there is none, or it may not be replaced.
+        static Value *replaceableItem(const Value &container, const Value &index)
+        {
+            return container.isList() && container.asList()->isConstant ? nullptr : itemOf(container, index);
+        }
+
+        // What an assignment of `v` to a place replaces, when it is found without a second look and the assignment
+        // cannot fail; otherwise null.
+        Value *replaceableAt(const PlaceRoot &root, const Place &pl, const Reg *indexes, const Value &v)
+        {
+            if (pl.steps.empty())
+                return nullptr;
+            const PlaceStep &last = pl.steps.back();
+            const Value *holder = followPlace(root, pl, pl.steps.size() - 1, indexes);
+            if (!holder)
+                return nullptr;
+            if (last.isIndex)
+                return replaceableItem(*holder, indexes->v);
+            Value *field = knownField(*holder, last);
+            return field && fits(last.known.type, v) ? field : nullptr;
         }
 
         static Value *knownField(const Value &object, const PlaceStep &s)
@@ -2339,19 +2366,10 @@ namespace cuff
             const Place &pl = c.target;
             const PlaceRoot root = placeRoot(fr, static_cast<bc::RootKind>(ins.x & bc::kRootMask), ins.c, pl, false);
             Value &source = cellAt(fr, ins.b).v;
-            if (!pl.steps.empty())
+            if (Value *slot = replaceableAt(root, pl, &cellAt(fr, ins.a), source))
             {
-                const PlaceStep &last = pl.steps.back();
-                const Reg *indexes = &cellAt(fr, ins.a);
-                if (const Value *holder = followPlace(root, pl, pl.steps.size() - 1, indexes))
-                {
-                    Value *slot = last.isIndex ? listItem(*holder, indexes->v) : knownField(*holder, last);
-                    if (slot && (last.isIndex ? !holder->asList()->isConstant : fits(last.known.type, source)))
-                    {
-                        CUFF_TAKE(*slot, source, ins.x & bc::kMoveSource);
-                        return;
-                    }
-                }
+                CUFF_TAKE(*slot, source, ins.x & bc::kMoveSource);
+                return;
             }
             Value newVal = (ins.x & bc::kMoveSource) ? std::move(source) : source;
 
@@ -4422,46 +4440,66 @@ namespace cuff
             return v.isBool() ? v.asBool() : v.truthy();
         }
 
-        // The place that the instruction after `at` overwrites with the value in register `out`, when that is a global
-        // (`SetG`, `SetGU`) or a field whose write cannot fail (`SetField` on its fast path: the field is not constant,
-        // private to another class, or of a type that `value` does not fit); otherwise null.
-        const Value *placeOverwritten(const Instr *at, const Value &out, const Value &value) const
+        // The value that the statement `at` is part of overwrites next with the value in register `out`, when that is a
+        // global, a field or an item, and the write cannot fail; otherwise null. `value` is of the type to be written.
+        const Value *placeOverwritten(const Instr *at, const Value &out, const Value &value)
         {
-            const Instr &n = at[1];
-            const Frame &f = *top_;
-            const auto reg = [&f](int32_t off) -> const Value &
-            { return reinterpret_cast<const Reg *>(reinterpret_cast<const char *>(f.regs) + off)->v; };
-            const Op op = static_cast<Op>(n.op);
-            if ((op != Op::SetG && op != Op::SetGU && op != Op::SetField) || &reg(n.b) != &out)
+            Frame &f = *top_;
+            const Instr *n = at + 1;
+            // A function reads the global whose field or item it writes just before the write.
+            const Instr *load = static_cast<Op>(n->op) == Op::GetG ? n++ : nullptr;
+            const auto reg = [&](int32_t off) -> const Value &
+            { return load && load->a == off ? f.proto->gcells[static_cast<size_t>(load->b)]->v : cellAt(f, off).v; };
+            switch (static_cast<Op>(n->op))
+            {
+            case Op::SetG:
+            case Op::SetGU:
+                // The value fits SetG's type: the global holds one like it.
+                return &reg(n->b) == &out ? &f.proto->gcells[static_cast<size_t>(n->a)]->v : nullptr;
+            case Op::SetField:
+            {
+                const Value &holder = reg(n->a);
+                if (&reg(n->b) != &out || !holder.isObject())
+                    return nullptr;
+                const ObjectData &o = *holder.asObject();
+                const bc::FieldCache &cache = f.proto->fieldCaches[static_cast<size_t>(n->c)];
+                return o.cls.get() == cache.cls && fits(cache.type, value) ? &o.fields[cache.index] : nullptr;
+            }
+            case Op::SetIndex:
+                return &reg(n->c) == &out ? replaceableItem(reg(n->a), reg(n->b)) : nullptr;
+            case Op::PlaceSet:
+            {
+                if (&reg(n->b) != &out)
+                    return nullptr;
+                const Place &pl = static_cast<const AssignStmt *>(f.proto->nodes[static_cast<size_t>(n - f.proto->code.data())])->target;
+                // An error here is the one that the instruction itself would raise.
+                const PlaceRoot root = placeRoot(f, static_cast<bc::RootKind>(n->x & bc::kRootMask), n->c, pl, false);
+                return replaceableAt(root, pl, &cellAt(f, n->a), value);
+            }
+            default:
                 return nullptr;
-            if (op != Op::SetField)
-                return &f.proto->gcells[static_cast<size_t>(n.a)]->v; // the value fits SetG's type: the global holds one like it
-            const Value &holder = reg(n.a);
-            if (!holder.isObject())
-                return nullptr;
-            const ObjectData &o = *holder.asObject();
-            const bc::FieldCache &cache = f.proto->fieldCaches[static_cast<size_t>(n.c)];
-            if (o.cls.get() != cache.cls || !(cache.type == 0 || isKind(value, cache.type)))
-                return nullptr;
-            return &o.fields[cache.index];
+            }
         }
 
         // Whether `x = x + more` may add to the value of `x` where it is: `l` is the only holder (`holders` is 1) and is
         // overwritten or used up here, or there is one more holder, which is about to be overwritten with the result.
-        // That one is `out`, or a global or a field that `l` was read from and the next instruction writes.
-        bool soleHolder(long holders, const Value &out, const Value &l, const Value &r, const Instr *at) const
+        // That one is `out`, or a global, a field or an item that `l` was read from and the next instruction writes.
+        // An `l` that lives on is a variable of the program (`b.items = xs + more`), which must keep what it holds.
+        bool soleHolder(long holders, const Value &out, const Value &l, const Value &r, const Instr *at)
         {
             const bool usedUp = (at->x & bc::kMoveSource) != 0;
+            if (&out != &l && !usedUp)
+                return false;
             if (holders == 1)
-                return &out == &l || usedUp;
+                return true;
             if (holders != 2)
                 return false;
-            if (usedUp && out.type() == l.type() && (l.isStr() ? out.asStrPtr() == l.asStrPtr() : out.asList() == l.asList()))
+            const auto same = [&l](const Value &v)
+            { return v.type() == l.type() && (l.isStr() ? v.asStrPtr() == l.asStrPtr() : v.asList() == l.asList()); };
+            if (usedUp && same(out))
                 return true;
             const Value *place = placeOverwritten(at, out, l);
-            if (!place || place == &r || place->type() != l.type())
-                return false;
-            return l.isStr() ? place->asStrPtr() == l.asStrPtr() : place->asList() == l.asList();
+            return place && place != &r && same(*place);
         }
 
         CUFF_NOINLINE void binarySlow(Value &out, const BinaryOp &b, const Value &l, const Value &r, const Instr *at)
