@@ -30,10 +30,10 @@ namespace cuff
     struct StringLiteral
     {
         std::string value;
-        std::shared_ptr<const StrData> shared;
+        Ref<const StrData> shared;
         SourceLocation loc;
         StringLiteral(std::string v, SourceLocation l)
-            : value(std::move(v)), shared(std::make_shared<StrData>(value)), loc(l) {}
+            : value(std::move(v)), shared(new StrData(value)), loc(l) {}
     };
 
     struct BoolLiteral
@@ -179,9 +179,9 @@ namespace cuff
 
     struct PatternLiteral
     {
-        std::shared_ptr<const PatternData> value;
+        Ref<const PatternData> value;
         SourceLocation loc;
-        PatternLiteral(std::shared_ptr<const PatternData> v, SourceLocation l) : value(std::move(v)), loc(l) {}
+        PatternLiteral(Ref<const PatternData> v, SourceLocation l) : value(std::move(v)), loc(l) {}
     };
 
     struct SelfExpr
@@ -568,6 +568,15 @@ namespace cuff
         std::string name;            // !isIndex
         uint32_t nameId = 0;
         SourceLocation loc;
+
+        // !isIndex: what the machine keeps of the last object here (see bc::FieldCache).
+        struct Known
+        {
+            const void *cls = nullptr;
+            uint32_t index = 0;
+            uint32_t type = 0;
+        };
+        mutable Known known;
     };
 
     struct Place

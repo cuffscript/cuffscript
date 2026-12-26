@@ -51,8 +51,9 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `interpreter/ClassModel.h` | What the interpreter knows about a class (`ClassInfo`: parent, fields in layout order, methods with inherited ones merged) and the data of an object. |
 | `interpreter/NativeFunctions.h` | Registers the built-ins and the table of libraries that `use DLC:` looks up. |
 | `common/Text.h` | ASCII letter tests and case, UTF-8 helpers, the shared immutable string storage with cached code point counts (`StrData`), reading and writing a number, the case of letters in every script (`letters`), and terminal column widths; the same under every locale the host may have set. |
+| `common/Ref.h` | The counted pointer behind every text, list, map, object, pattern and match (`Ref`), the count itself (`Counted`), and how a list or map that a host made with `std::make_shared` is kept (`HostShared`). |
 | `common/NameInterner.h` | Turns identifier names into small numbers; a locked process-wide table. |
-| `common/Arithmetic.h` | The floored remainder shared by `%` and `math_mod`. |
+| `common/Arithmetic.h` | The floored remainder shared by `%` and `math_mod`, powers, and how a product and a sum are kept to the same digits on every processor. |
 | `common/PathSandbox.h` | The containment check used for modules and files. |
 
 ## `engine/`: errors, limits and options
@@ -81,6 +82,8 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `dlc/MethodTable.h` | The one list of built-in methods: which function runs for `value.name(...)`, on which kinds of value, from which library. |
 | `dlc/MathDLC.h`, `StringDLC.h`, `ListDLC.h`, `MapDLC.h`, `ConvertDLC.h`, `TimeDLC.h`, `DatetimeDLC.h`, `RandomDLC.h`, `JsonDLC.h`, `CsvDLC.h`, `HashDLC.h`, `PackDLC.h`, `PathDLC.h` | One library each: [`DLC:math`](../reference/dlc/math.md) and the others. `HashDLC.h` holds its own SHA-1, SHA-256, SHA-512, MD5 and CRC-32. |
 | `dlc/HardwareDLC.h` | [`DLC:hardware`](../reference/dlc/hardware.md): checks what a script passes and what the host's functions give back; the parts themselves are the host's (`Engine::Options::hardware`). |
+| `ProgramAllocator.h` | An `operator new` for programs that run scripts: quick for the small blocks of one thread. `cuffc` and `cuffsh` include it; the engine does not. |
+| `WindowsCommandLine.h` | The command line of a Windows program as UTF-8 arguments, for `cuffc`, `cuffsh` and `cufffmt`. |
 | `DesktopHardware.h` | What `--hardware` gives on a desktop or laptop computer: the battery and the temperature on Linux, the battery on Windows, and a beep (only the beep on macOS). `cuffc` and `cuffsh` reach it through `EngineOptionsCli.h`; a host may start from it. |
 | `dlc/FilesystemDLC.h`, `NetworkDLC.h` | The two libraries that act on the outside world. |
 | `net/HttpClient.h` | The plain-HTTP client behind `DLC:network`: a request is a state machine that advances whenever its socket is ready, so that tasks' requests overlap; also the blocked-address check. |

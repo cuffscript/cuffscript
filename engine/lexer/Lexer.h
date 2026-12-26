@@ -66,6 +66,10 @@ namespace cuff
     public:
         static TokenType classify(const std::string &word)
         {
+            // Most words are names, and most names show at a glance that they are no reserved word.
+            constexpr size_t kLongest = 8;
+            if (word.size() < 2 || word.size() > kLongest || word[0] < 'a' || word[0] > 'x')
+                return TokenType::IDENTIFIER;
             const auto &m = keywordMap();
             auto it = m.find(word);
             if (it != m.end())

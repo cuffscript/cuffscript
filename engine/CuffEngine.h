@@ -32,7 +32,7 @@ namespace cuff
     class Args
     {
     public:
-        Args(const std::string &function, std::vector<Value> &values, const SourceLocation &loc)
+        Args(const std::string &function, Arguments &values, const SourceLocation &loc)
             : function_(function), values_(values), loc_(loc) {}
 
         size_t size() const { return values_.size(); }
@@ -64,7 +64,7 @@ namespace cuff
 
     private:
         const std::string &function_;
-        std::vector<Value> &values_;
+        Arguments &values_;
         const SourceLocation &loc_;
 
         size_t need(size_t i) const
@@ -113,13 +113,13 @@ namespace cuff
         // Parses and runs `source`. `scriptDir` is the directory `use ... from` resolves against.
         Outcome run(const std::string &source, const std::string &scriptDir = ".")
         {
-            return run(makeSourceRef(source), scriptDir);
+            return runText([&] { return makeSourceRef(source); }, scriptDir);
         }
 
         // As above, handing the text over instead of copying it (a program can be as large as the source limit).
         Outcome run(std::string &&source, const std::string &scriptDir = ".")
         {
-            return run(makeSourceRef(std::move(source)), scriptDir);
+            return runText([&] { return makeSourceRef(std::move(source)); }, scriptDir);
         }
 
         // Runs text that is already shared, e.g. an entry the caller also keeps for its own use.
@@ -128,19 +128,7 @@ namespace cuff
         // one of their functions or top-level variables again is E2-010, as it would be further down one file.
         Outcome run(const SourceRef &text, const std::string &scriptDir)
         {
-            return guarded(text, [&](Outcome &)
-                           {
-                               if (programs_.empty())
-                                   programs_.push_back(parseProgram(text));
-                               else
-                               {
-                                   const EarlierNames earlier = earlierNames();
-                                   programs_.push_back(parseProgram(text, nullptr, nullptr, &earlier));
-                               }
-                               const Program &program = *programs_.back();
-                               topVariables_.insert(program.declaredNames.begin(), program.declaredNames.end());
-                               interp_->run(program, scriptDir);
-                           });
+            return runText([&] { return text; }, scriptDir);
         }
 
         // Frees, now, the lists, maps and objects that only refer to each other (two objects that hold each other, a
@@ -203,24 +191,12 @@ namespace cuff
         // Runs a whole program once: an Engine made for the call and discarded after it.
         static Outcome execute(const std::string &source, const std::string &scriptDir = ".", const Options &options = Options())
         {
-            return execute(std::string(source), scriptDir, options);
+            return executeOnce(source, scriptDir, options);
         }
 
         static Outcome execute(std::string &&source, const std::string &scriptDir, const Options &options = Options())
         {
-            // Making the engine can fail too (no memory), and the caller is promised an Outcome.
-            try
-            {
-                Engine engine(options);
-                return engine.run(std::move(source), scriptDir);
-            }
-            catch (...)
-            {
-                Outcome outcome;
-                outcome.success = false;
-                outcome.error = renderCurrentExceptionSafely(nullptr);
-                return outcome;
-            }
+            return executeOnce(std::move(source), scriptDir, options);
         }
 
         // ---- for tools ---------------------------------------------------------------------------------------------
@@ -238,9 +214,10 @@ namespace cuff
         static Parsed parse(const std::string &source, bool keepTokens = true)
         {
             Parsed parsed;
-            const SourceRef text = makeSourceRef(source);
+            SourceRef text;
             try
             {
+                text = makeSourceRef(source);
                 parsed.ast = keepTokens ? parseProgram(text, &parsed.rawTokens, &parsed.lexedTokens) : parseProgram(text);
                 parsed.success = true;
             }
@@ -315,7 +292,7 @@ namespace cuff
 
         void install(const std::string &name, const HostFunction &function)
         {
-            interp_->addNative(name, [name, function](std::vector<Value> &values, const SourceLocation &loc) -> Value
+            interp_->addNative(name, [name, function](Arguments &values, const SourceLocation &loc) -> Value
                                {
                                    Args args(name, values, loc);
                                    try
@@ -338,6 +315,45 @@ namespace cuff
                                        throw CuffRuntimeError(ErrorCode::HostFunctionFailed, name + "() failed: " + e.what(), loc);
                                    }
                                });
+        }
+
+        template <typename Source>
+        static Outcome executeOnce(Source &&source, const std::string &scriptDir, const Options &options)
+        {
+            // Making the engine can fail too (no memory), and the caller is promised an Outcome.
+            try
+            {
+                Engine engine(options);
+                return engine.run(std::forward<Source>(source), scriptDir);
+            }
+            catch (...)
+            {
+                Outcome outcome;
+                outcome.success = false;
+                outcome.error = renderCurrentExceptionSafely(nullptr);
+                return outcome;
+            }
+        }
+
+        // `makeText` gives the text: where that takes a copy, there may be no memory for it.
+        template <typename MakeText>
+        Outcome runText(MakeText &&makeText, const std::string &scriptDir)
+        {
+            SourceRef text;
+            return guarded(text, [&](Outcome &)
+                           {
+                               text = makeText();
+                               if (programs_.empty())
+                                   programs_.push_back(parseProgram(text));
+                               else
+                               {
+                                   const EarlierNames earlier = earlierNames();
+                                   programs_.push_back(parseProgram(text, nullptr, nullptr, &earlier));
+                               }
+                               const Program &program = *programs_.back();
+                               topVariables_.insert(program.declaredNames.begin(), program.declaredNames.end());
+                               interp_->run(program, scriptDir);
+                           });
         }
 
         // Runs `body` and turns whatever it throws into the report. `text` is the source the run was given, which an

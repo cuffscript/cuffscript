@@ -2805,3 +2805,76 @@ Greek and Cyrillic, so half of a Vietnamese word changed (`ếộữ ĐườNG`)
 - **Checked:** the IDE test on Windows and Linux; the hint, Enter, completion and Undo at 5,000 random places of the programs of the repository; pictures of the
   hint and the menus on both systems. The test hands keys to the bindings: sent through the window system they went to whatever window had the
   keyboard, and the test failed when somebody used the computer.
+
+## 97. v6.13.0: speed
+
+The aim of this version was speed alone, with every program behaving as before. Where the time went was measured first, on Windows and on Linux, and it was not where
+earlier profiles, made on Linux, had put it. On the Windows machine a small `malloc` and `free` took 43 ns and copying a `std::shared_ptr` 30 ns, where Linux took 5 and 4: the C++ library of MinGW counts with a
+locked instruction always, and glibc's does not while a process has one thread. A script that works with texts, lists or objects spent most of its time on these two.
+
+- **Values of sixteen bytes with a count of their own** (`common/Ref.h`), in place of 24 bytes with a `std::shared_ptr`. The count is the first thing in what it counts, so copying a value is the same few
+  instructions for every type. Hosts make lists and maps with `std::make_shared`, and the reference promises that this works: such a list is kept in a table by its `shared_ptr` while a value refers to it, and a value's list becomes a
+  `shared_ptr` when one is asked for.
+- **An allocator for the programs** (`ProgramAllocator.h`). Small blocks of the first thread come from a list for each size. A block's address says whether it is one of these, so no block carries a header.
+- **The program's variables as operands.** A statement of the top level is compiled when it is about to run, when the place of its registers is known, so the distance from there to a variable can stand in the instruction. A
+  loop at the top level had taken 14 instructions for what takes 7 in a function; most first programs are written that way.
+- **Fewer instructions for each instruction.** The address of the machine code stands in the instruction. The position is written down only by what can fail. A jump has a form for each sense. The step budget and the deadline are one count.
+  The remainder of two whole numbers is worked out with a division of doubles: 64-bit integers divide in 40 to 90 cycles on the processors of 2019 and before.
+- **Calls.** A call that has once gone through its checks goes straight to the function, the class or the library function; a library function reads its arguments in the registers. A frame is 64 bytes where it was 80, the depth of calls and the number of frames are read from it
+  instead of being counted, and a return looks only at registers that can hold something counted.
+- **Registers that hold numbers** are found by a pass over the finished code (`Compiler::RegisterKinds`), and arithmetic on them does not ask for types.
+- **The start.** `cuffc` on Windows took 19 ms for a program of one line, of which 11 are Windows starting any program. Loading `shell32.dll`, for the one function that divides the command line, took 4.3 of the rest, and the first question about a file 1.9: the C library reads the time zone from
+  the registry before it answers. The programs divide the line themselves (compared with the function of Windows on three million random lines), and `cuffc` does not ask.
+- **Smaller things.** `rows[i][j]`, `self.items[i] = x` and `add x to self.items` no longer copy the values on the way. `loop each` jumps back in one instruction. Numbers with a fraction are written ten times faster. `cuffc` on Windows collects the output for a file in up to 64 KB, for a tenth of a second at most, so that a script that is stopped from outside leaves what it printed; for a pipe or a console it
+  does not, since somebody may be watching.
+
+Milliseconds for a whole run, start included, 6.12.1 and 6.13.0, the best of several runs of the programs below on one laptop (Core i7-9750H):
+
+| Program | Windows | | Linux | |
+| :--- | ---: | ---: | ---: | ---: |
+| | 6.12.1 | 6.13.0 | 6.12.1 | 6.13.0 |
+| `print("hello")` | 21 | 14 | 6 | 6 |
+| `fib(32)`, 7 million calls | 194 | 134 | 217 | 134 |
+| 3 million calls with a default parameter | 114 | 73 | 102 | 72 |
+| A loop of 8 million passes at the top level | 252 | 89 | 286 | 90 |
+| The same kind of loop in a function | 304 | 123 | 346 | 140 |
+| Mandelbrot set, 240 x 240 | 89 | 60 | 83 | 52 |
+| Two matrices of 120 x 120 multiplied | 106 | 44 | 57 | 38 |
+| Primes below 2 million | 213 | 160 | 245 | 193 |
+| The queens on boards of 8 and 9 | 24 | 16 | 9 | 8 |
+| Sorting, by the library and by hand | 101 | 69 | 98 | 68 |
+| Building, indexing and joining texts | 221 | 67 | 121 | 69 |
+| Counting words in a map | 172 | 81 | 87 | 62 |
+| 400,000 counts in a map with text keys | 226 | 77 | 119 | 76 |
+| 800,000 objects made | 266 | 97 | 154 | 105 |
+| Methods and fields, 3 million calls | 201 | 96 | 158 | 108 |
+| A binary tree of 30,000 objects | 89 | 45 | 66 | 45 |
+| 3 million calls of library functions | 210 | 74 | 129 | 73 |
+| Patterns and JSON | 178 | 102 | 136 | 106 |
+| 200,000 lines of output into a pipe | 133 | 89 | 41 | 25 |
+| Reading a program of 18,000 lines | 165 | 113 | 179 | 142 |
+
+**Tried and not kept.** A build guided by a profile: no gain over the plain build. `-fno-gcse`, which GCC's manual recommends for such loops: none. Leaving out the test for a finite result where a constant cannot make it anything else: a host can put
+an infinity into a list, and `xs[1] + 1` has to be the error it was.
+
+**What it costs in memory.** A page of the allocator serves one size of block for good, so a program that fills the memory with blocks of one size, drops them and goes on with another size holds on to both: a program written for that, with texts of twelve sizes one after the other, peaked at 143 MB
+where it had been 82. Programs that keep many objects need less than before (193 to 139 MB for 200,000 objects with a list and a map each), since values are smaller and blocks carry no header.
+
+**Considered and not done.** A larger buffer for output into a pipe: the last lines before a long calculation would show later. Values of eight bytes, the type hidden in the bits that a double does not use: the
+gain is in large lists only, and every reading of a value would change. The matcher for patterns was left alone, since the number of its steps is a limit that programs can see.
+
+**What the checking build found.** The machine relies on a call beginning with nothing counted in its registers. A build that asks at every call (`-DCUFF_VM_CHECK`) showed at once that this did not hold: an expression such as `f("a" + x)` leaves a text in a register above the argument, which is the
+callee's from then on. The compiler marks the calls where that can happen. Two programs were written for what else could go wrong: one whose expressions call functions that change the variables already read, and one that gives every place with a memory something else on each pass, a function declared again in a block among them. The
+second failed on an early form of the settled calls.
+
+**What a hunt for faults found before the release.** Programs made at random for this purpose (functions and methods that change what an expression has already read, places whose receiver changes, functions declared again, tasks, modules, and one engine that is given a program piece by piece by a host that sets variables in between)
+were compared with 6.12.1, and the libraries with those of Python on 250,000 questions. One fault was of this version: a method that is not `pure`, called from a pure function, was refused the first time and ran from the second on, because the call was settled before the function that makes it was looked at. A call settles only where
+every rule that depends on the caller holds. The others were older:
+
+- A task's error was one object for every `await` of the task, and each added its calls to the same backtrace. Each `await` raises a copy.
+- A row of some ten thousand tasks, each with the one before it in its result, overflowed the stack when it was let go. The result of a task that nothing else holds is a value of the `Task` like a field, and is taken apart with it.
+- With no memory for a copy of the source text, `Engine::run`, `execute` and `parse` threw `std::bad_alloc` at the host, which is promised an `Outcome`; and a report that could not be written was empty. Refusing every allocation of a program in turn shows such places, and is a unit test.
+- `file_move` on Windows failed now and then on a file just written, while a virus scanner had it open. It waits for that moment.
+- Clang for Windows with MinGW's headers warned of the address of a local in `stackPointer`, and Visual C++ for 32 bits of a hash made narrower, which strict builds take for errors.
+
+**Checked:** the whole suite (416 tests) on Windows and on Linux with GCC and Clang; under AddressSanitizer and UndefinedBehaviorSanitizer with `CUFF_VM_CHECK`; looking for cycles at nearly every step with every name looked up at run time; through a `switch` with `CUFF_FAR_GLOBALS`; and for processors with fused multiply-add. The task and thread tests under ThreadSanitizer. The cases, on 32-bit Windows and Linux, with musl, with Clang for Windows, and with Visual C++ (64 and 32 bits, and as C++20). The WebAssembly module on every case. Compiled without warnings for ARM (32 and 64 bits, Linux; 64 bits, Windows) and for macOS. Every case, example and error file, and some 25,000 random programs and sessions, against 6.12.1, on the builds made along the way: the same output and the same error reports, to the byte, except for what is listed as fixed. The libraries against Python on 250,000 questions. The remainder on more than 100 million pairs, and four million numbers with what printf writes.

@@ -721,7 +721,7 @@ namespace cuff
     CUFF_NOINLINE inline std::unique_ptr<Expr> makePatternLiteral(ParserCore &p)
     {
         const Token &tok = p.current();
-        std::shared_ptr<const PatternData> data;
+        Ref<const PatternData> data;
         try
         {
             data = makePatternData(tok.value, (tok.patternFlags & kPatternFlagIgnoreCase) != 0,

@@ -101,7 +101,7 @@ namespace cuff
             return static_cast<long long>(local);
         }
 
-        inline long long offsetArg(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+        inline long long offsetArg(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
         {
             if (args.size() <= i)
                 return 0;
@@ -239,7 +239,7 @@ namespace cuff
     {
         using namespace datetimeutil;
 
-        reg["datetime_offset"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["datetime_offset"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("datetime_offset", args, 0, 1, loc);
             double seconds;
@@ -250,13 +250,13 @@ namespace cuff
             return Value::makeNumber(static_cast<double>(localOffsetMinutes(seconds)));
         };
 
-        reg["datetime_parts"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["datetime_parts"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("datetime_parts", args, 1, 2, loc);
             const double seconds = expectNumber("datetime_parts", args, 0, loc);
             const long long offset = offsetArg("datetime_parts", args, 1, loc);
             const Parts p = partsOf(shifted("datetime_parts", seconds, offset, loc));
-            auto map = std::make_shared<ValueMap>();
+            auto map = makeRef<ValueMap>();
             map->set("year", Value::makeNumber(static_cast<double>(p.year)));
             map->set("month", Value::makeNumber(p.month));
             map->set("day", Value::makeNumber(p.day));
@@ -268,7 +268,7 @@ namespace cuff
             return Value::makeMap(map);
         };
 
-        reg["datetime_make"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["datetime_make"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("datetime_make", args, 3, 7, loc);
             const long long year = expectWhole("datetime_make", args, 0, loc);
@@ -288,7 +288,7 @@ namespace cuff
             return Value::makeNumber(whole + second);
         };
 
-        reg["datetime_format"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["datetime_format"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("datetime_format", args, 2, 3, loc);
             const double seconds = expectNumber("datetime_format", args, 0, loc);
@@ -322,7 +322,7 @@ namespace cuff
             return Value::makeStr(std::move(out));
         };
 
-        reg["datetime_parse"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["datetime_parse"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("datetime_parse", args, 2, 3, loc);
             const std::string &text = expectStr("datetime_parse", args, 0, loc);

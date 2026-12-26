@@ -241,7 +241,7 @@ namespace cuff
         Value parseObject(int depth)
         {
             expect('{');
-            auto m = std::make_shared<ValueMap>();
+            auto m = makeRef<ValueMap>();
             skipWs();
             if (peek() == '}') { ++pos_; return Value::makeMap(m); }
             while (true)
@@ -265,7 +265,7 @@ namespace cuff
         Value parseArray(int depth)
         {
             expect('[');
-            auto l = std::make_shared<ValueList>();
+            auto l = makeRef<ValueList>();
             skipWs();
             if (peek() == ']') { ++pos_; return Value::makeList(l); }
             while (true)
@@ -420,7 +420,7 @@ namespace cuff
 
     inline void registerJsonDLC(std::unordered_map<std::string, NativeFn> &reg)
     {
-        reg["to_json"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["to_json"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("to_json", args, 1, 2, loc);
             int indent = 0;
@@ -437,7 +437,7 @@ namespace cuff
             return Value::makeStr(std::move(out));
         };
 
-        reg["from_json"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["from_json"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("from_json", args, 1, loc);
             const std::string &text = expectStr("from_json", args, 0, loc);

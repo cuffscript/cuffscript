@@ -355,7 +355,7 @@ namespace cuff
     // The same, for a caller that must not fail in turn. When memory has run out, writing the report can run out
     // again, and that second failure would leave a `catch` block and end the process. `reserve` is memory the
     // caller set aside for this moment: it is released before a second try. A report that still cannot be written
-    // is left empty.
+    // is the code alone, which a std::string holds without asking for memory.
     inline std::string renderCurrentExceptionSafely(const SourceRef &source, std::unique_ptr<char[]> *reserve = nullptr) noexcept
     {
         try
@@ -381,7 +381,7 @@ namespace cuff
         }
         catch (...)
         {
-            return std::string();
+            return "[E6-003]";
         }
     }
 

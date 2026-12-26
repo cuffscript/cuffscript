@@ -32,7 +32,7 @@ for %%d in (%EXCLUDE_DLC%) do (
 )
 
 "%CXX%" -std=c++17 -Wall -Wextra -O2 -Wl,--stack,8388608 -static !DLC_FLAGS! ^
-    -o cuffsh.exe main.cpp -lws2_32 -lshell32
+    -o cuffsh.exe main.cpp -lws2_32
 
 if %ERRORLEVEL% NEQ 0 (
     echo Build failed.

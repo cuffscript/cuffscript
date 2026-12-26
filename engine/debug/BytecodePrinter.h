@@ -93,6 +93,16 @@ namespace cuff
             return text;
         }
 
+        // The variable of the top level that a statement takes as an operand, by its distance from the registers.
+        static size_t globalAt(const bc::Proto &p, int32_t distance)
+        {
+            const intptr_t at = reinterpret_cast<intptr_t>(p.frame) + distance;
+            size_t g = 0;
+            while (g < p.gcells.size() && reinterpret_cast<intptr_t>(p.gcells[g]) != at)
+                ++g;
+            return g;
+        }
+
         static std::string meta(int32_t m)
         {
             const uint32_t bits = static_cast<uint32_t>(m);
@@ -120,6 +130,8 @@ namespace cuff
             case 'r':
                 if (v == bc::kNoCell)
                     os << " -";
+                else if (v < 0 || v >= static_cast<int32_t>(p.numCells) * bc::kCellBytes)
+                    os << " g" << globalAt(p, v);
                 else
                     os << " r" << v / bc::kCellBytes;
                 break;
@@ -187,29 +199,23 @@ namespace cuff
         static void flags(std::ostringstream &os, const bc::Instr &ins)
         {
             const bc::Op op = static_cast<bc::Op>(ins.op);
+            if (op > bc::Op::Jmp && op < bc::Op::JAnd && operands(op)[2] == 'j')
+            {
+                if (ins.x & bc::kJumpTicks)
+                    os << "  counts a pass";
+                return;
+            }
             switch (op)
             {
-            case bc::Op::JmpIf:
-            case bc::Op::JLt:
-            case bc::Op::JLe:
-            case bc::Op::JGt:
-            case bc::Op::JGe:
-            case bc::Op::JEq:
-            case bc::Op::JLtK:
-            case bc::Op::JLeK:
-            case bc::Op::JGtK:
-            case bc::Op::JGeK:
-            case bc::Op::JEqK:
-                os << ((ins.x & bc::kJumpIfTrue) ? "  if true" : "  if false");
-                if (ins.x & bc::kJumpTicks)
-                    os << ", counts a pass";
-                return;
             case bc::Op::Call:
             case bc::Op::CallW:
             case bc::Op::CallM:
             case bc::Op::CallS:
                 if (ins.x & bc::kCallAwaited)
                     os << "  awaited";
+                return;
+            case bc::Op::Index2:
+                os << " r" << ins.x;
                 return;
             case bc::Op::LoadBool:
                 os << (ins.x ? " true" : " false");
@@ -218,6 +224,7 @@ namespace cuff
             case bc::Op::ChkLoop:
             case bc::Op::DefChk:
             case bc::Op::EachNext:
+            case bc::Op::EachLoop:
                 if (ins.x)
                     os << "  must be " << kind(ins.x);
                 return;

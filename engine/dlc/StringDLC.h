@@ -9,13 +9,13 @@ namespace cuff
 
     inline void registerStringDLC(std::unordered_map<std::string, NativeFn> &reg)
     {
-        reg["str_upper"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["str_upper"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("str_upper", args, 1, loc);
             expectStr("str_upper", args, 0, loc);
             return textutil::mapCase(args[0], true);
         };
-        reg["str_lower"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["str_lower"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("str_lower", args, 1, loc);
             expectStr("str_lower", args, 0, loc);
@@ -24,7 +24,7 @@ namespace cuff
 
         auto trimmer = [&reg](const char *name, bool front, bool back)
         {
-            reg[name] = [name, front, back](std::vector<Value> &args, const SourceLocation &loc) -> Value
+            reg[name] = [name, front, back](Arguments &args, const SourceLocation &loc) -> Value
             {
                 expectArgCount(name, args, 1, loc);
                 const std::string &s = expectStr(name, args, 0, loc);
@@ -41,14 +41,14 @@ namespace cuff
         trimmer("str_trim_start", true, false);
         trimmer("str_trim_end", false, true);
 
-        reg["str_starts_with"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["str_starts_with"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("str_starts_with", args, 2, loc);
             const std::string &s = expectStr("str_starts_with", args, 0, loc);
             const std::string &pre = expectStr("str_starts_with", args, 1, loc);
             return Value::makeBool(s.compare(0, pre.size(), pre) == 0);
         };
-        reg["str_ends_with"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["str_ends_with"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("str_ends_with", args, 2, loc);
             const std::string &s = expectStr("str_ends_with", args, 0, loc);
@@ -58,7 +58,7 @@ namespace cuff
             return Value::makeBool(s.compare(s.size() - suf.size(), suf.size(), suf) == 0);
         };
 
-        reg["str_repeat"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["str_repeat"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("str_repeat", args, 2, loc);
             const std::string &s = expectStr("str_repeat", args, 0, loc);
@@ -78,7 +78,7 @@ namespace cuff
 
         auto padder = [&reg](const char *name, bool left)
         {
-            reg[name] = [name, left](std::vector<Value> &args, const SourceLocation &loc) -> Value
+            reg[name] = [name, left](Arguments &args, const SourceLocation &loc) -> Value
             {
                 expectArgRange(name, args, 2, 3, loc);
                 const StrData &sd = (expectStr(name, args, 0, loc), args[0].asStrData());
@@ -111,7 +111,7 @@ namespace cuff
         padder("str_pad_left", true);
         padder("str_pad_right", false);
 
-        reg["str_char_code"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["str_char_code"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("str_char_code", args, 1, loc);
             const std::string &s = expectStr("str_char_code", args, 0, loc);
@@ -123,7 +123,7 @@ namespace cuff
                 throw ValueError("str_char_code() found invalid UTF-8", loc);
             return Value::makeNumber(static_cast<double>(cp));
         };
-        reg["str_from_char_code"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["str_from_char_code"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("str_from_char_code", args, 1, loc);
             long long cp = expectWhole("str_from_char_code", args, 0, loc);

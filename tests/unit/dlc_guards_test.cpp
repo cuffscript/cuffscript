@@ -458,6 +458,20 @@ int main()
     check(fs::exists(root / "full" / "kept.txt"), "file_removedir leaves a folder that has something in it");
     check(fs::is_directory(root) && !fs::exists(root.parent_path() / "moved_root"), "the allowed folder is never moved or removed");
 
+#if defined(_WIN32)
+    // Another program looks into a new file for a moment, as a virus scanner does: the folder cannot be renamed until then.
+    const HANDLE heldFile = CreateFileW((root / "full" / "kept.txt").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                        nullptr, OPEN_EXISTING, 0, nullptr);
+    std::thread scanner([&]
+                        {
+                            Sleep(60);
+                            CloseHandle(heldFile);
+                        });
+    auto r3 = run("assert(file_move(\"full\", \"held\"))\nassert(file_move(\"held\", \"full\"))\n");
+    scanner.join();
+    check(heldFile != INVALID_HANDLE_VALUE && r3.success, "file_move waits for a file that is held for a moment: " + r3.error.substr(0, 120));
+#endif
+
     for (const char *call : {"file_isdir", "file_list", "file_makedir", "file_removedir"})
     {
         auto off = run(std::string(call) + "(\"full\")\n", false);

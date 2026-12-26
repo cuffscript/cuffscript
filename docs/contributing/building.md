@@ -144,8 +144,7 @@ cl /nologo /EHsc /W4 /WX /permissive- /utf-8 /std:c++17 /O2 /DNDEBUG /I. /Fe:for
 - `/EHsc`: the engine reports errors with C++ exceptions.
 - `/STACK`: the same reason as in `Makefile.win`. A host that runs scripts on a thread of its own gives that thread the stack
   instead; the engine measures what it has either way ([Resource limits](../internals/resource-limits.md)).
-- The Windows libraries the engine and the programs need (`ws2_32`, `shell32`) are named in the source with `#pragma comment`,
-  so the command line lists none.
+- The Windows library the engine needs (`ws2_32`) is named in the source with `#pragma comment`, so the command line lists none.
 
 `<windows.h>` defines `TRUE`, `FALSE`, `IN`, `ERROR` and other short macros, so no name in the engine is spelt like one
 (the keywords `in`, `true` and `false` are the tokens `KW_IN`, `KW_TRUE` and `KW_FALSE`). `tests\run.ps1` takes the build to

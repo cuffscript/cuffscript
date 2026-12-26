@@ -46,17 +46,17 @@ print(f"total: {shown}")
      3  LoadK       r2 0
      4  EachPrep    r4 r0
      5  EachNext    r4 r3 ->10  must be number
-     6  JLtK        r3 0 ->8  if false
-     7  Jmp         ->5
-     8  Add         r2 r2 r3
-     9  Jmp         ->5
+     6  JNotLtNK    r3 0 ->8
+     7  Jmp         ->9
+     8  AddN        r2 r2 r3
+     9  EachLoop    r4 r3 ->6  must be number
     10  Mul         r4 r2 r1
     11  DivK        r4 r4 100
     12  Add         r4 r2 r4
     13  Ret         r4
     14  RetNil
 == statement, line 13: 3 registers ==
-     0  GetG        r1 g0  ; shown
+     0  Move        r1 g0
      1  ToStr       r1
      2  Concat      r0 r1
      3  Call        r0 1  ; print
@@ -85,9 +85,10 @@ so its body is compiled once however often it runs.
 
 ## Registers and frames
 
-A running piece of code has a **frame**: a row of **registers**. A register holds a value and, beside it, a 32-bit
-**meta** word that says whether the register is a declared variable, whether it is a constant, and which type it was
-declared with. The compiler gives a frame its registers in this order:
+A running piece of code has a **frame**: a row of **registers**. A register is a value, sixteen bytes, of which four are free:
+there it keeps a **meta** word that says whether the register is a declared variable, whether it is a constant, and which
+type it was declared with. A row of registers is therefore also a row of values, which is how a library function receives
+its arguments. The compiler gives a frame its registers in this order:
 
 ```text
  r0                                                        r(n-1)
@@ -103,21 +104,29 @@ the arguments of a call that is being prepared, and a loop's own bookkeeping.
 Registers live in blocks that never move (`Segment`), each twice the size of the one before, and frames in blocks of `Frame`
 records that never move either (32 to a block for the program, 4 for a task), so a pointer to a register or to a frame stays
 valid while other code runs. A program's variables of the top
-level are not registers: they live in a `VarTable`, one slot for each name, in chunks that never move, and compiled code
-refers to a slot by its address.
+level are not registers: they live in a `VarTable`, one slot for each name, in chunks that never move. A function refers to a
+slot by its address, through instructions of their own (`GetG`, `SetG`). A statement of the top level runs once, right after it is
+compiled, so where its frame will be is known, and with it how far each slot is from the frame. An operand is such a
+distance, so the statement's instructions take the program's variables as they take registers, and a loop at the top level costs
+what the same loop costs in a function. The listing shows such an operand as `g` and the number of the variable. A call can assign to a
+variable of the top level, which it cannot to a register: an expression that has read one, and then calls something, copies it first
+(`Compiler::settle`).
 
 ## Instructions
 
-An instruction is sixteen bytes: an operation, sixteen bits of flags `x`, and three operands `a`, `b`, `c`.
+An instruction is the address of the machine code that carries it out, an operation, sixteen bits of flags `x`, and three
+operands `a`, `b`, `c`.
 
 ```cpp
-struct Instr { uint16_t op; uint16_t x; int32_t a, b, c; };
+struct Instr { const void *code; uint16_t op; uint16_t x; int32_t a, b, c; };
 ```
+
+The machine goes from one instruction to the next with one jump through `code`; everything else reads `op`.
 
 A register operand is the register's offset in bytes from the start of the frame, and a constant operand its offset in
 the constant table, so the machine reaches either with one addition. A jump operand counts instructions from the one
 after the jump. The instruction set is one table, `CUFF_OPCODES` in `Bytecode.h`, which names each instruction and what
-its three operands are; the machine's jump table, the printer and the count of instructions are all made from it.
+its three operands are; the table of the machine's addresses, the printer and the count of instructions are all made from it.
 
 The syntax tree node an instruction came from is kept in a list beside the instructions (`Proto::nodes`). The machine
 looks at it only when an instruction fails, to find the position for the error report, and for the few instructions
@@ -128,7 +137,7 @@ whose work is described by the node itself.
 | Instruction | Does |
 | :--- | :--- |
 | `LoadK r k`, `LoadNil r`, `LoadBool r` | Puts a constant, `empty`, or `true`/`false` in a register. |
-| `Move r r`, `Take r r` | Copies a register, or moves it and leaves the source empty. |
+| `Move r r`, `Take r r` | Copies a register, or moves it and leaves the source empty. `MoveN` is `Move` between two registers that hold nothing counted (see [Numbers](#numbers)). |
 | `GetG r g`, `GetGC r g` | Reads a variable of the top level; `GetGC` first checks that it has been declared. |
 | `SetG g r`, `SetGU g r` | Assigns to one; `SetG` checks the value against the declared type, `SetGU` is used when the compiler has already proved the type. |
 | `CheckG g` | The checks an assignment makes before its right-hand side is worked out: the variable exists and is not a constant. |
@@ -144,12 +153,15 @@ whose work is described by the node itself.
 
 | Instruction | Does |
 | :--- | :--- |
-| `Add` `Sub` `Mul` `Div` `Mod` `Pow` | `a = b op c` on registers. Two numbers are handled in place; anything else (text joined with `+`, a type error) goes to the general routine. |
+| `Add` `Sub` `Mul` `Div` `Mod` `Pow` | `a = b op c` on registers. Two numbers are handled in place; anything else (text joined with `+`, a type error) goes to the general routine. A flag on `Add` says that the left operand is a temporary, whose text or list may be added to where it is. |
 | `AddK` ... `PowK` | The same with a number constant on the right, as in `n - 1`. |
+| `AddN` ... `ModN`, `AddNK` ... `ModNK` | The same for operands that can only be numbers (see [Numbers](#numbers)). |
 | `Neg` `Not` `ToBool` | `-x`, `!x`, and the truth of a value as a boolean. |
 | `Lt` `Le` `Gt` `Ge` `Eq` `Ne` `Matches` `Isa` | Comparisons that leave a boolean in a register. |
 | `Jmp`, `JmpIf r` | Jumps always, or on the truth of a register. |
-| `JLt` `JLe` `JGt` `JGe` `JEq`, and the same with `K` | Compare and jump in one instruction: the condition of an `if` or `loop while` needs no boolean in between. A flag gives the sense (jump if true, or if false); `is not` is `JEq` with the sense turned. |
+| `JLt` `JLe` `JGt` `JGe` `JEq`, and the same with `K` | Compare and jump in one instruction: the condition of an `if` or `loop while` needs no boolean in between. `JEqK` takes any literal, the others a number. |
+| `JNotIf`, `JNotLt` ... `JNotEqK` | The same, jumping when the test does not hold. `is not` is `JNotEq`. |
+| `JLtN` ... `JNotEqNK` | The comparisons for operands that can only be numbers. |
 | `JAnd`, `JOr` | The short circuit of `and` and `or` when the result is wanted as a value. |
 
 A jump that goes back to the start of a loop carries a flag that counts one pass against the step budget.
@@ -160,11 +172,12 @@ A jump that goes back to the start of a loop carries a flag that counts one pass
 | :--- | :--- |
 | `NewList r r i`, `ListAdd r r` | Makes a list from consecutive registers; a long literal is built by adding to it instead. |
 | `NewMap r i`, `MapSet r r r`, `ChkKey r` | Makes a map and fills it; checks that a key is a str. |
-| `Index r r r`, `Slice r r r` | `x[i]` and `x[a ~ b]`. |
+| `Index r r r`, `IndexK r r k`, `Slice r r r` | `x[i]`, the same with a literal, and `x[a ~ b]`. |
+| `Index2 r r r r` | `rows[i][j]` where `j` is a variable: both steps, without a copy of the row in between. |
 | `ToStr r`, `Concat r r` | An f-string: each embedded value becomes its text, then the pieces are joined once. |
 | `GetField r r c`, `SetField r r c` | Reads or assigns a field. `c` is an inline cache (see [Caches](#caches)). |
 | `With r r` | Checks that the value of `with` is an object and keeps it for the block. |
-| `PlaceChk o`, `PlaceSet r r o`, `CollOp r r o` | The general form of an assignment, and of `add`/`remove`, to a place such as `a.items[2].name`: the checks made before the value is worked out, then the walk down the place and the store. |
+| `PlaceChk o`, `PlaceSet r r o`, `CollOp r r o` | The general form of an assignment, and of `add`/`remove`, to a place such as `a.items[2].name`: the checks made before the value is worked out, then the walk down the place and the store. A walk over items that are there and fields met before copies nothing on the way (`followPlace`). |
 | `ListPush r r`, `SetIndex r r r` | The short forms for `add x to xs` and `xs[i] = x` when `xs` is a variable in a register. |
 
 ### Calls, loops, statements
@@ -172,13 +185,14 @@ A jump that goes back to the start of a loop carries a flag that counts one pass
 | Instruction | Does |
 | :--- | :--- |
 | `Call r i f` | Calls by name: a user function, else a class (which makes an object), else a native function. The arguments are the `i` registers from `r`, and the result replaces the first of them. |
+| `CallF`, `CallC`, `CallN` | What a `Call` turns into once it has run: a call that goes straight to the function, the class or the library function it found (see [Calls that have settled](#calls-that-have-settled)). A listing, made before the code runs, shows none. |
 | `CallM r i c`, `CallS r i`, `CallW r i i` | A method call on the object in `r`, a `super` call, and a call by name inside `with`, where the name may be a method of the object. |
 | `AwaitF`, `AwaitM r`, `AwaitS` | What `await` of a call checks before the arguments are worked out: that the function is `async`. |
 | `Await r` | `await` of any other value: the value in `r` must be a `Task`. Its result replaces it, at once when the task has finished, or when the running task, which waits for it, is taken up again. |
 | `Ret r`, `RetNil` | Returns a value, or `empty`. |
 | `ArgJmp i j`, `DefChk r i m` | The start of a function with default values: skips the code of a default whose argument was given; checks a default's value against the parameter's type. |
 | `ForPrep r r`, `ForNext r r j` | `loop repeat`: works out both ends once, then steps. |
-| `EachPrep r r`, `EachNext r r j` | `loop each`: takes what the loop walks, then hands out one element each pass. |
+| `EachPrep r r`, `EachNext r r j`, `EachLoop r r j` | `loop each`: takes what the loop walks, then hands out one element each pass. `EachNext` stands before the body and jumps past it when there is none; `EachLoop` stands after it and jumps back while there is one. |
 | `GlobalChk`, `DefFunc`, `Use i`, `Fail r`, `RetChk`, `ErrChk r`, `Raise`, `DynReset i i` | `global` outside a function, a nested `func`, `use`, `fail`, `return value` outside a function, the type of an `or_else as` name, an error the compiler could already see, and the bookkeeping of a `use` inside a block. |
 
 ## Names
@@ -209,6 +223,21 @@ arithmetic on two `number` variables, a variable assigned to another of the same
 the instruction write its result straight into the variable's register. When it cannot, the store carries the type and
 the machine checks it. Either way a variable never holds a value of another type than its own.
 
+### Numbers
+
+When a piece of code is finished, the compiler goes over it once more (`Compiler::RegisterKinds`). For each register it collects what any
+instruction of the code can put there, without regard to the order they run in: a number, some value that needs no counting (a
+number, a boolean, `empty`), or anything. A variable declared `number` holds a number whatever is assigned to it, the result of
+`-` is a number or the instruction fails, and the result of a call can be anything. An instruction whose operands can only be numbers, and whose
+result does not replace something counted, becomes its `N` form, which reads, calculates and writes without asking. Whether the result is finite is
+asked in either form.
+
+The same pass finds the registers that can hold something counted at all. Only those are looked at when a call returns. This
+relies on a call beginning with none in its registers, except for the arguments. An expression can leave one behind in the
+temporaries above, which are the callee's registers from then on, so a call instruction that this can happen to carries a flag and lets them go first.
+
+Code that runs once, a statement without a loop, is left as it is, and so is code that `use name from path` can bring variables into.
+
 ### What a module adds
 
 `use name from path` copies the variables that a module's top level declared into the scope the statement is in, and
@@ -232,8 +261,24 @@ Nothing is copied, and when the callee returns, its result is in the register th
 object in the register before the arguments, where the callee finds it as `self`.
 
 The call itself checks, in order: that a `pure` function is not calling one that is not, the types of the arguments
-against the parameters, the number of arguments, the call depth, and the step budget. A parameter that was given no argument gets its default from the first instructions of the
+against the parameters, the number of arguments, the call depth, and the step budget. The budget and the deadline of `--timeout` are one count:
+with a deadline, the steps are taken from the budget a few at a time, and the clock is looked at in between. A parameter that was given no argument gets its default from the first instructions of the
 function itself, which is why a default is worked out anew in every call, after the parameters before it are bound.
+
+A library function gets the registers themselves (`Arguments`), and what is left in them is let go when it returns.
+
+### Calls that have settled
+
+Most of what a call checks has the same answer every time the instruction runs: which function has the name, whether a pure
+function may call it, how many arguments there are. The first `Call` that gets through them turns its instruction into the
+one for what it found: `CallF` for a function, `CallC` for a class, `CallN` for a library function. The types of the arguments are
+looked at by these only where the compiler could not tell them (`Proto::provenArgs`).
+
+What was settled can change in two ways, and both are noticed by the instruction. A `func` inside a block of the top level can declare a name again as another
+function (`UserFn::settled` is then empty for good), and a program can give a name of a library function to a function or a class of its own
+(`nameTaken`). The instruction then becomes a `Call` again.
+
+### The native stack
 
 A function call does not use the native stack. The machine is one C++ function with a loop (`Interpreter::runLoop`);
 calling makes the callee's frame the current one and continues the loop, and returning goes back to the caller's frame.
@@ -256,7 +301,8 @@ runs the other tasks from where it is until the wait is over ([tasks](how-it-wor
 `loop repeat` keeps three hidden registers: the current number, the last one, and the direction. `ForPrep` fills them
 from the two ends, and `ForNext` steps, writes the loop variable and jumps back. `loop each` keeps what it walks (the
 list's items, the map's keys or the text) in hidden registers too, taken once by `EachPrep`, which is why changing the
-list inside the loop does not change what the loop visits.
+list inside the loop does not change what the loop visits. A loop variable of the top level is declared by `BindG` on the first pass, and written
+by the loop instruction on the others, unless the statement declares the name as something else too.
 
 `loop while` is compiled with its condition at the bottom, so one pass is the body and one compare-and-jump. `stop` and
 `skip` are jumps; the compiler knows the loop they belong to, and one that is in no loop compiles to the instruction that
@@ -280,28 +326,35 @@ that frame's handlers.
 
 ## Caches
 
-Three kinds of instruction remember what they found last time, in a slot of their own beside the code:
+Some instructions remember what they found last time, in a slot of their own beside the code:
 
-- `GetField` and `SetField` remember the class of the object and the position of the field. Every class has a serial
-  number, so the test is one comparison; an object of another class, or a private field read from outside, takes the
-  general route.
-- `CallM` remembers the class and the method it resolved to, with the method's compiled code.
+- `GetField` and `SetField` remember the class of the object, the position of the field and, for a write, its type. They do so only when
+  the code may do to that field what it does: a private field read from outside, or a constant one written, is never remembered.
+  One comparison then settles the lookup and the permission.
+- `CallM` remembers the class and the method it resolved to, with the method's compiled code, when a call like it is settled in
+  the sense above. For a value that is no object it remembers the kind of value and the library function.
+- A step of a place that names a field (`PlaceStep::known`) remembers what `SetField` does.
 - A call or a name inside `with` remembers whether the name was a member of the object's class.
 
-A class is declared once in an interpreter and lives as long as it, so the serial number a cache holds never goes stale.
+A class is declared once in an interpreter and lives as long as it, so its address stands for it. An object that a host brings
+from another engine is of a class that may go away, and is never remembered (`isOwnClass`).
 
 ## Rules for changing the machine
 
 - An instruction is added in three places: a line in `CUFF_OPCODES` with its operands, the code that emits it in
   `Compiler.h`, and a `CUFF_VM_CASE` block in `runLoop`. The printer and this page's listing follow from the table. Add
   the instruction to the table above.
-- The loop jumps from one instruction to the next through a table of labels on GCC and Clang, and through a `switch`
-  elsewhere or with `-DCUFF_VM_SWITCH`. A jump through the table runs no destructors, so no `Value`, `shared_ptr` or
+- The loop jumps from one instruction to the next through the address in the instruction on GCC and Clang, and through a `switch`
+  elsewhere or with `-DCUFF_VM_SWITCH`. That jump runs no destructors, so no `Value`, `Ref` or
   string may be in scope where `CUFF_VM_NEXT()` is written; such a local goes in an inner block that ends first. Clang
   refuses code that breaks this rule.
-- The `catch` blocks of the loop read none of the loop's local variables. Each frame's position is written to the frame
-  at every instruction, and the current frame is a member. This is what lets the compiler keep the instruction pointer
-  and the frame's base in machine registers.
+- The `catch` blocks of the loop read none of the loop's local variables. The frame's position is written to the frame before anything that can
+  fail, run other code or set the task aside (`CUFF_SAVE`), and the current frame is a member. This is what lets the compiler keep the instruction pointer
+  and the frame's base in machine registers. `CUFF_VM_CASE` begins an instruction with that write; `CUFF_VM_FAST` leaves it to
+  the instruction, which makes it on every way but its fast path.
+- `-DCUFF_VM_CHECK` makes a build that finds mistakes of this kind: it forgets the position at every instruction, and it stops when a call begins
+  with, or leaves behind, a counted value where `RegisterKinds` says there is none. An instruction that writes to a register
+  has to be named in `RegisterKinds::follow`, and the whole suite must pass on this build.
 - A function called from the loop takes at most six arguments, counting `this` and a returned structure. One more is
   passed on the stack, and GCC on Linux then gives the whole loop a frame pointer, which costs it a register.
 - Whatever a slow path needs (the node, the position, the call's name) is worked out in the slow path. The fast path of

@@ -135,7 +135,7 @@ def ask_engine(limits, error_names):
         exe = str(Path(tmp, "introspect.exe" if os.name == "nt" else "introspect"))
         cmd = [cxx, "-std=c++17", "-O0", "-I", tmp, str(ROOT / "tools" / "introspect.cpp"), "-o", exe]
         if os.name == "nt":
-            cmd += ["-lws2_32", "-lshell32"]  # the engine's sockets and command line, as Makefile.win links them
+            cmd += ["-lws2_32"]  # the engine's sockets, as Makefile.win links them
         done = subprocess.run(cmd, capture_output=True, text=True)
         if done.returncode != 0:
             problem("could not build tools/introspect.cpp:\n" + done.stderr[-2000:])

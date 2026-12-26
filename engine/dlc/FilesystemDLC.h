@@ -103,8 +103,24 @@ namespace cuff
         return path == opts.root || std::any_of(opts.grants.begin(), opts.grants.end(), [&](const FilesystemGrant &g) { return path == g.real; });
     }
 
+    // On Windows a file, or a folder with the file in it, cannot be renamed while another program has the file open, and a
+    // virus scanner or an indexer opens every new file for a moment: that moment is waited for.
+    inline bool renameFile(const std::filesystem::path &from, const std::filesystem::path &to)
+    {
+        std::error_code ec;
+        std::filesystem::rename(from, to, ec);
+#ifdef _WIN32
+        for (int tries = 0; tries < 20 && (ec == std::errc::permission_denied || ec == std::errc::device_or_resource_busy); ++tries)
+        {
+            sleepMilliseconds(10);
+            std::filesystem::rename(from, to, ec);
+        }
+#endif
+        return !ec;
+    }
+
     // The path argument `i` of `fn`, checked and resolved the way every function of the library does it.
-    inline std::filesystem::path sandboxedArg(const char *fn, std::vector<Value> &args, size_t i, FileAccess access,
+    inline std::filesystem::path sandboxedArg(const char *fn, Arguments &args, size_t i, FileAccess access,
                                               const FilesystemDLCOptions &opts, const SourceLocation &loc)
     {
         if (!opts.enabled)
@@ -116,18 +132,18 @@ namespace cuff
     // whole library, where a lambda that captured the options would be a kind of its own for each function.
     struct FilesystemFn
     {
-        Value (*fn)(std::vector<Value> &, const SourceLocation &, const FilesystemDLCOptions &);
+        Value (*fn)(Arguments &, const SourceLocation &, const FilesystemDLCOptions &);
         std::shared_ptr<const FilesystemDLCOptions> opts;
-        Value operator()(std::vector<Value> &args, const SourceLocation &loc) const { return fn(args, loc, *opts); }
+        Value operator()(Arguments &args, const SourceLocation &loc) const { return fn(args, loc, *opts); }
     };
 
     inline void registerFilesystemDLC(std::unordered_map<std::string, NativeFn> &reg, FilesystemDLCOptions options)
     {
         const auto shared = std::make_shared<const FilesystemDLCOptions>(std::move(options));
-        auto add = [&](const char *name, Value (*fn)(std::vector<Value> &, const SourceLocation &, const FilesystemDLCOptions &))
+        auto add = [&](const char *name, Value (*fn)(Arguments &, const SourceLocation &, const FilesystemDLCOptions &))
         { reg[name] = FilesystemFn{fn, shared}; };
 
-        add("file_exist", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_exist", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_exist", args, 1, loc);
             auto resolved = sandboxedArg("file_exist", args, 0, FileAccess::Read, opts, loc);
@@ -136,7 +152,7 @@ namespace cuff
             return Value::makeBool(exists);
         });
 
-        add("file_size", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_size", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_size", args, 1, loc);
             auto resolved = sandboxedArg("file_size", args, 0, FileAccess::Read, opts, loc);
@@ -147,7 +163,7 @@ namespace cuff
             return Value::makeNumber(static_cast<double>(sz));
         });
 
-        add("file_read", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_read", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_read", args, 1, loc);
             auto resolved = sandboxedArg("file_read", args, 0, FileAccess::Read, opts, loc);
@@ -170,7 +186,7 @@ namespace cuff
             return Value::makeStr(std::move(content));
         });
 
-        add("file_readlines", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_readlines", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_readlines", args, 1, loc);
             auto resolved = sandboxedArg("file_readlines", args, 0, FileAccess::Read, opts, loc);
@@ -184,7 +200,7 @@ namespace cuff
             std::ifstream in(resolved, std::ios::binary);
             if (!in)
                 return Value::makeEmpty();
-            auto list = std::make_shared<ValueList>();
+            auto list = makeRef<ValueList>();
             std::string line;
             while (std::getline(in, line))
             {
@@ -200,7 +216,7 @@ namespace cuff
             return Value::makeList(list);
         });
 
-        add("file_write", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_write", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_write", args, 2, loc);
             auto resolved = sandboxedArg("file_write", args, 0, FileAccess::Write, opts, loc);
@@ -213,7 +229,7 @@ namespace cuff
             return Value::makeBool(static_cast<bool>(out));
         });
 
-        add("file_add", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_add", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_add", args, 2, loc);
             auto resolved = sandboxedArg("file_add", args, 0, FileAccess::Write, opts, loc);
@@ -226,7 +242,7 @@ namespace cuff
             return Value::makeBool(static_cast<bool>(out));
         });
 
-        add("file_remove", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_remove", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_remove", args, 1, loc);
             auto resolved = sandboxedArg("file_remove", args, 0, FileAccess::Write, opts, loc);
@@ -238,7 +254,7 @@ namespace cuff
             return Value::makeBool(removed && !ec);
         });
 
-        add("file_isdir", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_isdir", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_isdir", args, 1, loc);
             auto resolved = sandboxedArg("file_isdir", args, 0, FileAccess::Read, opts, loc);
@@ -246,7 +262,7 @@ namespace cuff
             return Value::makeBool(std::filesystem::is_directory(resolved, ec) && !ec);
         });
 
-        add("file_list", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_list", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_list", args, 1, loc);
             auto resolved = sandboxedArg("file_list", args, 0, FileAccess::Read, opts, loc);
@@ -268,14 +284,14 @@ namespace cuff
             if (ec)
                 return Value::makeEmpty();
             std::sort(names.begin(), names.end());
-            auto list = std::make_shared<ValueList>();
+            auto list = makeRef<ValueList>();
             list->items.reserve(names.size());
             for (std::string &name : names)
                 list->items.push_back(Value::makeStr(std::move(name)));
             return Value::makeList(list);
         });
 
-        add("file_makedir", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_makedir", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_makedir", args, 1, loc);
             auto resolved = sandboxedArg("file_makedir", args, 0, FileAccess::Write, opts, loc);
@@ -285,7 +301,7 @@ namespace cuff
             return Value::makeBool(std::filesystem::is_directory(resolved, ec));
         });
 
-        add("file_removedir", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_removedir", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_removedir", args, 1, loc);
             auto resolved = sandboxedArg("file_removedir", args, 0, FileAccess::Write, opts, loc);
@@ -296,7 +312,7 @@ namespace cuff
             return Value::makeBool(std::filesystem::remove(resolved, ec) && !ec);
         });
 
-        add("file_copy", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_copy", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_copy", args, 2, loc);
             auto from = sandboxedArg("file_copy", args, 0, FileAccess::Read, opts, loc);
@@ -309,7 +325,7 @@ namespace cuff
             return Value::makeBool(copied && !ec);
         });
 
-        add("file_move", [](std::vector<Value> &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
+        add("file_move", [](Arguments &args, const SourceLocation &loc, const FilesystemDLCOptions &opts) -> Value
         {
             expectArgCount("file_move", args, 2, loc);
             auto from = sandboxedArg("file_move", args, 0, FileAccess::Write, opts, loc);
@@ -321,8 +337,7 @@ namespace cuff
             // The allowed folder itself is never moved, and rename() would silently replace an existing destination.
             if (isAllowedFolderItself(from, opts) || std::filesystem::exists(to, ec) || ec)
                 return Value::makeBool(false);
-            std::filesystem::rename(from, to, ec);
-            return Value::makeBool(!ec);
+            return Value::makeBool(renameFile(from, to));
         });
     }
 

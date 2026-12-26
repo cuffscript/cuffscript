@@ -13,7 +13,7 @@ namespace cuff
     {
 
         // The separator argument: one character, which cannot be a quote or a line break.
-        inline char separatorArg(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+        inline char separatorArg(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
         {
             if (args.size() <= i)
                 return ',';
@@ -192,19 +192,19 @@ namespace cuff
     {
         // Plain functions, not one closure type each: std::function then needs one handler for all of them, which
         // keeps the library small.
-        auto add = [&reg](const char *name, Value (*fn)(std::vector<Value> &, const SourceLocation &)) { reg[name] = fn; };
+        auto add = [&reg](const char *name, Value (*fn)(Arguments &, const SourceLocation &)) { reg[name] = fn; };
 
-        add("csv_parse", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("csv_parse", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("csv_parse", args, 1, 2, loc);
             const std::string &text = expectStr("csv_parse", args, 0, loc);
             const char sep = csv::separatorArg("csv_parse", args, 1, loc);
             auto rows = csv::parse("csv_parse", text, sep, loc);
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
             out->items.reserve(rows.size());
             for (auto &row : rows)
             {
-                auto fields = std::make_shared<ValueList>();
+                auto fields = makeRef<ValueList>();
                 fields->items.reserve(row.size());
                 for (std::string &f : row)
                     fields->items.push_back(Value::makeStr(std::move(f)));
@@ -215,13 +215,13 @@ namespace cuff
 
         // The first row names the fields, and every other row is a map from those names. A row with more or fewer
         // fields than the first one is a mistake in the file, and is reported with its number.
-        add("csv_parse_records", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("csv_parse_records", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("csv_parse_records", args, 1, 2, loc);
             const std::string &text = expectStr("csv_parse_records", args, 0, loc);
             const char sep = csv::separatorArg("csv_parse_records", args, 1, loc);
             auto rows = csv::parse("csv_parse_records", text, sep, loc);
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
             if (rows.empty())
                 return Value::makeList(std::move(out));
             const std::vector<std::string> &header = rows.front();
@@ -247,7 +247,7 @@ namespace cuff
                     throw ValueError("csv_parse_records() found " + std::to_string(rows[r].size()) + " field(s) in row " + std::to_string(r + 1) +
                                          ", and the first row names " + std::to_string(header.size()),
                                      loc);
-                auto record = std::make_shared<ValueMap>();
+                auto record = makeRef<ValueMap>();
                 record->reserve(header.size());
                 for (size_t k = 0; k < header.size(); ++k)
                     record->set(header[k], Value::makeStr(std::move(rows[r][k])));
@@ -256,7 +256,7 @@ namespace cuff
             return Value::makeList(std::move(out));
         });
 
-        add("csv_write", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("csv_write", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("csv_write", args, 1, 2, loc);
             const ValueList &rows = expectList("csv_write", args, 0, loc);
@@ -275,7 +275,7 @@ namespace cuff
 
         // A header row of every key, in the order the keys first appear, then one row for each map; a key a map does
         // not have is an empty field.
-        add("csv_write_records", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("csv_write_records", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("csv_write_records", args, 1, 2, loc);
             const ValueList &records = expectList("csv_write_records", args, 0, loc);

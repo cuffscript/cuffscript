@@ -28,7 +28,7 @@ namespace cuff
     // section 5.3). Set-Cookie is the exception, since a cookie may hold a comma: one to a line.
     CUFF_COLD inline Value makeHeaderMap(net::HttpHeaders headers, const SourceLocation &loc)
     {
-        auto m = std::make_shared<ValueMap>(); // holds where each name is in `headers` until the values are whole
+        auto m = makeRef<ValueMap>(); // holds where each name is in `headers` until the values are whole
         for (size_t k = 0; k < headers.size(); ++k)
         {
             if (const Value *first = m->get(headers[k].first))
@@ -45,7 +45,7 @@ namespace cuff
 
     CUFF_COLD inline Value makeHttpResultMap(net::HttpResponse &resp, const SourceLocation &loc)
     {
-        auto m = std::make_shared<ValueMap>();
+        auto m = makeRef<ValueMap>();
         m->set("status", Value::makeNumber(resp.status));
         m->set("ok", Value::makeBool(resp.status >= 200 && resp.status < 300));
         m->set("body", Value::makeStr(std::move(resp.body)));
@@ -71,7 +71,7 @@ namespace cuff
     inline void registerNetworkDLC(std::unordered_map<std::string, NativeFn> &reg, NetworkDLCOptions)
     {
         for (const char *name : {"network_get", "network_post", "network_request"})
-            reg[name] = [name](std::vector<Value> &, const SourceLocation &loc) -> Value
+            reg[name] = [name](Arguments &, const SourceLocation &loc) -> Value
             {
                 throw ModuleError(ErrorCode::DLCFeatureUnavailable,
                                   std::string("DLC:network's ") + name + "() is not available in this build (compiled with CUFF_DISABLE_NETWORK)",
@@ -140,7 +140,7 @@ namespace cuff
     }
 
     // The headers a script gives, checked. A message names a header but never shows its value, which may be a secret.
-    CUFF_COLD inline net::HttpHeaders headersArg(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+    CUFF_COLD inline net::HttpHeaders headersArg(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
     {
         const ValueMap &given = expectMap(fn, args, i, loc);
         const std::vector<std::string> &names = given.keys();
@@ -176,17 +176,17 @@ namespace cuff
     // As FilesystemFn: one kind of callable for the library.
     struct NetworkFn
     {
-        Value (*fn)(std::vector<Value> &, const SourceLocation &, const NetworkDLCOptions &);
+        Value (*fn)(Arguments &, const SourceLocation &, const NetworkDLCOptions &);
         NetworkDLCOptions opts;
-        Value operator()(std::vector<Value> &args, const SourceLocation &loc) const { return fn(args, loc, opts); }
+        Value operator()(Arguments &args, const SourceLocation &loc) const { return fn(args, loc, opts); }
     };
 
     inline void registerNetworkDLC(std::unordered_map<std::string, NativeFn> &reg, NetworkDLCOptions options)
     {
-        auto add = [&](const char *name, Value (*fn)(std::vector<Value> &, const SourceLocation &, const NetworkDLCOptions &))
+        auto add = [&](const char *name, Value (*fn)(Arguments &, const SourceLocation &, const NetworkDLCOptions &))
         { reg[name] = NetworkFn{fn, options}; };
 
-        add("network_get", [](std::vector<Value> &args, const SourceLocation &loc, const NetworkDLCOptions &opts) -> Value
+        add("network_get", [](Arguments &args, const SourceLocation &loc, const NetworkDLCOptions &opts) -> Value
         {
             expectArgCount("network_get", args, 1, loc);
             if (!opts.enabled)
@@ -194,7 +194,7 @@ namespace cuff
             return httpRequest("network_get", {"GET", expectStr("network_get", args, 0, loc), {}, {}}, opts, loc);
         });
 
-        add("network_post", [](std::vector<Value> &args, const SourceLocation &loc, const NetworkDLCOptions &opts) -> Value
+        add("network_post", [](Arguments &args, const SourceLocation &loc, const NetworkDLCOptions &opts) -> Value
         {
             expectArgRange("network_post", args, 2, 3, loc);
             if (!opts.enabled)
@@ -211,7 +211,7 @@ namespace cuff
             return httpRequest("network_post", std::move(ask), opts, loc);
         });
 
-        add("network_request", [](std::vector<Value> &args, const SourceLocation &loc, const NetworkDLCOptions &opts) -> Value
+        add("network_request", [](Arguments &args, const SourceLocation &loc, const NetworkDLCOptions &opts) -> Value
         {
             expectArgRange("network_request", args, 2, 4, loc);
             if (!opts.enabled)

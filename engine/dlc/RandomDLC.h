@@ -23,7 +23,7 @@ inline RandomState &randomState()
 
 inline void registerRandomDLC(std::unordered_map<std::string, NativeFn> &reg)
 {
-    reg["random_float"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+    reg["random_float"] = [](Arguments &args, const SourceLocation &loc) -> Value
     {
         expectArgCount("random_float", args, 0, loc);
         std::uniform_real_distribution<double> dist(0.0, 1.0);
@@ -31,7 +31,7 @@ inline void registerRandomDLC(std::unordered_map<std::string, NativeFn> &reg)
         std::lock_guard<std::mutex> lock(state.mutex);
         return Value::makeNumber(dist(state.engine));
     };
-    reg["random_int"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+    reg["random_int"] = [](Arguments &args, const SourceLocation &loc) -> Value
     {
         expectArgCount("random_int", args, 2, loc);
         long long lo = expectWhole("random_int", args, 0, loc);
@@ -43,7 +43,7 @@ inline void registerRandomDLC(std::unordered_map<std::string, NativeFn> &reg)
         std::lock_guard<std::mutex> lock(state.mutex);
         return Value::makeNumber(static_cast<double>(dist(state.engine)));
     };
-    reg["random_seed"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+    reg["random_seed"] = [](Arguments &args, const SourceLocation &loc) -> Value
     {
         expectArgCount("random_seed", args, 1, loc);
         long long seed = expectWhole("random_seed", args, 0, loc);
@@ -52,7 +52,7 @@ inline void registerRandomDLC(std::unordered_map<std::string, NativeFn> &reg)
         state.engine.seed(static_cast<unsigned long long>(seed));
         return Value::makeEmpty();
     };
-    reg["random_choice"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+    reg["random_choice"] = [](Arguments &args, const SourceLocation &loc) -> Value
     {
         expectArgCount("random_choice", args, 1, loc);
         const auto &items = expectList("random_choice", args, 0, loc).items;
@@ -67,10 +67,10 @@ inline void registerRandomDLC(std::unordered_map<std::string, NativeFn> &reg)
         }
         return items[index];
     };
-    reg["random_shuffle"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+    reg["random_shuffle"] = [](Arguments &args, const SourceLocation &loc) -> Value
     {
         expectArgCount("random_shuffle", args, 1, loc);
-        auto out = std::make_shared<ValueList>();
+        auto out = makeRef<ValueList>();
         out->items = expectList("random_shuffle", args, 0, loc).items;
         {
             auto &state = detail::randomState();

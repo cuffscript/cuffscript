@@ -11,16 +11,19 @@ Built-ins that are always available go in `registerBuiltins()` in
 `StringDLC.h`, `FilesystemDLC.h`, ...). The argument-validation helpers shared by
 the libraries (`expectArgCount` and friends) and the UTF-8 text utilities live in
 `engine/dlc/DLCCommon.h`. The signature is always
-`Value(std::vector<Value>& args, const SourceLocation& loc)`.
+`Value(Arguments& args, const SourceLocation& loc)`. `Arguments` is the machine's own registers that hold the arguments, used as a vector is
+(`args.size()`, `args[i]`, a loop over it).
 
 ```cpp
-reg["my_func"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+reg["my_func"] = [](Arguments &args, const SourceLocation &loc) -> Value
 {
     expectArgCount("my_func", args, 1, loc);
     double n = expectNumber("my_func", args, 0, loc);
     return Value::makeNumber(n * 2);
 };
 ```
+
+A function whose first parameter is a `std::vector<Value>&` of its own is accepted as well; its arguments are moved into one.
 
 - If it must always exist, add it to `registerBuiltins()`.
 - If it is always available or belongs to the string, list, map, math or json library, and its first argument is the value it works on (`str_upper(s)`, `list_sort(xs)`), also add one row to
@@ -85,10 +88,10 @@ reg["my_func"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Valu
 Extend the `Value` class in `engine/interpreter/Value.h`.
 
 1. Add an entry to `ValueType` and a name to `valueTypeName()` (`Pattern` and `Object` are the most recent additions,
-   and show what a reference-like type needs: its data lives behind a `shared_ptr`).
-2. Add a member to the `Value::Payload` union and a case to `copyCounted()`, `moveCounted()` and `releaseCounted()` (a type that
-   holds no pointer is also listed in `isPlain()`), and add `make*`/`as*`/`is*` helpers. A `Value` is a tag and a payload that is
-   written by hand rather than a `std::variant`, so that copying, moving and dropping a number costs no call. Add the type to
+   and show what a reference-like type needs: its data is a struct that begins with a `Counted`, held by a `Ref`; see `engine/common/Ref.h`).
+2. Add a member to the `Value::Payload` union and a case to `Value::destroy()` (a type that
+   holds no pointer is listed in `isPlain()` instead), and add `make*`/`as*`/`is*` helpers. A `Value` is a tag and a payload that is
+   written by hand rather than a `std::variant`, so that copying, moving and dropping one costs no call. Add the type to
    `receiverBit()` in `engine/dlc/MethodTable.h` so that methods can be called on it.
 3. Add a new case to the switches in `truthy()`, `appendDisplay()` and
    `strictEquals()` (`equalsImpl`/`scalarEquals`) — the compiler catches a missing
@@ -127,7 +130,8 @@ Look first for a frame that the new construct fits, and add to it:
    rules that code has to keep; check the result with `cuffc --bytecode`.
 6. A statement that declares or assigns a variable has to keep what the compiler knows in step with what the machine does:
    which names are certainly declared after it, and with which type. Build with `-DCUFF_DYNAMIC_NAMES` and run the suite to
-   check the route that looks names up at run time as well ([testing](testing.md)).
+   check the route that looks names up at run time as well, and with `-DCUFF_VM_CHECK` to check what the compiler assumes about
+   registers ([testing](testing.md#the-machines-other-routes)).
 
 If two parser classes have to call each other (for example, a new expression that
 must parse sub-expressions), follow the pattern `LiteralParser` uses: keep only
@@ -167,7 +171,7 @@ instead of creating a new value type (see `constant list` in v2.0.0).
 
 1. Put the flag directly on the C++ struct/class (`ValueList::isConstant`) — not on
    `Value` itself or on a separate wrapper. Lists and maps are reference types
-   (`shared_ptr`), so the flag has to live on the value object for it to follow
+   (`Ref`), so the flag has to live on the value object for it to follow
    aliases and function arguments.
 2. At the point that first creates the state (a declaration, say), do not reuse the
    existing value as is: **copy it into a new object** and set the flag on that.
@@ -315,7 +319,7 @@ as `NetworkDLC.h` does with the HTTP client.
   the string is not UTF-8.
 - **Text is UTF-8** everywhere inside the engine. Convert at the edge (a console, a
   file name from the OS), not in the middle.
-- **Dispatch.** The machine jumps between instructions through a table of labels, which GCC and Clang provide as an
+- **Dispatch.** The machine jumps between instructions through the addresses of labels, which GCC and Clang provide as an
   extension, and through a standard `switch` on any other compiler. `-DCUFF_VM_SWITCH` builds the `switch` form everywhere;
   run the suite on it after changing `Interpreter::runLoop`, because it is the form a third compiler would get.
 - **Checking a change on other targets.** Run the suite [under the sanitizers](testing.md#sanitizers), build the `CUFF_DISABLE_NETWORK` variant if you touched

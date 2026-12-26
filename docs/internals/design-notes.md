@@ -139,7 +139,16 @@ measurements and the alternatives that were tried.
   same script would give other results after a checkout on Windows. [93]
 - **A calculation gives the same digits on every processor.** Compilers join a product and a sum into one instruction that rounds once where there
   is one, so a sum that adds to a product goes through `arith::product`. The functions of the C library, such as `sin` and `pow`, are the system's own. [95]
-- **Numbers are read and written with the C library.** `std::to_chars` is faster and brings 233 KB of tables into a static Windows build. [88]
+- **The numbers that programs mostly have are read and written with whole-number arithmetic, the others with the C library.** The arithmetic is exact, so the
+  text is the same, and it takes a tenth of the time. `std::to_chars` would do for all of them and brings 233 KB of tables into a static Windows build. [88, 97]
+- **The count of a value is an ordinary number inside it.** One engine is used by one thread at a time, so a count that threads can share would only cost: on
+  Windows more than everything else that copying a text does. The text of an ASCII character, which all engines used to share, is each engine's own for the same reason. [97]
+- **What cannot change is asked once, and what can change is noticed.** A call, a field and a method remember what they found and that the code may do it. Whatever could make that untrue
+  (a name declared again, a class that is another engine's) clears it or keeps it from being remembered. [97]
+- **The compiler works out what registers hold from finished code, not while it writes it.** One small pass sees every instruction that writes to a register; a rule in each place that
+  emits one would have to be kept in step in fifty places. [97]
+- **There is no compiler to machine code.** It would be a second implementation of the language for each kind of processor, and iOS, WebAssembly and hardened systems do not let a program make code. [97]
+- **A faster `operator new` belongs to the program, not to the engine.** A header that a host includes must not replace the host's allocator behind its back. [97]
 - **Plain functions, not one closure type each, are registered** by a library, and code that runs once for a request or an error is
   compiled for size (`CUFF_COLD`). Each lambda that captures something costs a copy of `std::function`'s machinery. [79, 88, 89]
 - **One class for hosts, `Engine`, and one kind of value.** A stack of slots as in Lua's API suits C, where a value cannot be held; in C++ it can. [72]

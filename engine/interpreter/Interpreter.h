@@ -185,7 +185,7 @@ namespace cuff
         bool readGlobal(const std::string &name, Value &out)
         {
             const Reg *slot = globals_.find(internName(name));
-            if (!slot || !(slot->meta & bc::kMetaDeclared))
+            if (!slot || !(slot->meta() & bc::kMetaDeclared))
                 return false;
             out = slot->v;
             return true;
@@ -203,15 +203,15 @@ namespace cuff
                 throw CuffRuntimeError(ErrorCode::InvalidArgumentValue, "'" + name + "' cannot be the name of a variable", nowhere,
                                        "a name is letters, digits and '_', does not start with a digit, and is not a reserved word");
             Reg *slot = globals_.slotFor(internName(name));
-            if (!(slot->meta & bc::kMetaDeclared))
+            if (!(slot->meta() & bc::kMetaDeclared))
             {
                 slot->v = std::move(v);
                 setSlotMeta(*slot, bc::makeMeta(0, false));
                 return;
             }
-            if (slot->meta & bc::kMetaConst)
+            if (slot->meta() & bc::kMetaConst)
                 throw ConstantError(ErrorCode::ConstantReassignment, "cannot change constant '" + name + "'", nowhere);
-            checkAssigned(slot->meta >> bc::kMetaTypeShift, v, name, nowhere);
+            checkAssigned(slot->meta() >> bc::kMetaTypeShift, v, name, nowhere);
             slot->v = std::move(v);
         }
 
@@ -237,22 +237,32 @@ namespace cuff
             Proto *proto;
             Value *ret;                  // where its result goes
             const ClassInfo *owner;      // the class that wrote the running method: what `private` and `super` refer to
-            ObjectData *constructing;    // the object whose `init` this is; the call's result is that object
-            bc::VarTable *vars;          // a top-level statement: the variables of its program
-            const SourceLocation *callLoc; // a call made by the engine itself; a call from bytecode has its instruction
+            void *extra;                 // what `flags.kind` says
+            uint32_t number;             // its place on its stack, from 1
             uint32_t argc;
-            uint32_t segment;
-            uint32_t dynBase;
-            bool isPure;
-            bool inFunction;
-            bool counted;                // a function call: one of the limits::kMaxCallDepth
-            bool noStamp;                // the error leaving it points into the caller's text, not its own
+            uint16_t segment;
+            uint16_t depth;              // how many calls there are up to and including it
+            bc::FrameFlags flags;
+
+            ObjectData *constructing() const
+            {
+                return flags.kind == bc::FrameKind::Construct ? static_cast<ObjectData *>(extra) : nullptr;
+            }
+            bc::VarTable *vars() const { return flags.kind == bc::FrameKind::TopLevel ? static_cast<bc::VarTable *>(extra) : nullptr; }
+            const SourceLocation *callLoc() const
+            {
+                return flags.kind == bc::FrameKind::HostCall ? static_cast<const SourceLocation *>(extra) : nullptr;
+            }
         };
 
         struct UserFn
         {
             const FunctionDecl *decl = nullptr;
             Proto *proto = nullptr;
+            // The same as `proto`, for the calls that were settled (CallF). A `func` in a block of the top level can declare
+            // the name again as another function, which those calls know nothing about: then there is none for good.
+            Proto *settled = nullptr;
+            bool replaced = false;
         };
 
         // A variable a module's `use` put into a scope whose text does not declare it.
@@ -261,6 +271,7 @@ namespace cuff
             uint32_t nameId;
             int32_t scope;
             Reg cell;
+            uint32_t frame; // Frame::number
         };
 
         struct Segment
@@ -275,14 +286,12 @@ namespace cuff
         struct Stack
         {
             std::vector<std::unique_ptr<Frame[]>> frameBlocks;
-            size_t frameCount = 0;
             Frame *top = nullptr;
             std::vector<Segment> segments;
             uint32_t curSeg = 0;
             Reg *segEnd = nullptr;
             std::vector<DynVar> dynVars;
             size_t uncatchable = static_cast<size_t>(-1);
-            int callDepth = 0;
             uint32_t firstCells = kTaskSegmentCells;
             uint32_t frameShift = kTaskFrameShift;
         };
@@ -314,7 +323,7 @@ namespace cuff
             const ClassInfo *owner = nullptr;
             Stack stack;
 
-            Value result;
+            std::vector<Value> result; // the one value, from when the task first runs (see ObjectData::held)
             std::exception_ptr error;
 
             // While it waits: where the value it waits for goes, the error to raise in it instead, and where it waits.
@@ -367,9 +376,6 @@ namespace cuff
         std::unordered_map<const void *, std::unique_ptr<Proto>> protos_; // by FunctionDecl, or FieldDecl for a default
         std::vector<std::unique_ptr<Proto>> retired_;
         std::vector<Proto *> snapshotProtos_;
-        static constexpr size_t kCallPoolCap = 256;
-        std::vector<std::vector<Value>> argsPool_;
-        size_t argsDepth_ = 0;
 
         // The machine's stack. Frames and registers are kept in blocks that never move, so a pointer to either stays
         // good while something else (a native function that prints an object, a module being loaded) runs the loop
@@ -384,8 +390,7 @@ namespace cuff
         static constexpr size_t kMaxSegmentCells = 64 * 1024;
         static constexpr size_t kNoFrame = static_cast<size_t>(-1);
         std::vector<std::unique_ptr<Frame[]>> frameBlocks_;
-        size_t frameCount_ = 0;
-        Frame *top_ = nullptr; // the running frame: frameAt(frameCount_ - 1)
+        Frame *top_ = nullptr; // the running frame
         size_t frameMask_ = (size_t(1) << kMainFrameShift) - 1; // frames in a block of the loaded stack, less one
         uint32_t frameShift_ = kMainFrameShift;
         std::vector<Segment> segments_;
@@ -397,6 +402,7 @@ namespace cuff
         uint32_t firstCells_ = kFirstSegmentCells;
 
         std::vector<const NativeFn *> nativeById_;
+        std::vector<const NativeFn *> freeNatives_; // those that a call by the name reaches: see callOther
         std::vector<std::unique_ptr<Program>> loadedModules_;
         std::unordered_set<std::string> importedPaths_;
         std::string scriptDir_ = ".";
@@ -407,10 +413,10 @@ namespace cuff
         // ---- classes -------------------------------------------------------------------------------------------
         // The registry belongs to this interpreter (there is no process-wide class table), indexed by name id like
         // userById_. A class is declared once in a program, whichever run or module declares it.
-        std::vector<std::shared_ptr<ClassInfo>> classById_;
+        std::vector<Ref<ClassInfo>> classById_;
         size_t classCount_ = 0;
         uint32_t classSerial_ = 0;
-        std::shared_ptr<ClassInfo> errorClass_;
+        Ref<ClassInfo> errorClass_;
         std::unique_ptr<Program> preludeProgram_;
         uint32_t initId_ = 0, toStrId_ = 0;
 
@@ -438,40 +444,18 @@ namespace cuff
         std::unique_ptr<Wait> pendingWait_; // what the native function that just ran asked to wait for
         std::exception_ptr resumeError_;    // the error to raise in the task that is being taken up again
         bool suspend_ = false;              // the running task has to be set aside
-        std::shared_ptr<ClassInfo> taskClass_;
+        Ref<ClassInfo> taskClass_;
 
-        int callDepth_ = 0;
         static constexpr int kMaxCallDepth = limits::kMaxCallDepth;
 
         uintptr_t stackLimit_ = 0;
 #if defined(__EMSCRIPTEN__)
         size_t nestedRuns_ = 0; // runs of the machine inside one another (tooDeeplyNested)
 #endif
-        uint64_t stepsLeft_ = UINT64_MAX;
-        uint32_t tickCount_ = 0;
+        uint64_t stepsLeft_ = UINT64_MAX; // counted down by every step; at 0 there is something to do (stepsRanOut)
+        uint64_t stepsLater_ = 0;         // the rest of the limit: with a deadline, steps are taken a few at a time
         bool timed_ = false;
         std::chrono::steady_clock::time_point deadline_;
-
-        // The argument list of one call to a native function. Calls end in the reverse of the order they began in, so the
-        // lists are kept and used as a stack; a call nested deeper than there are lists has one of its own.
-        struct PooledArgs
-        {
-            Interpreter &interp;
-            std::vector<Value> own;
-            std::vector<Value> &v;
-            explicit PooledArgs(Interpreter &i)
-                : interp(i), v(i.argsDepth_ < i.argsPool_.size() ? i.argsPool_[i.argsDepth_] : own)
-            {
-                ++interp.argsDepth_;
-            }
-            PooledArgs(const PooledArgs &) = delete;
-            PooledArgs &operator=(const PooledArgs &) = delete;
-            CUFF_ALWAYS_INLINE ~PooledArgs()
-            {
-                v.clear();
-                --interp.argsDepth_;
-            }
-        };
 
         // While a run is in progress, printing an object (print, f-strings, to_str) may have to run its `to_str`
         // method, which only this interpreter can do.
@@ -522,8 +506,9 @@ namespace cuff
             WaitHookScope waitScope(this);
             CycleHeap::Scope cycleScope(&cycles_);
             cycles_.silence();
-            stepsLeft_ = config_.maxSteps ? config_.maxSteps : UINT64_MAX;
+            stepsLater_ = config_.maxSteps ? config_.maxSteps : UINT64_MAX;
             timed_ = config_.timeoutMs != 0;
+            takeSteps();
             if (timed_)
                 deadline_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(config_.timeoutMs);
             cycles_.ringIfDue();
@@ -591,14 +576,19 @@ namespace cuff
         CUFF_ALWAYS_INLINE void tick(const SourceLocation &loc)
         {
             if (CUFF_UNLIKELY(--stepsLeft_ == 0))
-                stepsExhausted(loc);
-            if (CUFF_UNLIKELY(timed_) && (++tickCount_ & 0x3FF) == 0)
-                checkDeadline(loc);
+                stepsRanOut(loc);
         }
 
-        // The count of steps came to its end: the program reached its limit, or the count had been borrowed to say
-        // that it is time to look for cycles (CycleHeap::ringAt), and then the program goes on.
-        CUFF_COLD void stepsExhausted(const SourceLocation &loc)
+        void takeSteps()
+        {
+            stepsLeft_ = timed_ ? std::min<uint64_t>(stepsLater_, kStepsPerLook) : stepsLater_;
+            stepsLater_ -= stepsLeft_;
+        }
+        static constexpr uint64_t kStepsPerLook = 1024; // the deadline is looked at once in so many steps
+
+        // The count of steps came to its end: the program reached its limit, or it is time to look at the clock, or the
+        // count had been borrowed to say that it is time to look for cycles (CycleHeap::ringAt).
+        CUFF_COLD void stepsRanOut(const SourceLocation &loc)
         {
             if (cycles_.rang())
             {
@@ -608,6 +598,13 @@ namespace cuff
                     cycles_.collect();
                     return;
                 }
+            }
+            if (stepsLater_ != 0)
+            {
+                checkDeadline(loc);
+                takeSteps();
+                cycles_.ringIfDue();
+                return;
             }
             budgetExceeded(ErrorCode::ExecutionStepLimit, "execution step limit (" + std::to_string(config_.maxSteps) + ") exceeded", loc);
         }
@@ -645,9 +642,9 @@ namespace cuff
         void initialize()
         {
             registerBuiltins(natives_);
-            argsPool_.resize(kCallPoolCap);
             cycles_.setEnabled(config_.collectCycles);
             cycles_.ringAt(&stepsLeft_);
+            runLoop(kTellMachineCode);
             mainTask_.state = Task::State::Running;
             segmentFor(0, kFirstSegmentCells);
             segEnd_ = segments_[0].cells.get() + segments_[0].size;
@@ -696,7 +693,7 @@ namespace cuff
             errorClass_->isBuiltin = true;
             taskClass_ = classById_[internName("Task")];
             taskClass_->isBuiltin = true;
-            natives_["task_done"] = [this](std::vector<Value> &args, const SourceLocation &loc) -> Value
+            natives_["task_done"] = [this](Arguments &args, const SourceLocation &loc) -> Value
             {
                 expectArgCount("task_done", args, 1, loc);
                 const Task *task = taskOf(args[0]);
@@ -704,10 +701,10 @@ namespace cuff
                     throw TypeError("task_done() expects a task, got " + typeNameOf(args[0]), loc);
                 return Value::makeBool(task->state == Task::State::Done || task->state == Task::State::Failed);
             };
-            natives_["args"] = [this](std::vector<Value> &args, const SourceLocation &loc) -> Value
+            natives_["args"] = [this](Arguments &args, const SourceLocation &loc) -> Value
             {
                 expectArgCount("args", args, 0, loc);
-                auto list = std::make_shared<ValueList>();
+                auto list = makeRef<ValueList>();
                 list->items.reserve(config_.arguments.size());
                 for (const std::string &argument : config_.arguments)
                 {
@@ -730,7 +727,7 @@ namespace cuff
             return id < classById_.size() ? classById_[id].get() : nullptr;
         }
 
-        const std::shared_ptr<ClassInfo> *classHandle(uint32_t id) const
+        const Ref<ClassInfo> *classHandle(uint32_t id) const
         {
             if (id < classById_.size() && classById_[id])
                 return &classById_[id];
@@ -836,7 +833,7 @@ namespace cuff
                                 "follow the 'extends' chain: it must end at a class that has no parent");
             state[index] = 1;
 
-            std::shared_ptr<ClassInfo> parent;
+            Ref<ClassInfo> parent;
             if (!d.parentName.empty())
             {
                 if (d.parentNameId == d.nameId)
@@ -866,7 +863,7 @@ namespace cuff
                 }
             }
 
-            auto info = std::make_shared<ClassInfo>();
+            auto info = makeRef<ClassInfo>();
             info->name = d.name;
             info->serial = ++classSerial_;
             info->source = d.source;
@@ -937,6 +934,7 @@ namespace cuff
             if (d.nameId >= classById_.size())
                 classById_.resize(d.nameId + 1);
             ++classCount_;
+            nameTaken(d.nameId);
             classById_[d.nameId] = std::move(info);
             state[index] = 2;
         }
@@ -972,7 +970,7 @@ namespace cuff
                             const uint32_t id = std::get_if<ClassDecl>(&s->data)->nameId;
                             if (id < classById_.size() && classById_[id])
                             {
-                                classById_[id].reset();
+                                classById_[id] = nullptr;
                                 --classCount_;
                             }
                         }
@@ -987,12 +985,15 @@ namespace cuff
 
         void registerFunction(const FunctionDecl &decl)
         {
+            nameTaken(decl.nameId);
             if (findClass(decl.nameId))
                 throwClassError(ErrorCode::ClassNameConflict, "function '" + decl.name + "' has the same name as a class", decl.loc,
                                 "classes and functions share one namespace; rename one of them");
             if (decl.nameId >= userById_.size())
                 userById_.resize(decl.nameId + 1);
-            userById_[decl.nameId] = UserFn{&decl, nullptr};
+            UserFn &fn = userById_[decl.nameId];
+            const bool replaced = fn.replaced || (fn.decl && fn.decl != &decl);
+            fn = UserFn{&decl, nullptr, nullptr, replaced};
         }
 
         const FunctionDecl *findUser(uint32_t id) const
@@ -1033,14 +1034,15 @@ namespace cuff
             for (Proto *p : snapshotProtos_)
             {
                 p->ready = false;
-                if (callDepth_ != 0 || liveTasks_ != 0)
+                if (top_ || liveTasks_ != 0)
                     retireIfRunning(p);
             }
             snapshotProtos_.clear();
         }
 
-        static bool runsOn(const std::vector<std::unique_ptr<Frame[]>> &blocks, size_t count, uint32_t shift, const Proto *p)
+        static bool runsOn(const std::vector<std::unique_ptr<Frame[]>> &blocks, const Frame *top, uint32_t shift, const Proto *p)
         {
+            const size_t count = top ? top->number : 0;
             const size_t mask = (size_t(1) << shift) - 1;
             for (size_t k = 0; k < count; ++k)
                 if (blocks[k >> shift][k & mask].proto == p)
@@ -1053,10 +1055,11 @@ namespace cuff
         // set aside.
         void retireIfRunning(Proto *p)
         {
-            bool running = runsOn(frameBlocks_, frameCount_, frameShift_, p) ||
-                           (current_ != &mainTask_ && runsOn(mainTask_.stack.frameBlocks, mainTask_.stack.frameCount, mainTask_.stack.frameShift, p));
+            const Stack &main = mainTask_.stack;
+            bool running = runsOn(frameBlocks_, top_, frameShift_, p) ||
+                           (current_ != &mainTask_ && runsOn(main.frameBlocks, main.top, main.frameShift, p));
             for (const Task *task = liveHead_; task && !running; task = task->next)
-                running = task != current_ && runsOn(task->stack.frameBlocks, task->stack.frameCount, task->stack.frameShift, p);
+                running = task != current_ && runsOn(task->stack.frameBlocks, task->stack.top, task->stack.frameShift, p);
             if (!running)
                 return;
             auto it = protos_.find(p->decl);
@@ -1070,14 +1073,14 @@ namespace cuff
         // Declares a variable of a top level, or declares it again.
         CUFF_ALWAYS_INLINE void setSlotMeta(Reg &slot, uint32_t meta)
         {
-            const uint32_t old = slot.meta;
+            const uint32_t old = slot.meta();
             if (CUFF_UNLIKELY(old & bc::kMetaWatched) && ((old ^ meta) & bc::kMetaAttrs))
             {
-                slot.meta = meta;
+                slot.meta() = meta;
                 snapshotsChanged();
                 return;
             }
-            slot.meta = meta | (old & bc::kMetaWatched);
+            slot.meta() = meta | (old & bc::kMetaWatched);
         }
 
         CUFF_ALWAYS_INLINE const NativeFn *findNative(const std::string &name, uint32_t id)
@@ -1195,7 +1198,7 @@ namespace cuff
         // Freeze a shallow copy: only its top-level slots are immutable; nested containers keep their own mutability.
         static Value freezeList(const Value &v)
         {
-            auto frozen = std::make_shared<ValueList>();
+            auto frozen = makeRef<ValueList>();
             frozen->items = v.asList()->items;
             frozen->isConstant = true;
             return Value::makeList(std::move(frozen));
@@ -1322,6 +1325,16 @@ namespace cuff
             return type >= bc::kClassTypeBase && fitsClass(type - bc::kClassTypeBase, v);
         }
 
+// `moved`: `src` is a temporary that ends here.
+#define CUFF_TAKE(dst, src, moved)                                                                                     \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (moved)                                                                                                     \
+            (dst).take(src);                                                                                           \
+        else                                                                                                           \
+            (dst).put(src);                                                                                            \
+    } while (0)
+
         // An assignment keeps a variable to the type it was declared with.
         CUFF_ALWAYS_INLINE void checkAssigned(uint32_t type, const Value &v, const std::string &name, const SourceLocation &loc)
         {
@@ -1374,7 +1387,7 @@ namespace cuff
         {
             if (const auto *raised = dynamic_cast<const ProgramError *>(&e))
                 return raised->payload;
-            auto obj = std::make_shared<ObjectData>();
+            auto obj = makeRef<ObjectData>();
             obj->cls = errorClass_;
             obj->fields.resize(errorClass_->fields.size());
             obj->fields[errMessageIdx_] = Value::makeStr(e.message);
@@ -1392,10 +1405,10 @@ namespace cuff
         // times more the same call follows it (`repeated`).
         Value traceValue(const CuffError &e)
         {
-            auto list = std::make_shared<ValueList>();
+            auto list = makeRef<ValueList>();
             for (const TraceEntry *t : e.traceEntries())
             {
-                auto m = std::make_shared<ValueMap>();
+                auto m = makeRef<ValueMap>();
                 m->set("function", Value::makeStr(t->function));
                 m->set("file", Value::makeStr(t->source ? t->source->name : std::string()));
                 m->set("line", Value::makeNumber(t->location.line));
@@ -1408,7 +1421,7 @@ namespace cuff
 
         Value newErrorValue(const std::string &message)
         {
-            auto obj = std::make_shared<ObjectData>();
+            auto obj = makeRef<ObjectData>();
             obj->cls = errorClass_;
             obj->fields.resize(errorClass_->fields.size());
             obj->fields[errMessageIdx_] = Value::makeStr(message);
@@ -1416,7 +1429,7 @@ namespace cuff
             obj->fields[errLineIdx_] = Value::makeNumber(0);
             obj->fields[errColumnIdx_] = Value::makeNumber(0);
             obj->fields[errHintIdx_] = Value::makeStr(std::string());
-            obj->fields[errTraceIdx_] = Value::makeList(std::make_shared<ValueList>());
+            obj->fields[errTraceIdx_] = Value::makeList(makeRef<ValueList>());
             return Value::makeObject(std::move(obj));
         }
 
@@ -1566,6 +1579,44 @@ namespace cuff
             throw TypeError("cannot index into " + withArticle(target, " value"), loc);
         }
 
+        // target[index] into `out`, for what is not an item of a list: first what a program does often.
+        CUFF_NOINLINE void indexOther(Value &out, const Value &target, const Value &index, const SourceLocation &loc)
+        {
+            if (target.isStr() && index.isNumber())
+            {
+                const StrData &sd = target.asStrData();
+                const double d = index.asNumber();
+                if (sd.ascii() && d >= 1.0 && d <= static_cast<double>(sd.text().size()))
+                {
+                    const size_t at = static_cast<size_t>(d);
+                    if (static_cast<double>(at) == d)
+                    {
+                        out = Value::makeStr(cycles_.asciiText(static_cast<unsigned char>(sd.text()[at - 1])));
+                        return;
+                    }
+                }
+            }
+            else if (target.isMap() && index.isStr())
+            {
+                if (const Value *v = target.asMap()->get(index.asStrData()))
+                {
+                    out.put(*v);
+                    return;
+                }
+            }
+            Value v = indexInto(target, index, loc);
+            out = std::move(v);
+        }
+
+        // target[first][second], one step after the other.
+        CUFF_NOINLINE void indexTwice(Value &out, const Value &target, const Value &first, const Value &second, const IndexAccess &node)
+        {
+            const IndexAccess &inner = *std::get_if<IndexAccess>(&node.target->data);
+            const Value row = indexInto(target, first, inner.loc, inner.index.get());
+            Value v = indexInto(row, second, node.loc, node.index.get());
+            out = std::move(v);
+        }
+
         // `from` and `to` are the bounds' expressions, where an error about one of them is reported.
         Value sliceInto(const Value &target, const Value &startVal, const Value &endVal, const SourceLocation &loc,
                         const Expr *from = nullptr, const Expr *to = nullptr)
@@ -1580,7 +1631,7 @@ namespace cuff
                 size_t n = target.asList()->items.size();
                 size_t rs = resolveIndex1Based(s, n, loc, from, 1);
                 size_t re = resolveIndex1Based(e, n, loc, to, 2);
-                auto result = std::make_shared<ValueList>();
+                auto result = makeRef<ValueList>();
                 if (rs <= re)
                 {
                     const auto &src = target.asList()->items;
@@ -1628,7 +1679,7 @@ namespace cuff
                     const auto &la = l.asList()->items;
                     const auto &lb = r.asList()->items;
                     checkCollectionSize(la.size() + lb.size(), b.loc);
-                    auto out = std::make_shared<ValueList>();
+                    auto out = makeRef<ValueList>();
                     out->items.reserve(la.size() + lb.size());
                     out->items.insert(out->items.end(), la.begin(), la.end());
                     out->items.insert(out->items.end(), lb.begin(), lb.end());
@@ -1861,6 +1912,10 @@ namespace cuff
             o.fields[index] = std::move(v);
         }
 
+        // Whether the class is one of this interpreter, which keeps it for as long as it lives: only then can its address
+        // stand for it in a cache. A host can hand in an object of another engine.
+        bool isOwnClass(const ClassInfo &cls) const { return cls.nameId < classById_.size() && classById_[cls.nameId].get() == &cls; }
+
         // target.name, where the instruction's own record of the class did not answer.
         CUFF_NOINLINE void getFieldSlow(Value &out, const Value &target, const MemberAccess &ma, const ClassInfo *owner,
                                         bc::FieldCache &cache)
@@ -1869,9 +1924,12 @@ namespace cuff
                 throwNotAnObject("read '." + ma.name + "' of", target, ma.loc);
             const ObjectData &o = *target.asObject();
             const size_t index = fieldIndexOrThrow(o, ma.nameId, ma.name, ma.loc);
-            cache.serial = o.cls->serial;
-            cache.index = static_cast<uint32_t>(index);
             Value v = readField(o, index, owner, ma.loc);
+            if (isOwnClass(*o.cls))
+            {
+                cache.cls = o.cls.get();
+                cache.index = static_cast<uint32_t>(index);
+            }
             out = std::move(v);
         }
 
@@ -1879,9 +1937,14 @@ namespace cuff
         {
             ObjectData &o = expectObject(holder, s.name, s.loc);
             const size_t index = fieldIndexOrThrow(o, s.nameId, s.name, s.loc);
-            cache.serial = o.cls->serial;
-            cache.index = static_cast<uint32_t>(index);
             writeField(o, index, std::move(v), owner, s.loc);
+            const ClassInfo::Field &f = o.cls->fields[index];
+            if (!f.isConstant && isOwnClass(*o.cls))
+            {
+                cache.cls = o.cls.get();
+                cache.index = static_cast<uint32_t>(index);
+                cache.type = bc::typeCode(f.decl->type);
+            }
         }
 
         // ---- names the compiler left to the machine ----------------------------------------------------------------
@@ -1913,7 +1976,7 @@ namespace cuff
                 case bc::NameStep::Local:
                 {
                     Reg &r = cellAt(fr, step->a);
-                    if (r.meta & bc::kMetaDeclared)
+                    if (r.meta() & bc::kMetaDeclared)
                     {
                         found.var = &r;
                         return found;
@@ -1943,7 +2006,7 @@ namespace cuff
                     break;
                 }
                 case bc::NameStep::Dynamic:
-                    for (size_t d = fr.dynBase; d < dynVars_.size(); ++d)
+                    for (size_t d = dynVarsFrom(fr); d < dynVars_.size(); ++d)
                         if (dynVars_[d].nameId == rec.nameId && dynVars_[d].scope == step->a)
                         {
                             found.var = &dynVars_[d].cell;
@@ -1951,14 +2014,14 @@ namespace cuff
                         }
                     break;
                 case bc::NameStep::Bridge:
-                    if (!cellAt(fr, step->a).meta)
+                    if (!cellAt(fr, step->a).meta())
                         break;
                     [[fallthrough]];
                 case bc::NameStep::BridgeSure:
                 case bc::NameStep::Global:
                 {
                     Reg *g = p.gcells[static_cast<size_t>(step->b)];
-                    if (g->meta & bc::kMetaDeclared)
+                    if (g->meta() & bc::kMetaDeclared)
                         found.var = g;
                     return found;
                 }
@@ -1974,9 +2037,9 @@ namespace cuff
         [[noreturn]] CUFF_COLD void throwUnresolved(const Frame &fr, uint32_t nameId, const std::string &name, const std::string &message,
                                                     const SourceLocation &loc, const std::string &hint = "")
         {
-            if (fr.inFunction && globals_.isDeclared(nameId))
+            if (fr.flags.inFunction && globals_.isDeclared(nameId))
             {
-                if (fr.isPure)
+                if (fr.flags.isPure)
                     throwPureGlobalAccess(name, loc);
                 throw UndefinedVariableError("global variable '" + name + "' is not visible inside a function unless it is bridged",
                                              loc, "add 'global " + name + "' before using it");
@@ -2018,10 +2081,10 @@ namespace cuff
                 if (l.var)
                     return l.var;
             }
-            if (fr.vars)
+            if (fr.vars())
             {
-                const Reg *slot = fr.vars->find(nameId);
-                if (slot && (slot->meta & bc::kMetaDeclared))
+                const Reg *slot = fr.vars()->find(nameId);
+                if (slot && (slot->meta() & bc::kMetaDeclared))
                     return slot;
             }
             return nullptr;
@@ -2040,6 +2103,7 @@ namespace cuff
             const std::string *name;
             SourceLocation loc;
             const Expr *indexExpr = nullptr; // isIndex: where the index was written
+            const PlaceStep *step = nullptr;
         };
 
         // Where a place starts: a variable, or an object whose field comes first.
@@ -2073,8 +2137,8 @@ namespace cuff
                 const PlaceStep &s = place.steps[pos - (synthetic ? 1 : 0)];
                 ++pos;
                 if (s.isIndex)
-                    return PlaceOp{true, &indexes[indexPos++].v, 0, nullptr, s.loc, s.index.get()};
-                return PlaceOp{false, nullptr, s.nameId, &s.name, s.loc};
+                    return PlaceOp{true, &indexes[indexPos++].v, 0, nullptr, s.loc, s.index.get(), &s};
+                return PlaceOp{false, nullptr, s.nameId, &s.name, s.loc, nullptr, &s};
             }
         };
 
@@ -2095,7 +2159,7 @@ namespace cuff
                 return r;
             case bc::RootKind::Global:
                 r.var = fr.proto->gcells[static_cast<size_t>(operand)];
-                if (!(r.var->meta & bc::kMetaDeclared))
+                if (!(r.var->meta() & bc::kMetaDeclared))
                     r.var = nullptr;
                 break;
             case bc::RootKind::Name:
@@ -2154,11 +2218,11 @@ namespace cuff
             // What a variable of the running code was declared as is the compiler's to say; what one found by name, or
             // one of the program, was declared as is in its meta.
             const bool constant = kind == bc::RootKind::Local ? (ins.x & bc::kRootConstant) != 0
-                                                              : root.var && (root.var->meta & bc::kMetaConst);
+                                                              : root.var && (root.var->meta() & bc::kMetaConst);
             // What lies inside a constant list is not protected; whatever is reached through any other constant is.
             if (constant && (pl.steps.empty() || !root.var->v.isList()))
                 throwConstantChange(pl.name, collection ? op->loc : assign->loc);
-            if (fr.isPure && touchesField(pl, root))
+            if (fr.flags.isPure && touchesField(pl, root))
                 throwPureFieldWrite(collection ? op->loc : assign->loc);
         }
 
@@ -2172,6 +2236,37 @@ namespace cuff
             const ClassInfo *owner = nullptr;
         };
 
+        // The code that a step is written in may read and write this field: from now on it is found without a search.
+        void noteField(const PlaceOp &op, const ObjectData &o, size_t index, const ClassInfo::Field &f)
+        {
+            if (op.step && !f.isConstant && isOwnClass(*o.cls))
+                op.step->known = {o.cls.get(), static_cast<uint32_t>(index), bc::typeCode(f.decl->type)};
+        }
+
+        // Where the first `count` steps of a place lead, when nothing is in the way that needs a second look: items of
+        // lists that are there, and fields noted before. Null otherwise, with nothing changed. `indexes` is moved on.
+        Value *followPlace(const PlaceRoot &root, const Place &pl, size_t count, const Reg *&indexes)
+        {
+            if (root.synthetic)
+                return nullptr;
+            Value *at = root.var ? &root.var->v : const_cast<Value *>(root.object);
+            for (size_t k = 0; k < count && at; ++k)
+                at = pl.steps[k].isIndex ? listItem(*at, (indexes++)->v) : knownField(*at, pl.steps[k]);
+            return at;
+        }
+
+        static Value *listItem(const Value &list, const Value &index)
+        {
+            return list.isList() && index.isNumber() ? itemAt(*list.asList(), index.asNumber()) : nullptr;
+        }
+
+        static Value *knownField(const Value &object, const PlaceStep &s)
+        {
+            if (!object.isObject() || object.asObject()->cls.get() != s.known.cls)
+                return nullptr;
+            return &object.asObject()->fields[s.known.index];
+        }
+
         void readOp(Walk &w, const PlaceOp &op)
         {
             if (op.isIndex)
@@ -2183,6 +2278,7 @@ namespace cuff
             const size_t index = fieldIndexOrThrow(o, op.nameId, *op.name, op.loc);
             const ClassInfo::Field &f = o.cls->fields[index];
             checkFieldAccess(f, w.owner, op.loc);
+            noteField(op, o, index, f);
             Value next = o.fields[index];
             if (f.isConstant && !o.constructing && !next.isList())
             {
@@ -2229,6 +2325,7 @@ namespace cuff
                 if (w.barrier)
                     throwConstantField(*w.barrierName, op.loc);
                 writeField(o, index, std::move(newVal), w.owner, op.loc);
+                noteField(op, o, index, o.cls->fields[index]);
                 return;
             }
             if (w.barrier)
@@ -2242,11 +2339,25 @@ namespace cuff
             const Place &pl = c.target;
             const PlaceRoot root = placeRoot(fr, static_cast<bc::RootKind>(ins.x & bc::kRootMask), ins.c, pl, false);
             Value &source = cellAt(fr, ins.b).v;
+            if (!pl.steps.empty())
+            {
+                const PlaceStep &last = pl.steps.back();
+                const Reg *indexes = &cellAt(fr, ins.a);
+                if (const Value *holder = followPlace(root, pl, pl.steps.size() - 1, indexes))
+                {
+                    Value *slot = last.isIndex ? listItem(*holder, indexes->v) : knownField(*holder, last);
+                    if (slot && (last.isIndex ? !holder->asList()->isConstant : fits(last.known.type, source)))
+                    {
+                        CUFF_TAKE(*slot, source, ins.x & bc::kMoveSource);
+                        return;
+                    }
+                }
+            }
             Value newVal = (ins.x & bc::kMoveSource) ? std::move(source) : source;
 
             if (root.var && pl.steps.empty())
             {
-                checkAssigned(root.var->meta >> bc::kMetaTypeShift, newVal, pl.name, pl.loc);
+                checkAssigned(root.var->meta() >> bc::kMetaTypeShift, newVal, pl.name, pl.loc);
                 root.var->v = std::move(newVal);
                 return;
             }
@@ -2314,6 +2425,18 @@ namespace cuff
             const Place &pl = co.target;
             const PlaceRoot root = placeRoot(fr, static_cast<bc::RootKind>(ins.x & bc::kRootMask), ins.c, pl, true);
             Value &source = cellAt(fr, ins.b).v;
+            if (co.opKind == CollectionOpStmt::OpKind::Add)
+            {
+                const Reg *indexes = &cellAt(fr, ins.a);
+                const Value *target = followPlace(root, pl, pl.steps.size(), indexes);
+                if (target && target->isList() && !target->asList()->isConstant && target->asList()->items.size() < limits::kMaxCollectionItems)
+                {
+                    target->asList()->items.push_back(source);
+                    if (ins.x & bc::kMoveSource)
+                        source.clear();
+                    return;
+                }
+            }
             Value operand = (ins.x & bc::kMoveSource) ? std::move(source) : source;
 
             Walk w;
@@ -2360,13 +2483,13 @@ namespace cuff
         {
             if (collection.isList())
             {
-                auto items = std::make_shared<ValueList>();
+                auto items = makeRef<ValueList>();
                 items->items = collection.asList()->items;
                 base[0].v = Value::makeList(std::move(items));
             }
             else if (collection.isMap())
             {
-                auto keys = std::make_shared<ValueList>();
+                auto keys = makeRef<ValueList>();
                 std::vector<std::string> names = collection.asMap()->keys();
                 keys->items.reserve(names.size());
                 for (std::string &name : names)
@@ -2385,32 +2508,21 @@ namespace cuff
             base[1].v.setNumber(0);
         }
 
-        // The next item of a `loop each` into `out`; false when there is none.
-        CUFF_ALWAYS_INLINE bool eachNext(Reg *base, Value &out)
+        // The next character of a `loop each` over a text into `out`; false when there is none.
+        CUFF_NOINLINE bool eachCharacter(Reg *base, Value &out)
         {
             const size_t at = static_cast<size_t>(base[1].v.asNumber());
-            const Value &from = base[0].v;
-            if (CUFF_LIKELY(from.isList()))
+            const StrData &sd = base[0].v.asStrData();
+            if (at >= sd.codepoints())
+                return false;
+            if (sd.ascii())
             {
-                auto &items = from.asList()->items;
-                if (at >= items.size())
-                    return false;
-                out.take(items[at]);
+                out.put(Value::makeStr(cycles_.asciiText(static_cast<unsigned char>(sd.text()[at]))));
             }
             else
             {
-                const StrData &sd = from.asStrData();
-                if (at >= sd.codepoints())
-                    return false;
-                if (sd.ascii())
-                {
-                    out = Value::makeChar(static_cast<unsigned char>(sd.text()[at]));
-                }
-                else
-                {
-                    const size_t start = sd.offsetOf(at), end = sd.offsetOf(at + 1); // in this order: each goes on from the last
-                    out = Value::makeStr(sd.text().substr(start, end - start));
-                }
+                const size_t start = sd.offsetOf(at), end = sd.offsetOf(at + 1); // in this order: each goes on from the last
+                out = Value::makeStr(sd.text().substr(start, end - start));
             }
             base[1].v.setNumber(static_cast<double>(at + 1));
             return true;
@@ -2472,21 +2584,35 @@ namespace cuff
             return frameBlocks_[index].get();
         }
 
-        CUFF_ALWAYS_INLINE Frame *pushFrame()
+        size_t frameCount() const { return top_ ? top_->number : 0; }
+
+        // A new frame on top of `below`, the running one, with its place filled in and nothing else.
+        CUFF_ALWAYS_INLINE Frame *pushFrame(Frame *below)
         {
-            Frame *f = CUFF_LIKELY((frameCount_ & frameMask_) != 0) ? top_ + 1 : frameBlock(frameCount_ >> frameShift_);
-            ++frameCount_;
+            const uint32_t n = below->number;
+            Frame *f = CUFF_LIKELY((n & frameMask_) != 0) ? below + 1 : frameBlock(n >> frameShift_);
+            f->number = n + 1;
+            f->segment = static_cast<uint16_t>(curSeg_);
             top_ = f;
             return f;
         }
 
-        CUFF_ALWAYS_INLINE void popFrame()
+        // Takes `f`, the running frame, off its stack; gives the one below it, or null.
+        CUFF_ALWAYS_INLINE Frame *popFrame(Frame *f)
         {
-            --frameCount_;
-            if (CUFF_LIKELY((frameCount_ & frameMask_) != 0))
-                --top_;
-            else
-                top_ = frameCount_ ? frameAt(frameCount_ - 1) : nullptr;
+            const uint32_t n = f->number - 1;
+            Frame *below = CUFF_LIKELY((n & frameMask_) != 0) ? f - 1 : n ? frameAt(n - 1) : nullptr;
+            top_ = below;
+            return below;
+        }
+
+        // Where the variables that modules brought into this frame, the running one, begin: they are the last ones.
+        size_t dynVarsFrom(const Frame &f) const
+        {
+            size_t from = dynVars_.size();
+            while (from != 0 && dynVars_[from - 1].frame == f.number)
+                --from;
+            return from;
         }
 
         Reg *segmentFor(uint32_t index, uint32_t cells)
@@ -2519,29 +2645,26 @@ namespace cuff
         // The first register above everything that is in use.
         Reg *freeCells() const
         {
-            if (!frameCount_)
+            if (!top_)
                 return segments_[0].cells.get();
             return top_->regs + top_->proto->numCells;
         }
 
-        CUFF_ALWAYS_INLINE Frame *openFrame(Proto *p, Reg *regs, Value *ret)
+        // A frame with everything filled in. What it is for is a default value, until the caller says something else.
+        Frame *openFrame(Proto *p, Reg *regs, Value *ret)
         {
-            Frame *f = pushFrame();
+            Frame none{};
+            Frame *below = top_ ? top_ : &none;
+            Frame *f = pushFrame(below);
+            f->depth = below->depth;
             f->ip = p->code.data();
             f->regs = regs;
             f->proto = p;
             f->ret = ret;
             f->owner = nullptr;
-            f->constructing = nullptr;
-            f->vars = nullptr;
-            f->callLoc = nullptr;
+            f->extra = nullptr;
             f->argc = 0;
-            f->segment = curSeg_;
-            f->dynBase = static_cast<uint32_t>(dynVars_.size());
-            f->isPure = false;
-            f->inFunction = false;
-            f->counted = false;
-            f->noStamp = false;
+            f->flags = bc::FrameFlags();
             return f;
         }
 
@@ -2554,7 +2677,7 @@ namespace cuff
             Frame *f = openFrame(p, regs, ret);
             if (p->usesMeta)
                 for (uint32_t k = 0; k < p->namedEnd; ++k)
-                    regs[k].meta = 0;
+                    regs[k].meta() = 0;
             return f;
         }
 
@@ -2564,29 +2687,27 @@ namespace cuff
             const Proto &p = *f.proto;
             Reg *cell = f.regs + p.paramBase;
             for (uint32_t k = 0; k < f.argc; ++k, ++cell)
-                cell->meta = p.paramMeta[k];
+                cell->meta() = p.paramMeta[k];
             for (Reg *end = f.regs + p.namedEnd; cell < end; ++cell)
-                cell->meta = 0;
+                cell->meta() = 0;
         }
 
         static void releaseCells(Reg *cells, uint32_t n)
         {
             for (uint32_t k = 0; k < n; ++k)
-                cells[k].v.clear();
+                cells[k].v.release();
         }
 
         // Leaves the top frame: its registers give up what they hold.
         void dropFrame(Frame &f)
         {
-            if (f.constructing)
-                f.constructing->constructing = false; // before the registers go: one of them may hold the object alone
+            if (ObjectData *made = f.constructing())
+                made->constructing = false; // before the registers go: one of them may hold the object alone
             releaseCells(f.regs, f.proto->numCells);
-            if (f.counted)
-                --callDepth_;
-            if (dynVars_.size() > f.dynBase)
-                dynVars_.resize(f.dynBase);
-            popFrame();
-            const uint32_t seg = frameCount_ ? top_->segment : 0;
+            if (f.proto->hasModuleUse)
+                dynVars_.resize(dynVarsFrom(f));
+            popFrame(&f);
+            const uint32_t seg = top_ ? top_->segment : 0;
             if (seg != curSeg_)
             {
                 curSeg_ = seg;
@@ -2596,7 +2717,7 @@ namespace cuff
 
         void unwindTo(size_t count)
         {
-            while (frameCount_ > count)
+            while (frameCount() > count)
                 dropFrame(*top_);
             if (uncatchable_ != kNoFrame && uncatchable_ >= count)
                 uncatchable_ = kNoFrame;
@@ -2624,14 +2745,14 @@ namespace cuff
         bool handleError(CuffError &e, size_t stopCount)
         {
             pendingWait_.reset(); // a native function that asked to wait and then failed is not waited for
-            if (CUFF_UNLIKELY(e.argument != 0) && frameCount_ > stopCount)
+            if (CUFF_UNLIKELY(e.argument != 0) && frameCount() > stopCount)
                 pointAtArgument(e, *top_);
-            while (frameCount_ > stopCount)
+            while (frameCount() > stopCount)
             {
                 Frame &f = *top_;
                 const Proto &p = *f.proto;
                 noteTrace(e, f);
-                const bool barred = uncatchable_ == frameCount_ - 1;
+                const bool barred = uncatchable_ == f.number - 1;
                 if (e.recoverable && !barred)
                 {
                     const uint32_t pc = static_cast<uint32_t>(f.ip - p.code.data()) - 1;
@@ -2639,9 +2760,9 @@ namespace cuff
                     {
                         if (pc < h.start || pc >= h.end)
                             continue;
-                        if (!f.noStamp)
+                        if (!f.flags.noStamp)
                             e.attachSource(p.source);
-                        f.noStamp = false;
+                        f.flags.noStamp = false;
                         if (h.errCell != bc::kNoCell)
                         {
                             cellAt(f, h.errCell).v = makeErrorValue(e);
@@ -2653,7 +2774,7 @@ namespace cuff
                 }
                 if (barred)
                     uncatchable_ = kNoFrame;
-                if (!f.noStamp)
+                if (!f.flags.noStamp)
                     e.attachSource(p.source);
                 noteCaller(e);
                 dropFrame(f);
@@ -2680,7 +2801,7 @@ namespace cuff
         // `Class.field` for the compiled default value of a field: only an error looks for it, so it is searched for.
         std::string fieldOfThunk(const Proto &p) const
         {
-            for (const std::shared_ptr<ClassInfo> &cls : classById_)
+            for (const Ref<ClassInfo> &cls : classById_)
             {
                 if (!cls || !cls->runtime)
                     continue;
@@ -2702,7 +2823,7 @@ namespace cuff
             {
                 e.traceStarted = true;
                 at = e.location;
-                have = !f.noStamp; // an error that points into the caller's text: the caller's entry has its place
+                have = !f.flags.noStamp; // an error that points into the caller's text: the caller's entry has its place
             }
             else if (e.traceHasAt)
             {
@@ -2723,17 +2844,17 @@ namespace cuff
         // Before a frame is left: where the error is in its caller, which is the call that made the frame.
         CUFF_NOINLINE void noteCaller(CuffError &e)
         {
-            if (frameCount_ < 2)
+            if (frameCount() < 2)
                 return; // the first frame of its stack: the program's, or a task's
-            // The caller's instruction, not f.callLoc: a call the engine makes itself (an object's to_str) records the
+            // The caller's instruction, not f.callLoc(): a call the engine makes itself (an object's to_str) records the
             // function's own declaration there. That instruction is a call (to the function, or to one that showed
             // an object, such as print), or the ToStr of an f-string that showed one.
-            const Frame &caller = *frameAt(frameCount_ - 2);
+            const Frame &caller = *frameAt(top_->number - 2);
             if (caller.ip <= caller.proto->code.data())
                 return;
             const Instr &ins = caller.ip[-1];
             const Op op = static_cast<Op>(ins.op);
-            if (op == Op::Call || op == Op::CallW || op == Op::CallM || op == Op::CallS)
+            if (bc::isCall(op))
             {
                 e.traceAt = *siteOf(*caller.proto, ins).loc;
                 e.traceHasAt = true;
@@ -2774,6 +2895,9 @@ namespace cuff
             switch (static_cast<Op>(ins.op))
             {
             case Op::Call:
+            case Op::CallF:
+            case Op::CallN:
+            case Op::CallC:
             case Op::CallW:
             {
                 const FunctionCall &fc = aw ? *std::get_if<FunctionCall>(&aw->call->data) : *static_cast<const FunctionCall *>(node);
@@ -2795,9 +2919,9 @@ namespace cuff
         // Where the call that made the top frame was written.
         const SourceLocation &callLocation(const Frame &f) const
         {
-            if (f.callLoc)
-                return *f.callLoc;
-            const Frame &caller = *frameAt(frameCount_ - 2);
+            if (const SourceLocation *loc = f.callLoc())
+                return *loc;
+            const Frame &caller = *frameAt(top_->number - 2);
             return *siteOf(*caller.proto, caller.ip[-1]).loc;
         }
 
@@ -2831,7 +2955,7 @@ namespace cuff
             auto task = std::make_shared<Task>();
             task->decl = p.decl;
             Reg *args = base + p.paramBase;
-            task->args.reserve(argc);
+            task->args.reserve(std::max(argc, 1u)); // the result takes the arguments' place
             for (uint32_t k = 0; k < argc; ++k)
                 task->args.push_back(std::move(args[k].v));
             if (p.isMethod)
@@ -2840,7 +2964,7 @@ namespace cuff
             task->detached = ret == nullptr;
             if (ret)
             {
-                auto handle = std::make_shared<ObjectData>();
+                auto handle = makeRef<ObjectData>();
                 handle->cls = taskClass_;
                 handle->origin = task;
                 handle->held = &task->result;
@@ -2852,42 +2976,117 @@ namespace cuff
         }
 
         // Enters a function whose receiver (for a method) and arguments are in consecutive registers from `base`:
-        // those registers become the first of the new frame, so nothing is copied.
+        // those registers become the first of the new frame, so nothing is copied. `fr` is the running frame.
+        // The new frame's `ip` is left to the caller, which may have it at hand.
         template <typename LocFn>
-        CUFF_ALWAYS_INLINE Frame *enterCall(Proto *p, Reg *base, uint32_t argc, Value *ret, const ClassInfo *owner,
-                                             const std::string &name, LocFn &&loc)
+        CUFF_ALWAYS_INLINE Frame *enterCall(Frame &fr, Proto *p, Reg *base, uint32_t argc, Value *ret, const ClassInfo *owner, LocFn &&loc)
         {
-            if (CUFF_UNLIKELY(argc < p->required || argc > p->nparams))
-                throwArgumentCount(name, *p->decl, argc, loc());
-            if (CUFF_UNLIKELY(callDepth_ >= kMaxCallDepth))
+            const uint32_t depth = fr.depth;
+            if (CUFF_UNLIKELY(depth >= kMaxCallDepth))
                 throwCallDepth(*p->decl, loc());
             if (CUFF_UNLIKELY(--stepsLeft_ == 0))
-                stepsExhausted(loc());
-            if (CUFF_UNLIKELY(timed_) && (++tickCount_ & 0x3FF) == 0)
-                checkDeadline(loc());
+                stepsRanOut(loc());
             Reg *regs = base;
             if (CUFF_UNLIKELY(base + p->numCells > segEnd_))
                 regs = startSegment(base, p->paramBase + argc, p->numCells);
-            Frame *f = openFrame(p, regs, ret);
+#ifdef CUFF_VM_CHECK
+            for (uint32_t k = p->paramBase + argc; k < p->numCells; ++k)
+                if (!regs[k].v.isPlain())
+                    throw InternalEngineError("a call began with a counted value in a register", loc());
+#endif
+            Frame *f = pushFrame(&fr);
+            f->regs = regs;
+            f->proto = p;
+            f->ret = ret;
             f->owner = owner;
             f->argc = argc;
-            f->isPure = p->isPure;
-            f->inFunction = true;
-            f->counted = true;
+            f->depth = static_cast<uint16_t>(depth + 1);
+            f->flags = p->callFlags;
             if (CUFF_UNLIKELY(p->usesMeta))
                 initMeta(*f);
-            ++callDepth_;
             return f;
         }
 
-        // A call to a user function or method: checked, then entered. False when it became a task instead (an async
+        // Whether every call like this one passes the checks that `invoke` makes before it enters `p`, except for the types
+        // of the arguments: `types` says whether those have to be looked at each time, `proven` what is known of them.
+        // Whether the running code is pure is the same each time, except for a default value, which is worked out for
+        // functions of both kinds.
+        static bool settledCall(const Frame &fr, const Proto &p, uint32_t argc, uint16_t flags, uint32_t proven, bool &types)
+        {
+            types = needTypeChecks(*p.decl, argc, proven);
+            return argc >= p.required && argc <= p.nparams && (!p.isAsync || (flags & bc::kCallAwaited)) &&
+                   (p.isPure || (!fr.flags.isPure && fr.proto->kind != Proto::Kind::Thunk));
+        }
+
+        // What the compiler could prove of the arguments of a Call (kProvenArgs).
+        static uint32_t provenArguments(const Proto &caller, const Instr &ins)
+        {
+            const uint32_t pc = static_cast<uint32_t>(&ins - caller.code.data());
+            const auto &told = caller.provenArgs;
+            const auto at = std::lower_bound(told.begin(), told.end(), std::make_pair(pc, uint32_t(0)));
+            return at != told.end() && at->first == pc ? at->second : 0;
+        }
+
+        // Whether arguments of which that much is known have to be looked at in every call.
+        static bool needTypeChecks(const FunctionDecl &decl, uint32_t argc, uint32_t proven)
+        {
+            for (uint32_t k = 0; k < argc && k < decl.paramTypes.size(); ++k)
+            {
+                const uint32_t type = bc::typeCode(decl.paramTypes[k]);
+                if (type != 0 && (k >= bc::kProvenArgs || ((proven >> (4 * k)) & 15) != type))
+                    return true;
+            }
+            return false;
+        }
+
+        // A Call that found a function of the program becomes a CallF, which goes straight to it, if every later one would
+        // pass the same checks.
+        CUFF_NOINLINE void settleCall(const Frame &fr, Instr &ins, UserFn &fn)
+        {
+            if (fn.replaced)
+                return;
+            const Proto &p = *fn.proto;
+            const uint32_t proven = provenArguments(*fr.proto, ins);
+            bool types = false;
+            if (!settledCall(fr, p, static_cast<uint32_t>(ins.b), ins.x, proven, types))
+                return;
+            if (types)
+                ins.x |= bc::kCallTypes;
+            fn.settled = fn.proto;
+            become(ins, Op::CallF);
+        }
+
+        // The compiled form for the settled calls to a function whose code went out of date or that was declared again.
+        CUFF_NOINLINE Proto *settledAgain(UserFn &fn)
+        {
+            if (fn.replaced || !fn.decl)
+                return nullptr;
+            fn.proto = protoOf(*fn.decl);
+            fn.settled = fn.proto;
+            return fn.proto;
+        }
+
+        void become(Instr &ins, Op op)
+        {
+            ins.op = static_cast<uint16_t>(op);
+            ins.code = compiler_.machineCode(op);
+        }
+
+        // A name of a library function that the program gives to a function or a class of its own.
+        void nameTaken(uint32_t id)
+        {
+            if (id < freeNatives_.size())
+                freeNatives_[id] = nullptr;
+        }
+
+        // A call to a user function or method: checked, then entered. Null when it became a task instead (an async
         // function that is not awaited); its result, the Task, is then already in place. `flags` is the `x` of the
         // call instruction.
         template <typename LocFn>
-        CUFF_ALWAYS_INLINE bool invoke(Frame &fr, Proto *p, Reg *base, uint32_t argc, Value *ret, const ClassInfo *owner,
+        CUFF_ALWAYS_INLINE Frame *invoke(Frame &fr, Proto *p, Reg *base, uint32_t argc, Value *ret, const ClassInfo *owner,
                                        const std::string &name, uint16_t flags, LocFn &&loc)
         {
-            if (CUFF_UNLIKELY(fr.isPure && !p->isPure))
+            if (CUFF_UNLIKELY(fr.flags.isPure && !p->isPure))
                 throwPureImpureCall(name, loc());
             Reg *args = base + p->paramBase;
             if (p->typedParams)
@@ -2902,20 +3101,38 @@ namespace cuff
                 startAsync(*p, base, argc, owner, discard ? nullptr : ret);
                 if (discard)
                     ret->clear();
-                return false;
+                return nullptr;
             }
-            enterCall(p, base, argc, ret, owner, p->decl->name, loc);
-            return true;
+            if (CUFF_UNLIKELY(argc < p->required || argc > p->nparams))
+                throwArgumentCount(p->decl->name, *p->decl, argc, loc());
+            Frame *f = enterCall(fr, p, base, argc, ret, owner, loc);
+            f->ip = p->code.data();
+            return f;
         }
 
-        Value callNative(const NativeFn &fn, Reg *args, uint32_t argc, const SourceLocation &loc)
+        // Runs a library function whose arguments are in the registers from `args` on; its value goes to `ret`. True when it
+        // failed and an `or_else` of a frame that the loop is running took the error, false when the loop goes on.
+        CUFF_NOINLINE bool callLibrary(const NativeFn &fn, Reg *args, uint32_t argc, Value *ret, const SourceLocation &loc)
         {
-            PooledArgs pooled(*this);
-            if (pooled.v.capacity() < argc)
-                pooled.v.reserve(argc);
-            for (uint32_t k = 0; k < argc; ++k)
-                pooled.v.emplace_back(std::move(args[k].v));
-            return fn(pooled.v, loc);
+            Arguments arguments(&args->v, argc);
+            try
+            {
+                Value out = fn(arguments, loc);
+                releaseCells(args, argc);
+                ret->take(out);
+            }
+            catch (CuffError &e)
+            {
+                releaseCells(args, argc);
+                // Offered to the handlers here rather than in runLoop: unwinding a frame as large as runLoop's is
+                // most of what an error costs. True, as for a frame entered, has the loop load the handler's frame.
+                if (catchInLoop(e))
+                    return true;
+                throw;
+            }
+            if (CUFF_UNLIKELY(pendingWait_ != nullptr))
+                beginWait(ret, loc);
+            return false;
         }
 
         // An error about one argument of the call being made (CuffError::argument) is reported at that argument, and one
@@ -2932,11 +3149,11 @@ namespace cuff
             const Instr &ins = p.code[pc];
             const Op op = static_cast<Op>(ins.op);
             const void *node = p.nodes[pc];
-            if (op == Op::Index || op == Op::Slice || op == Op::SetIndex)
+            if (op == Op::Index || op == Op::IndexK || op == Op::Slice || op == Op::SetIndex)
             {
                 const SourceLocation *at = nullptr;
                 const Expr *part = nullptr;
-                if (op == Op::Index)
+                if (op == Op::Index || op == Op::IndexK)
                 {
                     const IndexAccess &n = *static_cast<const IndexAccess *>(node);
                     at = &n.loc;
@@ -2958,12 +3175,12 @@ namespace cuff
                     e.relocate(startOf(*part));
                 return;
             }
-            if (op != Op::Call && op != Op::CallW && op != Op::CallM && op != Op::CallS)
+            if (!bc::isCall(op))
                 return;
             const AwaitExpr *aw = (ins.x & bc::kCallAwaited) ? static_cast<const AwaitExpr *>(node) : nullptr;
             const Expr *receiver = nullptr;
             const std::vector<std::unique_ptr<Expr>> *args = nullptr;
-            if (op == Op::Call || op == Op::CallW)
+            if (bc::isCallByName(op))
             {
                 const FunctionCall &fc = aw ? *std::get_if<FunctionCall>(&aw->call->data) : *static_cast<const FunctionCall *>(node);
                 args = &fc.args;
@@ -3000,45 +3217,38 @@ namespace cuff
         CUFF_NOINLINE bool callOther(Frame &fr, const Instr &ins, uint32_t nameId, Reg *args, Value *ret)
         {
             const uint32_t argc = static_cast<uint32_t>(ins.b);
-            if (const std::shared_ptr<ClassInfo> *handle = classHandle(nameId))
+            if (const Ref<ClassInfo> *handle = classHandle(nameId))
             {
                 if (ins.x & bc::kCallAwaited)
                 {
                     const CallSite site = siteOf(*fr.proto, ins);
                     throwAwaitOnNonAsync(*site.name, *site.loc);
                 }
-                // The object is the receiver of `init`, so it goes in the register in front of the arguments. A call
-                // inside `with` kept one free; a plain call makes room (the frame has a spare register for it).
-                Reg *self = args - 1;
-                if (ret == &args->v)
+                // A name that a class has is the class's from then on.
+                if (static_cast<Op>(ins.op) == Op::Call)
                 {
-                    for (uint32_t k = argc; k > 0; --k)
-                        args[k].v.take(args[k - 1].v);
-                    self = args;
+                    Instr &here = const_cast<Instr &>(ins);
+                    if (!(*handle)->init || needTypeChecks(*(*handle)->init->decl, argc, provenArguments(*fr.proto, ins)))
+                        here.x |= bc::kCallTypes;
+                    become(here, Op::CallC);
+                    return construct(fr, ins, args);
                 }
-                return instantiate(fr, ins, *handle, self, argc, ret);
+                return instantiate(fr, ins, *handle, args - 1, argc, ret); // a call inside `with` kept a register free
             }
             const CallSite site = siteOf(*fr.proto, ins);
             const SourceLocation &loc = *site.loc;
             if (const NativeFn *native = findNative(*site.name, nameId))
             {
-                Value out;
-                try
+                // The name is neither a function nor a class of the program, and until it becomes one (nameTaken) the
+                // instruction can go straight to the library function.
+                if (static_cast<Op>(ins.op) == Op::Call && !(ins.x & bc::kCallAwaited))
                 {
-                    out = callNative(*native, args, argc, loc);
+                    if (nameId >= freeNatives_.size())
+                        freeNatives_.resize(nameId + 1, nullptr);
+                    freeNatives_[nameId] = native;
+                    become(const_cast<Instr &>(ins), Op::CallN);
                 }
-                catch (CuffError &e)
-                {
-                    // Offered to the handlers here rather than in runLoop: unwinding a frame as large as runLoop's is
-                    // most of what an error costs. True, as for a frame entered, has the loop load the handler's frame.
-                    if (catchInLoop(e))
-                        return true;
-                    throw;
-                }
-                ret->take(out);
-                if (CUFF_UNLIKELY(pendingWait_ != nullptr))
-                    beginWait(ret, loc);
-                return false;
+                return callLibrary(*native, args, argc, ret, loc);
             }
             if (const Reg *var = variableNamed(fr, ins, nameId))
                 throwNotCallable(*site.name, var->v, loc);
@@ -3062,7 +3272,7 @@ namespace cuff
                 throwAwaitOnNonAsync(call.functionName, aw.loc);
             if (!user && classHandle(call.functionNameId))
                 throwAwaitOnNonAsync(call.functionName, aw.loc);
-            if (user && fr.isPure && !user->isPure)
+            if (user && fr.flags.isPure && !user->isPure)
                 throwPureImpureCall(call.functionName, aw.loc);
         }
 
@@ -3088,10 +3298,10 @@ namespace cuff
                 slot->v = holder;
                 if (m->decl->isPrivate && m->owner != fr.owner)
                     throwPrivate(*m->owner, *site.name, "method", *site.loc);
-                return invoke(fr, protoOf(*m->decl), slot, argc, &slot->v, m->owner, m->decl->name, ins.x, at);
+                return nullptr != invoke(fr, protoOf(*m->decl), slot, argc, &slot->v, m->owner, m->decl->name, ins.x, at);
             }
             if (const FunctionDecl *user = findUser(site.nameId))
-                return invoke(fr, protoOf(*user), slot + 1, argc, &slot->v, nullptr, user->name, ins.x, at);
+                return nullptr != invoke(fr, protoOf(*user), slot + 1, argc, &slot->v, nullptr, user->name, ins.x, at);
             return callOther(fr, ins, site.nameId, slot + 1, &slot->v);
         }
 
@@ -3106,7 +3316,7 @@ namespace cuff
             if (m->decl->isPrivate && m->owner != fr.owner)
                 throwPrivate(*m->owner, *site.name, "method", *site.loc);
             auto at = [&]() -> const SourceLocation & { return *site.loc; };
-            return invoke(fr, protoOf(*m->decl), base, argc, &base->v, m->owner, m->decl->name, ins.x, at);
+            return nullptr != invoke(fr, protoOf(*m->decl), base, argc, &base->v, m->owner, m->decl->name, ins.x, at);
         }
 
         Proto *protoEntry(const FunctionDecl &decl)
@@ -3117,25 +3327,33 @@ namespace cuff
             return slot.get();
         }
 
-        // receiver.name(args) for a receiver the instruction has no record of: a method of the object's class (which
-        // is recorded and returned), or a built-in method (which is run here; null is returned).
-        CUFF_NOINLINE const ClassInfo::Method *findMethodFor(Frame &fr, const Instr &ins, Reg *base, uint32_t argc,
-                                                             bc::MethodCache &cache)
+        // receiver.name(args) for an object whose class the instruction has no record of: the method, which is recorded,
+        // or null when the class has none of that name.
+        CUFF_NOINLINE const ClassInfo::Method *findMethodFor(Frame &fr, const Instr &ins, const Value &receiver, bc::MethodCache &cache)
+        {
+            if (!receiver.isObject())
+                return nullptr;
+            const ClassInfo *cls = receiver.asObject()->cls.get();
+            const ClassInfo::Method *m = cls->findMethod(siteOf(*fr.proto, ins).nameId);
+            if (!m)
+                return nullptr;
+            if (m->decl->isPrivate && m->owner != fr.owner)
+                throwPrivateMethod(fr, ins, *m);
+            cache.cls = isOwnClass(*cls) ? cls : nullptr;
+            cache.method = m;
+            cache.proto = protoEntry(*m->decl);
+            return m;
+        }
+
+        // The same where the method is no class's: a library function that takes the receiver first. It is run here, and
+        // the result is that of callLibrary.
+        CUFF_NOINLINE bool callBuiltinMethod(Frame &fr, const Instr &ins, Reg *base, uint32_t argc, bc::MethodCache &cache)
         {
             const CallSite site = siteOf(*fr.proto, ins);
             const Value &receiver = base->v;
-            const ClassInfo *cls = nullptr;
-            if (receiver.isObject())
-            {
-                cls = receiver.asObject()->cls.get();
-                if (const ClassInfo::Method *m = cls->findMethod(site.nameId))
-                {
-                    cache.method = m;
-                    cache.proto = protoEntry(*m->decl);
-                    cache.serial = cls->serial;
-                    return m;
-                }
-            }
+            const uint32_t kind = static_cast<uint32_t>(receiver.type()) + 1;
+            if (CUFF_LIKELY(cache.receiver == kind))
+                return callLibrary(*static_cast<const NativeFn *>(cache.library), base, argc + 1, &base->v, *site.loc);
             auto it = builtinMethods_.find(site.nameId);
             if (it != builtinMethods_.end())
             {
@@ -3147,15 +3365,16 @@ namespace cuff
                     const NativeFn *fn = findNative(b.entry->function, b.functionId);
                     if (!fn)
                         throwMethodNeedsLibrary(receiver, *site.name, *b.entry, *site.loc);
-                    Value out = callNative(*fn, base, argc + 1, *site.loc);
-                    base->v = std::move(out);
-                    if (CUFF_UNLIKELY(pendingWait_ != nullptr))
-                        beginWait(&base->v, *site.loc);
-                    return nullptr;
+                    if (!receiver.isObject()) // what an object takes depends on more than its being one
+                    {
+                        cache.receiver = kind;
+                        cache.library = fn;
+                    }
+                    return callLibrary(*fn, base, argc + 1, &base->v, *site.loc);
                 }
             }
-            if (cls)
-                throwNoMethod(*cls, *site.name, site.nameId, *site.loc);
+            if (receiver.isObject())
+                throwNoMethod(*receiver.asObject()->cls, *site.name, site.nameId, *site.loc);
             throwNoBuiltinMethod(receiver, *site.name, *site.loc);
         }
 
@@ -3247,8 +3466,8 @@ namespace cuff
             guardNative(value.location(), thunk.source);
             Value out;
             Frame *f = enterPlain(&thunk, &out);
-            f->isPure = fr.isPure;
-            runToEnd(frameCount_ - 1);
+            f->flags.isPure = fr.flags.isPure;
+            runToEnd(top_->number - 1);
             return out;
         }
 
@@ -3261,14 +3480,7 @@ namespace cuff
         // from the program until this has finished, so a default never sees it half made.
         void fillDefaults(Frame &fr, const ClassInfo &cls, ObjectData &obj)
         {
-            if (!cls.runtime)
-                buildRuntime(cls);
             const ClassRuntime &rt = runtimeOf(cls);
-            if (rt.plain)
-            {
-                obj.fields = rt.defaults;
-                return;
-            }
             obj.fields.reserve(rt.inits.size());
             for (size_t k = 0; k < rt.inits.size(); ++k)
             {
@@ -3281,10 +3493,10 @@ namespace cuff
                     v = init.constant;
                     break;
                 case FieldInit::NewList:
-                    v = Value::makeList(std::make_shared<ValueList>());
+                    v = Value::makeList(makeRef<ValueList>());
                     break;
                 case FieldInit::NewMap:
-                    v = Value::makeMap(std::make_shared<ValueMap>());
+                    v = Value::makeMap(makeRef<ValueMap>());
                     break;
                 case FieldInit::Thunk:
                     v = runThunk(fr, *init.thunk, *f.decl->defaultValue);
@@ -3315,21 +3527,22 @@ namespace cuff
         // nearest `init` with the arguments. `self` is the register in front of the arguments. True when `init` was
         // entered: the object is the call's result once it returns, and only then does it exist for the program.
         // False when there is no `init`, and the object is already in `*ret`.
-        CUFF_NOINLINE bool instantiate(Frame &fr, const Instr &ins, const std::shared_ptr<ClassInfo> &handle, Reg *self, uint32_t argc,
+        CUFF_NOINLINE bool instantiate(Frame &fr, const Instr &ins, const Ref<ClassInfo> &handle, Reg *self, uint32_t argc,
                                        Value *ret)
         {
             auto at = [&]() -> const SourceLocation & { return *siteOf(*fr.proto, ins).loc; };
             if (CUFF_UNLIKELY(--stepsLeft_ == 0))
-                stepsExhausted(at());
-            if (CUFF_UNLIKELY(timed_) && (++tickCount_ & 0x3FF) == 0)
-                checkDeadline(at());
-            auto made = std::make_shared<ObjectData>();
-            // The object keeps its class alive from here on, whatever a default value or `init` goes on to declare.
-            made->cls = handle;
-            ObjectData *obj = made.get();
-            const ClassInfo &cls = *obj->cls;
-            Value object = Value::makeObject(std::move(made));
-            fillDefaults(fr, cls, *obj);
+                stepsRanOut(at());
+            const ClassInfo &cls = *handle;
+            if (CUFF_UNLIKELY(!cls.runtime))
+                buildRuntime(cls);
+            ClassRuntime &rt = runtimeOf(cls);
+            // The object keeps its class alive from here on, whatever a default value or `init` goes on to declare. The
+            // defaults of a class with others than literals are worked out one by one.
+            ObjectData *const obj = new ObjectData(handle, rt.defaults);
+            Value object = Value::makeObject(Ref<ObjectData>(obj));
+            if (!rt.plain)
+                fillDefaults(fr, cls, *obj);
 
             const ClassInfo::Method *init = cls.init;
             if (!init)
@@ -3343,19 +3556,32 @@ namespace cuff
             const FunctionDecl &decl = *init->decl;
             if (decl.isPrivate && init->owner != fr.owner)
                 throwPrivate(*init->owner, "init", "constructor", at());
-            if (fr.isPure && !decl.isPure)
+            if (fr.flags.isPure && !decl.isPure)
                 throwPureImpureCall(cls.name, at());
-            ClassRuntime &rt = runtimeOf(cls);
             Proto *p = rt.init;
             if (CUFF_UNLIKELY(!p || !p->ready))
                 p = rt.init = protoOf(decl);
-            if (p->typedParams)
+            if (p->typedParams && ((ins.x & bc::kCallTypes) || static_cast<Op>(ins.op) != Op::CallC))
                 checkParamTypes(*p, self + 1, argc, cls.name, at);
             self->v.take(object);
-            Frame *f = enterCall(p, self, argc, ret, init->owner, cls.name, at);
-            f->constructing = obj;
+            if (CUFF_UNLIKELY(argc < p->required || argc > p->nparams))
+                throwArgumentCount(cls.name, *p->decl, argc, at());
+            Frame *f = enterCall(fr, p, self, argc, ret, init->owner, at);
+            f->ip = p->code.data();
+            f->extra = obj;
+            f->flags.kind = bc::FrameKind::Construct;
             obj->constructing = true;
             return true;
+        }
+
+        // A call by the name of a class. The object is the receiver of `init`, so it goes in front of the arguments, which
+        // make room (the frame has a spare register for it).
+        CUFF_NOINLINE bool construct(Frame &fr, const Instr &ins, Reg *args)
+        {
+            const uint32_t argc = static_cast<uint32_t>(ins.b);
+            for (uint32_t k = argc; k > 0; --k)
+                args[k].v.take(args[k - 1].v);
+            return instantiate(fr, ins, classById_[static_cast<size_t>(ins.c)], args, argc, &args->v);
         }
 
         // Calls a function from the engine itself (an object's `to_str`, a call a host asked for) and runs it to its end.
@@ -3367,7 +3593,7 @@ namespace cuff
             const uint32_t argc = args ? static_cast<uint32_t>(args->size()) : 0;
             if (argc < p->required || argc > p->nparams)
                 throwArgumentCount(decl.name, decl, argc, loc);
-            if (callDepth_ >= kMaxCallDepth)
+            if (top_ && top_->depth >= kMaxCallDepth)
                 throwCallDepth(decl, loc);
             tick(loc);
             Reg *regs = freeCells();
@@ -3379,15 +3605,14 @@ namespace cuff
                 regs[p->paramBase + k].v = std::move((*args)[k]);
             Frame *f = openFrame(p, regs, &out);
             f->owner = owner;
-            f->callLoc = &loc;
             f->argc = argc;
-            f->isPure = p->isPure;
-            f->inFunction = true;
-            f->counted = true;
+            f->flags = p->callFlags;
+            f->flags.kind = bc::FrameKind::HostCall;
+            ++f->depth;
+            f->extra = const_cast<SourceLocation *>(&loc);
             if (p->usesMeta)
                 initMeta(*f);
-            ++callDepth_;
-            runToEnd(frameCount_ - 1);
+            runToEnd(top_->number - 1);
         }
 
         // Printing an object (print, an f-string, to_str) uses its `to_str` method when the class has one.
@@ -3434,14 +3659,12 @@ namespace cuff
         void saveStack(Stack &s)
         {
             s.frameBlocks = std::move(frameBlocks_);
-            s.frameCount = frameCount_;
             s.top = top_;
             s.segments = std::move(segments_);
             s.curSeg = curSeg_;
             s.segEnd = segEnd_;
             s.dynVars = std::move(dynVars_);
             s.uncatchable = uncatchable_;
-            s.callDepth = callDepth_;
             s.firstCells = firstCells_;
             s.frameShift = frameShift_;
         }
@@ -3449,14 +3672,12 @@ namespace cuff
         void loadStack(Stack &s)
         {
             frameBlocks_ = std::move(s.frameBlocks);
-            frameCount_ = s.frameCount;
             top_ = s.top;
             segments_ = std::move(s.segments);
             curSeg_ = s.curSeg;
             segEnd_ = s.segEnd;
             dynVars_ = std::move(s.dynVars);
             uncatchable_ = s.uncatchable;
-            callDepth_ = s.callDepth;
             firstCells_ = s.firstCells;
             frameShift_ = s.frameShift;
             frameMask_ = (size_t(1) << frameShift_) - 1;
@@ -3507,7 +3728,7 @@ namespace cuff
         // The text the frame that is running on the loaded stack was written in.
         SourceRef runningSource() const
         {
-            return frameCount_ ? top_->proto->source : SourceRef();
+            return top_ ? top_->proto->source : SourceRef();
         }
 
         // The running task is about to wait. A task of its own is set aside; there may only be so many of those.
@@ -3543,13 +3764,13 @@ namespace cuff
             {
             case Task::State::Done:
             {
-                Value result = task->result; // the slot may hold the last Task value, which keeps the task
+                Value result = task->result[0]; // the slot may hold the last Task value, which keeps the task
                 slot = std::move(result);
                 return false;
             }
             case Task::State::Failed:
                 task->observed = true;
-                std::rethrow_exception(task->error);
+                raiseCopy(task->error);
             default:
                 break;
             }
@@ -3706,11 +3927,10 @@ namespace cuff
 
         void takeStackBack(Task &task)
         {
-            if (spareStacks_.size() < 8 && task.stack.frameCount == 0 && !task.stack.segments.empty())
+            if (spareStacks_.size() < 8 && !task.stack.top && !task.stack.segments.empty())
             {
                 task.stack.dynVars.clear();
                 task.stack.uncatchable = kNoFrame;
-                task.stack.callDepth = 0;
                 task.stack.curSeg = 0;
                 task.stack.segEnd = task.stack.segments[0].cells.get() + task.stack.segments[0].size;
                 spareStacks_.push_back(std::move(task.stack));
@@ -3743,17 +3963,18 @@ namespace cuff
                     regs[0].v = std::move(task.self);
                 for (uint32_t k = 0; k < argc; ++k)
                     regs[p->paramBase + k].v = std::move(task.args[k]);
-                task.args = std::vector<Value>();
-                Frame *f = openFrame(p, regs, &task.result);
+                task.result = std::move(task.args);
+                task.result.clear();
+                task.result.resize(1);
+                Frame *f = openFrame(p, regs, task.result.data());
                 f->owner = task.owner;
-                f->callLoc = &decl.loc;
+                f->extra = const_cast<SourceLocation *>(&decl.loc);
                 f->argc = argc;
-                f->isPure = p->isPure;
-                f->inFunction = true;
-                f->counted = true;
+                f->flags = p->callFlags;
+                f->flags.kind = bc::FrameKind::HostCall;
+                f->depth = 1;
                 if (p->usesMeta)
                     initMeta(*f);
-                ++callDepth_;
             }
             catch (CuffError &e)
             {
@@ -3805,7 +4026,7 @@ namespace cuff
             task->state = Task::State::Done;
             for (Task *waiter : task->waiters)
             {
-                *waiter->resumeSlot = task->result;
+                *waiter->resumeSlot = task->result[0];
                 wake(waiter);
             }
             task->waiters = std::vector<Task *>();
@@ -4098,7 +4319,7 @@ namespace cuff
                 Task *task = liveHead_;
                 // Its frames are left the way an error leaves them, so that an object whose `init` was running is
                 // not kept marked as being made.
-                if (task->stack.frameCount != 0)
+                if (task->stack.top != 0)
                 {
                     switchTo(task);
                     unwindTo(0);
@@ -4107,6 +4328,10 @@ namespace cuff
                 task->waiters.clear();
                 task->wait.reset();
                 task->stack = Stack();
+                // What it holds goes while the tasks among that are still kept here: a row of tasks, each an argument of
+                // the next, would otherwise be let go one inside the other.
+                task->args.clear();
+                task->self = Value();
                 unlink(task);
                 std::shared_ptr<Task> last = std::move(task->keep);
             }
@@ -4159,7 +4384,7 @@ namespace cuff
             }
             // `return`, `stop` or `skip` with no function or loop to take it ends the function or program it is in:
             // an `or_else` of that same code does not catch it, one around the call does.
-            uncatchable_ = frameCount_ - 1;
+            uncatchable_ = top_->number - 1;
             (void)fr;
             if (kind == bc::RaiseKind::ReturnOutsideFunction)
                 throw CuffRuntimeError(ErrorCode::ReturnOutsideFunction, "'return' cannot be used outside of a function",
@@ -4171,10 +4396,10 @@ namespace cuff
 
         CUFF_NOINLINE void globalCheck(const Frame &fr, const GlobalStmt &g)
         {
-            if (!fr.inFunction)
+            if (!fr.flags.inFunction)
                 throw CuffRuntimeError(ErrorCode::InvalidGlobalDeclaration, "'global' can only be used inside a function body", g.loc,
                                        "at the top level, every variable is already global");
-            if (fr.isPure)
+            if (fr.flags.isPure)
                 throwPureGlobalAccess(g.names.front().name, g.names.front().loc);
         }
 
@@ -4183,11 +4408,11 @@ namespace cuff
         CUFF_NOINLINE void checkDefault(Frame &fr, uint32_t index, const Value &v)
         {
             const FunctionDecl &decl = *fr.proto->decl;
-            fr.noStamp = true;
+            fr.flags.noStamp = true;
             const SourceLocation &loc = callLocation(fr);
             if (!typeAccepts(decl.paramTypes[index], v, loc))
                 throwParamTypeMismatch(decl.name, decl, index, v, loc);
-            fr.noStamp = false;
+            fr.flags.noStamp = false;
         }
 
         // ---- the loop ----------------------------------------------------------------------------------------------
@@ -4216,24 +4441,23 @@ namespace cuff
                 return nullptr;
             const ObjectData &o = *holder.asObject();
             const bc::FieldCache &cache = f.proto->fieldCaches[static_cast<size_t>(n.c)];
-            if (o.cls->serial != cache.serial)
-                return nullptr;
-            const ClassInfo::Field &field = o.cls->fields[cache.index];
-            if (field.isConstant || (field.isPrivate && f.owner != field.declaredIn) ||
-                !(field.typeKind == 0 || isKind(value, field.typeKind)))
+            if (o.cls.get() != cache.cls || !(cache.type == 0 || isKind(value, cache.type)))
                 return nullptr;
             return &o.fields[cache.index];
         }
 
-        // Whether `x = x + more` may add to the value of `x` where it is: `x` is a local and the only holder (`holders`
-        // is 1), or a global or a field, read into a register and written back by the next instruction, so that the
-        // place and that register are the two holders and the place is about to be overwritten with the result.
+        // Whether `x = x + more` may add to the value of `x` where it is: `l` is the only holder (`holders` is 1) and is
+        // overwritten or used up here, or there is one more holder, which is about to be overwritten with the result.
+        // That one is `out`, or a global or a field that `l` was read from and the next instruction writes.
         bool soleHolder(long holders, const Value &out, const Value &l, const Value &r, const Instr *at) const
         {
+            const bool usedUp = (at->x & bc::kMoveSource) != 0;
             if (holders == 1)
-                return &out == &l;
+                return &out == &l || usedUp;
             if (holders != 2)
                 return false;
+            if (usedUp && out.type() == l.type() && (l.isStr() ? out.asStrPtr() == l.asStrPtr() : out.asList() == l.asList()))
+                return true;
             const Value *place = placeOverwritten(at, out, l);
             if (!place || place == &r || place->type() != l.type())
                 return false;
@@ -4248,12 +4472,12 @@ namespace cuff
             // argument) makes a new one, so what such a holder sees never changes.
             if (b.op == BinOp::Add && &l != &r)
             {
-                if (l.isStr() && r.isStr() && soleHolder(l.asStrPtr().use_count(), out, l, r, at))
+                if (l.isStr() && r.isStr() && l.asStrPtr() != r.asStrPtr() && soleHolder(l.asStrPtr().use_count(), out, l, r, at))
                 {
                     checkStringSize(l.asStr().size() + r.asStr().size(), b.loc);
-                    const_cast<StrData &>(l.asStrData()).append(r.asStr()); // made by make_shared<StrData>: not a const object
+                    const_cast<StrData &>(l.asStrData()).append(r.asStr()); // made by makeStr: not a const object
                     if (&out != &l)
-                        out = l;
+                        CUFF_TAKE(out, const_cast<Value &>(l), at->x & bc::kMoveSource);
                     return;
                 }
                 if (l.isList() && r.isList() && l.asList() != r.asList() && !l.asList()->isConstant &&
@@ -4264,7 +4488,7 @@ namespace cuff
                     checkCollectionSize(items.size() + more.size(), b.loc);
                     items.insert(items.end(), more.begin(), more.end());
                     if (&out != &l)
-                        out = l;
+                        CUFF_TAKE(out, const_cast<Value &>(l), at->x & bc::kMoveSource);
                     return;
                 }
             }
@@ -4310,9 +4534,28 @@ namespace cuff
                 }
                 checkStringSize(known, fs.loc);
             }
+            k = 0;
+            // Most are short, and are put together in place.
+            char small[256];
+            if (known + plain * 24 <= sizeof small - 16)
+            {
+                char *at = small;
+                for (const auto &seg : fs.segments)
+                {
+                    if (seg.isExpression && !parts[k].v.isStr())
+                    {
+                        at += plainText(parts[k++].v, at);
+                        continue;
+                    }
+                    const std::string &piece = seg.isExpression ? parts[k++].v.asStr() : seg.text;
+                    std::memcpy(at, piece.data(), piece.size());
+                    at += piece.size();
+                }
+                out = Value::makeStr(std::string(small, static_cast<size_t>(at - small)));
+                return;
+            }
             std::string text;
             text.reserve(known + std::min(plain * 24, limits::kMaxStringBytes - known));
-            k = 0;
             char buf[40];
             for (const auto &seg : fs.segments)
             {
@@ -4355,14 +4598,32 @@ namespace cuff
             v = Value::makeStr(std::move(text));
         }
 
-        [[noreturn]] CUFF_COLD void raiseResumeError() { std::rethrow_exception(std::exchange(resumeError_, nullptr)); }
+        [[noreturn]] CUFF_COLD void raiseResumeError() { raiseCopy(std::exchange(resumeError_, nullptr)); }
+
+        // What a task ended with, as an error of its own: every `await` of the task receives it, and each adds the calls
+        // it goes out through to the backtrace.
+        [[noreturn]] static CUFF_COLD void raiseCopy(const std::exception_ptr &error)
+        {
+            try
+            {
+                std::rethrow_exception(error);
+            }
+            catch (const ProgramError &e)
+            {
+                throw ProgramError(e);
+            }
+            catch (const CuffError &e)
+            {
+                throw CuffError(e);
+            }
+        }
 
         // A new map with room for `count` entries, made out of the loop. Inlined, making it (an allocation, a table of
         // positions, an entry in the books of the cycle search) took registers that the loop keeps for every
         // instruction: GCC then kept `fr` on the stack, and every instruction paid for that (3% more on calls).
         static CUFF_NOINLINE Value emptyMap(int32_t count)
         {
-            auto map = std::make_shared<ValueMap>();
+            auto map = makeRef<ValueMap>();
             map->reserve(static_cast<size_t>(count));
             return Value::makeMap(std::move(map));
         }
@@ -4373,10 +4634,11 @@ namespace cuff
         // `or_else` handlers of those frames (handleError), here or, for one from a library function, where it was
         // called (catchInLoop); with none to take it, the frames are left and the error goes to the caller.
         //
-        // The catch blocks read nothing that the loop keeps in a local: where each frame stands is written to the
-        // frame at every dispatch, and the running frame is `top_`. A local that a catch block read would have to live
+        // The catch blocks read nothing that the loop keeps in a local: where the frame stands is written to it before
+        // anything that can fail (CUFF_SAVE), and the running frame is `top_`. A local that a catch block read would have to live
         // in memory across every call that can throw, which is nearly every instruction; this way the instruction
         // pointer and the register base stay in machine registers.
+        static constexpr size_t kTellMachineCode = static_cast<size_t>(-2); // for `stopCount`: only fill in the compiler's table
         bool runLoop(const size_t stopCount)
         {
             struct LoopStop
@@ -4401,6 +4663,16 @@ namespace cuff
         P = fr->proto;                                                                                                 \
         consts = P->consts.data();                                                                                     \
     } while (0)
+// The same for a call that has just been entered, from what is at hand.
+#define CUFF_ENTER_FRAME(ENTERED, PROTO)                                                                               \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        fr = (ENTERED);                                                                                                \
+        P = (PROTO);                                                                                                   \
+        ip = P->code.data();                                                                                           \
+        regs = fr->regs;                                                                                               \
+        consts = P->consts.data();                                                                                     \
+    } while (0)
 #define CUFF_REG(off) (*reinterpret_cast<Reg *>(reinterpret_cast<char *>(regs) + (off)))
 #define CUFF_RA CUFF_REG(i->a)
 #define CUFF_RB CUFF_REG(i->b)
@@ -4410,21 +4682,17 @@ namespace cuff
 #define CUFF_NODE(T) (static_cast<const T *>(P->nodes[static_cast<size_t>(i - P->code.data())]))
 // By value: a local that a lambda holds by reference lives in memory, and these are used by every instruction.
 #define CUFF_SITE_LOC [P, i]() -> const SourceLocation & { return *siteOf(*P, *i).loc; }
+// Where the frame is, for everything that asks a frame: errors, backtraces, a task that is set aside. Written before
+// anything that can fail or run other code, and not by the instructions' fast paths (see CUFF_VM_CASE).
+#define CUFF_SAVE() (fr->ip = ip)
 #define CUFF_TICK(LOC)                                                                                                 \
     do                                                                                                                 \
     {                                                                                                                  \
         if (CUFF_UNLIKELY(--stepsLeft_ == 0))                                                                          \
-            stepsExhausted(LOC);                                                                                       \
-        if (CUFF_UNLIKELY(timed_) && (++tickCount_ & 0x3FF) == 0)                                                      \
-            checkDeadline(LOC);                                                                                        \
-    } while (0)
-#define CUFF_TAKE(dst, src, moved)                                                                                     \
-    do                                                                                                                 \
-    {                                                                                                                  \
-        if (moved)                                                                                                     \
-            (dst).take(src);                                                                                           \
-        else                                                                                                           \
-            (dst).put(src);                                                                                            \
+        {                                                                                                              \
+            CUFF_SAVE();                                                                                               \
+            stepsRanOut(LOC);                                                                                          \
+        }                                                                                                              \
     } while (0)
 
 #if CUFF_VM_LABELS
@@ -4433,26 +4701,52 @@ namespace cuff
                 CUFF_OPCODES(CUFF_OP_LABEL)
 #undef CUFF_OP_LABEL
             };
-// Each instruction's code finds its instruction just behind `ip`, so that `ip` is all that has to survive the jump.
-// A jump through the table runs no destructor, so nothing that has one may still be in scope where CUFF_VM_NEXT is
-// written: a Value or a shared_ptr an instruction needs lives in an inner block that ends before it. Clang refuses
-// code that breaks this; GCC would compile it and skip the destructor.
-#define CUFF_VM_CASE(name)                                                                                             \
+            if (CUFF_UNLIKELY(stopCount == kTellMachineCode))
+            {
+                compiler_.setMachineCode(kLabels);
+                return true;
+            }
+// An instruction holds the address of its code, and that code finds its instruction just behind `ip`, so that `ip` is all
+// that has to survive the jump. The jump runs no destructor, so nothing that has one may still be in scope where
+// CUFF_VM_NEXT is written: a Value or a Ref an instruction needs lives in an inner block that ends before it. Clang
+// refuses code that breaks this; GCC would compile it and skip the destructor.
+#define CUFF_VM_LABEL(name)                                                                                            \
     L_##name : i = ip - 1;
 #define CUFF_VM_NEXT()                                                                                                 \
     do                                                                                                                 \
     {                                                                                                                  \
-        const void *const target = kLabels[ip->op];                                                                    \
-        fr->ip = ++ip;                                                                                                 \
+        CUFF_VM_FORGET();                                                                                              \
+        const void *const target = ip->code;                                                                           \
+        ++ip;                                                                                                          \
         goto *target;                                                                                                  \
     } while (0)
 #else
-#define CUFF_VM_CASE(name) case Op::name:
-#define CUFF_VM_NEXT() goto dispatch
+            if (stopCount == kTellMachineCode)
+                return true;
+#define CUFF_VM_LABEL(name) case Op::name:
+#define CUFF_VM_NEXT()                                                                                                 \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        CUFF_VM_FORGET();                                                                                              \
+        goto dispatch;                                                                                                 \
+    } while (0)
+#endif
+// CUFF_VM_CASE begins an instruction; CUFF_VM_FAST one that does CUFF_SAVE itself, on the ways that need it. A build with
+// CUFF_VM_CHECK leaves no old place in the frame, so a way that needed one and did not save it shows itself.
+#define CUFF_VM_CASE(name) CUFF_VM_LABEL(name) CUFF_SAVE();
+#define CUFF_VM_FAST(name) CUFF_VM_LABEL(name)
+#ifdef CUFF_VM_CHECK
+#define CUFF_VM_FORGET() (fr->ip = nullptr)
+#else
+#define CUFF_VM_FORGET() ((void)0)
 #endif
 
+#define CUFF_CLEAR_LITTER()                                                                                            \
+    if (i->x & bc::kCallLitter)                                                                                        \
+        for (Reg *cell = regs + Proto::firstAboveArguments(*i), *end = regs + P->heldEnd; cell < end; ++cell)          \
+    cell->v.release()
 #define CUFF_ARITH(NAME, RIGHT, RIGHT_IS_NUMBER, RESULT)                                                               \
-    CUFF_VM_CASE(NAME)                                                                                                 \
+    CUFF_VM_FAST(NAME)                                                                                                 \
     {                                                                                                                  \
         const Value &l = CUFF_RB.v;                                                                                    \
         const Value &r = RIGHT;                                                                                        \
@@ -4460,12 +4754,30 @@ namespace cuff
         {                                                                                                              \
             const double x = l.asNumber(), y = r.asNumber();                                                           \
             const double result = RESULT;                                                                              \
-            if (CUFF_UNLIKELY(!std::isfinite(result)))                                                                 \
+            if (CUFF_UNLIKELY(arith::notFinite(result)))                                                               \
+            {                                                                                                          \
+                CUFF_SAVE();                                                                                           \
                 throwNotFinite(*CUFF_NODE(BinaryOp), r);                                                               \
+            }                                                                                                          \
             CUFF_RA.v.setNumber(result);                                                                               \
             CUFF_VM_NEXT();                                                                                            \
         }                                                                                                              \
+        CUFF_SAVE();                                                                                                   \
         binarySlow(CUFF_RA.v, *CUFF_NODE(BinaryOp), l, r, i);                                                          \
+        CUFF_VM_NEXT();                                                                                                \
+    }
+// The same for operands and a destination that RegisterKinds has settled.
+#define CUFF_ARITH_N(NAME, RIGHT, RESULT)                                                                              \
+    CUFF_VM_FAST(NAME)                                                                                                 \
+    {                                                                                                                  \
+        const double x = CUFF_RB.v.asNumber(), y = RIGHT.asNumber();                                                   \
+        const double result = RESULT;                                                                                  \
+        if (CUFF_UNLIKELY(arith::notFinite(result)))                                                                   \
+        {                                                                                                              \
+            CUFF_SAVE();                                                                                               \
+            throwNotFinite(*CUFF_NODE(BinaryOp), RIGHT);                                                               \
+        }                                                                                                              \
+        CUFF_RA.v.setNumberOverPlain(result);                                                                          \
         CUFF_VM_NEXT();                                                                                                \
     }
 #define CUFF_COMPARE(NAME, OP)                                                                                         \
@@ -4479,29 +4791,118 @@ namespace cuff
         CUFF_VM_NEXT();                                                                                                \
     }
 #define CUFF_JUMP_IF(TEST)                                                                                             \
-    if ((TEST) == ((i->x & bc::kJumpIfTrue) != 0))                                                                     \
+    if (TEST)                                                                                                          \
     {                                                                                                                  \
         if (i->x & bc::kJumpTicks)                                                                                     \
             CUFF_TICK(*P->tickLocs.at(static_cast<uint32_t>(i - P->code.data())));                                     \
         ip += i->c;                                                                                                    \
     }                                                                                                                  \
     CUFF_VM_NEXT();
-#define CUFF_JUMP_ORDERED(NAME, RIGHT, RIGHT_IS_NUMBER, OP)                                                            \
-    CUFF_VM_CASE(NAME)                                                                                                 \
+// A comparison and a jump: NAME jumps when it holds, NOT_NAME when it does not.
+#define CUFF_JUMP_ORDERED(NAME, NOT_NAME, RIGHT, RIGHT_IS_NUMBER, OP)                                                  \
+    CUFF_VM_FAST(NAME)                                                                                                 \
     {                                                                                                                  \
         const Value &l = CUFF_RA.v;                                                                                    \
         const Value &r = RIGHT;                                                                                        \
-        const bool t = CUFF_LIKELY(l.isNumber() && (RIGHT_IS_NUMBER)) ? l.asNumber() OP r.asNumber()                   \
-                                                                 : orderedSlow(*CUFF_NODE(BinaryOp), l, r);            \
-        CUFF_JUMP_IF(t)                                                                                                \
+        if (CUFF_LIKELY(l.isNumber() && (RIGHT_IS_NUMBER)))                                                            \
+        {                                                                                                              \
+            CUFF_JUMP_IF(l.asNumber() OP r.asNumber())                                                                 \
+        }                                                                                                              \
+        CUFF_SAVE();                                                                                                   \
+        CUFF_JUMP_IF(orderedSlow(*CUFF_NODE(BinaryOp), l, r))                                                          \
+    }                                                                                                                  \
+    CUFF_VM_FAST(NOT_NAME)                                                                                             \
+    {                                                                                                                  \
+        const Value &l = CUFF_RA.v;                                                                                    \
+        const Value &r = RIGHT;                                                                                        \
+        if (CUFF_LIKELY(l.isNumber() && (RIGHT_IS_NUMBER)))                                                            \
+        {                                                                                                              \
+            CUFF_JUMP_IF(!(l.asNumber() OP r.asNumber()))                                                              \
+        }                                                                                                              \
+        CUFF_SAVE();                                                                                                   \
+        CUFF_JUMP_IF(!orderedSlow(*CUFF_NODE(BinaryOp), l, r))                                                         \
     }
-#define CUFF_JUMP_EQUAL(NAME, RIGHT, RIGHT_IS_NUMBER)                                                                  \
-    CUFF_VM_CASE(NAME)                                                                                                 \
+#define CUFF_JUMP_N(NAME, NOT_NAME, RIGHT, OP)                                                                         \
+    CUFF_VM_FAST(NAME)                                                                                                 \
+    {                                                                                                                  \
+        CUFF_JUMP_IF(CUFF_RA.v.asNumber() OP RIGHT.asNumber())                                                         \
+    }                                                                                                                  \
+    CUFF_VM_FAST(NOT_NAME)                                                                                             \
+    {                                                                                                                  \
+        CUFF_JUMP_IF(!(CUFF_RA.v.asNumber() OP RIGHT.asNumber()))                                                      \
+    }
+#define CUFF_JUMP_EQUAL(NAME, NOT_NAME, RIGHT)                                                                         \
+    CUFF_VM_FAST(NAME)                                                                                                 \
     {                                                                                                                  \
         const Value &l = CUFF_RA.v;                                                                                    \
         const Value &r = RIGHT;                                                                                        \
-        const bool t = CUFF_LIKELY(l.isNumber() && (RIGHT_IS_NUMBER)) ? l.asNumber() == r.asNumber() : l.strictEquals(r); \
-        CUFF_JUMP_IF(t)                                                                                                \
+        if (CUFF_LIKELY(l.isNumber() && r.isNumber()))                                                                 \
+        {                                                                                                              \
+            CUFF_JUMP_IF(l.asNumber() == r.asNumber())                                                                 \
+        }                                                                                                              \
+        CUFF_SAVE();                                                                                                   \
+        CUFF_JUMP_IF(l.type() == r.type() && l.strictEquals(r))                                                        \
+    }                                                                                                                  \
+    CUFF_VM_FAST(NOT_NAME)                                                                                             \
+    {                                                                                                                  \
+        const Value &l = CUFF_RA.v;                                                                                    \
+        const Value &r = RIGHT;                                                                                        \
+        if (CUFF_LIKELY(l.isNumber() && r.isNumber()))                                                                 \
+        {                                                                                                              \
+            CUFF_JUMP_IF(l.asNumber() != r.asNumber())                                                                 \
+        }                                                                                                              \
+        CUFF_SAVE();                                                                                                   \
+        CUFF_JUMP_IF(l.type() != r.type() || !l.strictEquals(r))                                                       \
+    }
+// One pass of a `loop each`: the next item in the loop's variable, then AT_ITEM; or AT_END when there is none.
+#define CUFF_EACH(AT_END, AT_ITEM)                                                                                     \
+    {                                                                                                                  \
+        Reg *base = &CUFF_RA;                                                                                          \
+        if (CUFF_LIKELY(base[0].v.isList()))                                                                           \
+        {                                                                                                              \
+            auto &items = base[0].v.asList()->items;                                                                   \
+            const size_t at = static_cast<size_t>(base[1].v.asNumber());                                               \
+            if (at < items.size())                                                                                     \
+            {                                                                                                          \
+                CUFF_TICK(CUFF_NODE(LoopStmt)->loc);                                                                   \
+                if (i->x != 0 && CUFF_UNLIKELY(!isKind(items[at], i->x)))                                              \
+                {                                                                                                      \
+                    CUFF_SAVE();                                                                                       \
+                    checkLoopValue(*CUFF_NODE(LoopStmt), items[at]);                                                   \
+                }                                                                                                      \
+                base[1].v.setNumber(static_cast<double>(at + 1));                                                      \
+                CUFF_RB.v.take(items[at]);                                                                             \
+                AT_ITEM;                                                                                               \
+                CUFF_VM_NEXT();                                                                                        \
+            }                                                                                                          \
+        }                                                                                                              \
+        else if (CUFF_SAVE(), eachCharacter(base, base[2].v))                                                          \
+        {                                                                                                              \
+            CUFF_TICK(CUFF_NODE(LoopStmt)->loc);                                                                       \
+            if (i->x != 0 && CUFF_UNLIKELY(!isKind(base[2].v, i->x)))                                                  \
+                checkLoopValue(*CUFF_NODE(LoopStmt), base[2].v);                                                       \
+            CUFF_RB.v.take(base[2].v);                                                                                 \
+            AT_ITEM;                                                                                                   \
+            CUFF_VM_NEXT();                                                                                            \
+        }                                                                                                              \
+        base[0].v.clear();                                                                                             \
+        AT_END;                                                                                                        \
+        CUFF_VM_NEXT();                                                                                                \
+    }
+#define CUFF_INDEX(NAME, RIGHT)                                                                                        \
+    CUFF_VM_FAST(NAME)                                                                                                 \
+    {                                                                                                                  \
+        const Value &target = CUFF_RB.v;                                                                               \
+        const Value &index = RIGHT;                                                                                    \
+        if (CUFF_LIKELY(target.isList() && index.isNumber()))                                                          \
+            if (const Value *item = itemAt(*target.asList(), index.asNumber()); CUFF_LIKELY(item != nullptr))          \
+            {                                                                                                          \
+                CUFF_RA.v.put(*item);                                                                                  \
+                CUFF_VM_NEXT();                                                                                        \
+            }                                                                                                          \
+        CUFF_SAVE();                                                                                                   \
+        indexOther(CUFF_RA.v, target, index, CUFF_NODE(IndexAccess)->loc);                                             \
+        CUFF_VM_NEXT();                                                                                                \
     }
 
             CUFF_LOAD_FRAME();
@@ -4510,6 +4911,7 @@ namespace cuff
                 try
                 {
                     // What a task waited for ended in an error: it is raised here, at the instruction that waited.
+                    CUFF_SAVE();
                     if (CUFF_UNLIKELY(resumeError_ != nullptr))
                         raiseResumeError();
 #if CUFF_VM_LABELS
@@ -4517,33 +4919,37 @@ namespace cuff
 #else
                 dispatch:
                     i = ip++;
-                    fr->ip = ip;
                     switch (static_cast<Op>(i->op))
                     {
 #endif
                     // ---- values ----
-                    CUFF_VM_CASE(LoadK)
+                    CUFF_VM_FAST(LoadK)
                     {
                         CUFF_RA.v.put(CUFF_KB);
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(LoadNil)
+                    CUFF_VM_FAST(LoadNil)
                     {
                         CUFF_RA.v.clear();
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(LoadBool)
+                    CUFF_VM_FAST(LoadBool)
                     {
                         CUFF_RA.v.setBool(i->x != 0);
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(Move)
+                    CUFF_VM_FAST(Move)
                     {
                         if (CUFF_LIKELY(i->a != i->b))
                             CUFF_RA.v.put(CUFF_RB.v);
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(Take)
+                    CUFF_VM_FAST(MoveN)
+                    {
+                        CUFF_RA.v.putPlain(CUFF_RB.v);
+                        CUFF_VM_NEXT();
+                    }
+                    CUFF_VM_FAST(Take)
                     {
                         if (CUFF_LIKELY(i->a != i->b))
                             CUFF_RA.v.take(CUFF_RB.v);
@@ -4551,7 +4957,7 @@ namespace cuff
                     }
 
                     // ---- variables of the top level ----
-                    CUFF_VM_CASE(GetG)
+                    CUFF_VM_FAST(GetG)
                     {
                         CUFF_RA.v.put(P->gcells[static_cast<size_t>(i->b)]->v);
                         CUFF_VM_NEXT();
@@ -4559,7 +4965,7 @@ namespace cuff
                     CUFF_VM_CASE(GetGC)
                     {
                         const Reg *g = P->gcells[static_cast<size_t>(i->b)];
-                        if (CUFF_UNLIKELY(!(g->meta & bc::kMetaDeclared)))
+                        if (CUFF_UNLIKELY(!(g->meta() & bc::kMetaDeclared)))
                             throwUndefinedVariable(*fr, *CUFF_NODE(IdentifierExpr));
                         CUFF_RA.v.put(g->v);
                         CUFF_VM_NEXT();
@@ -4568,7 +4974,7 @@ namespace cuff
                     {
                         Reg *g = P->gcells[static_cast<size_t>(i->a)];
                         Value &src = CUFF_RB.v;
-                        const uint32_t type = g->meta >> bc::kMetaTypeShift;
+                        const uint32_t type = g->meta() >> bc::kMetaTypeShift;
                         if (CUFF_UNLIKELY(!fits(type, src)))
                         {
                             const Place &pl = CUFF_NODE(AssignStmt)->target;
@@ -4577,7 +4983,7 @@ namespace cuff
                         CUFF_TAKE(g->v, src, i->x & bc::kMoveSource);
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(SetGU)
+                    CUFF_VM_FAST(SetGU)
                     {
                         Reg *g = P->gcells[static_cast<size_t>(i->a)];
                         CUFF_TAKE(g->v, CUFF_RB.v, i->x & bc::kMoveSource);
@@ -4587,9 +4993,9 @@ namespace cuff
                     {
                         const Reg *g = P->gcells[static_cast<size_t>(i->a)];
                         const AssignStmt &c = *CUFF_NODE(AssignStmt);
-                        if (!(g->meta & bc::kMetaDeclared))
+                        if (!(g->meta() & bc::kMetaDeclared))
                             throwUndefinedTarget(*fr, c.target);
-                        if (g->meta & bc::kMetaConst)
+                        if (g->meta() & bc::kMetaConst)
                             throwConstantChange(c.target.name, c.loc);
                         CUFF_VM_NEXT();
                     }
@@ -4630,19 +5036,19 @@ namespace cuff
                     {
                         Reg &dst = CUFF_RA;
                         CUFF_TAKE(dst.v, CUFF_RB.v, i->x & bc::kMoveSource);
-                        dst.meta = static_cast<uint32_t>(i->c);
+                        dst.meta() = static_cast<uint32_t>(i->c);
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(SetMeta)
+                    CUFF_VM_FAST(SetMeta)
                     {
-                        CUFF_RA.meta = static_cast<uint32_t>(i->c);
+                        CUFF_RA.meta() = static_cast<uint32_t>(i->c);
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(Undecl)
                     {
                         Reg *cell = &CUFF_RA;
                         for (int32_t k = 0; k < i->b; ++k)
-                            cell[k].meta = 0;
+                            cell[k].meta() = 0;
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(ChkDecl)
@@ -4663,22 +5069,22 @@ namespace cuff
                     {
                         Reg &cell = CUFF_RA;
                         cell.v.clear();
-                        cell.meta = static_cast<uint32_t>(i->c);
+                        cell.meta() = static_cast<uint32_t>(i->c);
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(BindL)
                     {
                         Reg &cell = CUFF_RA;
-                        if (CUFF_UNLIKELY(cell.meta & bc::kMetaConst))
+                        if (CUFF_UNLIKELY(cell.meta() & bc::kMetaConst))
                             throwLoopConstant(*CUFF_NODE(LoopStmt));
                         cell.v.put(CUFF_RB.v);
-                        cell.meta = static_cast<uint32_t>(i->c);
+                        cell.meta() = static_cast<uint32_t>(i->c);
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(BindG)
                     {
                         Reg *g = P->gcells[static_cast<size_t>(i->a)];
-                        if (CUFF_UNLIKELY(g->meta & bc::kMetaConst))
+                        if (CUFF_UNLIKELY(g->meta() & bc::kMetaConst))
                             throwLoopConstant(*CUFF_NODE(LoopStmt));
                         g->v.put(CUFF_RB.v);
                         setSlotMeta(*g, static_cast<uint32_t>(i->c));
@@ -4698,13 +5104,23 @@ namespace cuff
                     CUFF_ARITH(Mul, CUFF_RC.v, r.isNumber(), x * y)
                     CUFF_ARITH(Div, CUFF_RC.v, r.isNumber(), x / y)
                     CUFF_ARITH(Mod, CUFF_RC.v, r.isNumber(), arith::floorMod(x, y))
-                    CUFF_ARITH(Pow, CUFF_RC.v, r.isNumber(), powerOf(x, y, CUFF_NODE(BinaryOp)->loc))
+                    CUFF_ARITH(Pow, CUFF_RC.v, r.isNumber(), (CUFF_SAVE(), powerOf(x, y, CUFF_NODE(BinaryOp)->loc)))
                     CUFF_ARITH(AddK, CUFF_KC, true, x + y)
                     CUFF_ARITH(SubK, CUFF_KC, true, x - y)
                     CUFF_ARITH(MulK, CUFF_KC, true, x * y)
                     CUFF_ARITH(DivK, CUFF_KC, true, x / y)
-                    CUFF_ARITH(ModK, CUFF_KC, true, arith::floorMod(x, y))
-                    CUFF_ARITH(PowK, CUFF_KC, true, powerOf(x, y, CUFF_NODE(BinaryOp)->loc))
+                    CUFF_ARITH(ModK, CUFF_KC, true, arith::floorModWhole(x, y))
+                    CUFF_ARITH(PowK, CUFF_KC, true, (CUFF_SAVE(), powerOf(x, y, CUFF_NODE(BinaryOp)->loc)))
+                    CUFF_ARITH_N(AddN, CUFF_RC.v, x + y)
+                    CUFF_ARITH_N(SubN, CUFF_RC.v, x - y)
+                    CUFF_ARITH_N(MulN, CUFF_RC.v, x * y)
+                    CUFF_ARITH_N(DivN, CUFF_RC.v, x / y)
+                    CUFF_ARITH_N(ModN, CUFF_RC.v, arith::floorMod(x, y))
+                    CUFF_ARITH_N(AddNK, CUFF_KC, x + y)
+                    CUFF_ARITH_N(SubNK, CUFF_KC, x - y)
+                    CUFF_ARITH_N(MulNK, CUFF_KC, x * y)
+                    CUFF_ARITH_N(DivNK, CUFF_KC, x / y)
+                    CUFF_ARITH_N(ModNK, CUFF_KC, arith::floorModWhole(x, y))
                     CUFF_VM_CASE(Neg)
                     {
                         const Value &v = CUFF_RB.v;
@@ -4713,12 +5129,12 @@ namespace cuff
                         CUFF_RA.v.setNumber(-v.asNumber());
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(Not)
+                    CUFF_VM_FAST(Not)
                     {
                         CUFF_RA.v.setBool(!truthy(CUFF_RB.v));
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(ToBool)
+                    CUFF_VM_FAST(ToBool)
                     {
                         CUFF_RA.v.setBool(truthy(CUFF_RB.v));
                         CUFF_VM_NEXT();
@@ -4759,27 +5175,40 @@ namespace cuff
                     }
 
                     // ---- jumps ----
-                    CUFF_VM_CASE(Jmp)
+                    CUFF_VM_FAST(Jmp)
                     {
                         ip += i->c;
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(JmpIf)
+                    CUFF_VM_FAST(JmpIf)
                     {
-                        const bool t = truthy(CUFF_RA.v);
-                        CUFF_JUMP_IF(t)
+                        CUFF_JUMP_IF(truthy(CUFF_RA.v))
                     }
-                    CUFF_JUMP_ORDERED(JLt, CUFF_RB.v, r.isNumber(), <)
-                    CUFF_JUMP_ORDERED(JLe, CUFF_RB.v, r.isNumber(), <=)
-                    CUFF_JUMP_ORDERED(JGt, CUFF_RB.v, r.isNumber(), >)
-                    CUFF_JUMP_ORDERED(JGe, CUFF_RB.v, r.isNumber(), >=)
-                    CUFF_JUMP_EQUAL(JEq, CUFF_RB.v, r.isNumber())
-                    CUFF_JUMP_ORDERED(JLtK, CUFF_KB, true, <)
-                    CUFF_JUMP_ORDERED(JLeK, CUFF_KB, true, <=)
-                    CUFF_JUMP_ORDERED(JGtK, CUFF_KB, true, >)
-                    CUFF_JUMP_ORDERED(JGeK, CUFF_KB, true, >=)
-                    CUFF_JUMP_EQUAL(JEqK, CUFF_KB, true)
-                    CUFF_VM_CASE(JAnd)
+                    CUFF_VM_FAST(JNotIf)
+                    {
+                        CUFF_JUMP_IF(!truthy(CUFF_RA.v))
+                    }
+                    CUFF_JUMP_ORDERED(JLt, JNotLt, CUFF_RB.v, r.isNumber(), <)
+                    CUFF_JUMP_ORDERED(JLe, JNotLe, CUFF_RB.v, r.isNumber(), <=)
+                    CUFF_JUMP_ORDERED(JGt, JNotGt, CUFF_RB.v, r.isNumber(), >)
+                    CUFF_JUMP_ORDERED(JGe, JNotGe, CUFF_RB.v, r.isNumber(), >=)
+                    CUFF_JUMP_EQUAL(JEq, JNotEq, CUFF_RB.v)
+                    CUFF_JUMP_ORDERED(JLtK, JNotLtK, CUFF_KB, true, <)
+                    CUFF_JUMP_ORDERED(JLeK, JNotLeK, CUFF_KB, true, <=)
+                    CUFF_JUMP_ORDERED(JGtK, JNotGtK, CUFF_KB, true, >)
+                    CUFF_JUMP_ORDERED(JGeK, JNotGeK, CUFF_KB, true, >=)
+                    CUFF_JUMP_EQUAL(JEqK, JNotEqK, CUFF_KB)
+                    CUFF_JUMP_N(JLtN, JNotLtN, CUFF_RB.v, <)
+                    CUFF_JUMP_N(JLeN, JNotLeN, CUFF_RB.v, <=)
+                    CUFF_JUMP_N(JGtN, JNotGtN, CUFF_RB.v, >)
+                    CUFF_JUMP_N(JGeN, JNotGeN, CUFF_RB.v, >=)
+                    CUFF_JUMP_N(JEqN, JNotEqN, CUFF_RB.v, ==)
+                    CUFF_JUMP_N(JLtNK, JNotLtNK, CUFF_KB, <)
+                    CUFF_JUMP_N(JLeNK, JNotLeNK, CUFF_KB, <=)
+                    CUFF_JUMP_N(JGtNK, JNotGtNK, CUFF_KB, >)
+                    CUFF_JUMP_N(JGeNK, JNotGeNK, CUFF_KB, >=)
+                    CUFF_JUMP_N(JEqNK, JNotEqNK, CUFF_KB, ==)
+                    CUFF_VM_FAST(JAnd)
                     {
                         if (!truthy(CUFF_RB.v))
                         {
@@ -4788,7 +5217,7 @@ namespace cuff
                         }
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(JOr)
+                    CUFF_VM_FAST(JOr)
                     {
                         if (truthy(CUFF_RB.v))
                         {
@@ -4802,7 +5231,7 @@ namespace cuff
                     CUFF_VM_CASE(NewList)
                     {
                         {
-                            auto list = std::make_shared<ValueList>();
+                            auto list = makeRef<ValueList>();
                             Reg *from = &CUFF_RB;
                             list->items.reserve(static_cast<size_t>(i->c));
                             for (int32_t k = 0; k < i->c; ++k)
@@ -4840,20 +5269,22 @@ namespace cuff
                             throw TypeError("map keys must be strings", CUFF_NODE(MapLiteral)->loc);
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(Index)
+                    CUFF_INDEX(Index, CUFF_RC.v)
+                    CUFF_INDEX(IndexK, CUFF_KC)
+                    CUFF_VM_FAST(Index2)
                     {
                         const Value &target = CUFF_RB.v;
-                        const Value &index = CUFF_RC.v;
-                        if (CUFF_LIKELY(target.isList() && index.isNumber()))
-                            if (const Value *item = itemAt(*target.asList(), index.asNumber()); CUFF_LIKELY(item != nullptr))
-                            {
-                                CUFF_RA.v.putOwned(*item);
-                                CUFF_VM_NEXT();
-                            }
-                        {
-                            Value v = indexInto(target, index, CUFF_NODE(IndexAccess)->loc);
-                            CUFF_RA.v = std::move(v);
-                        }
+                        const Value &first = CUFF_RC.v;
+                        const Value &second = regs[i->x].v;
+                        if (CUFF_LIKELY(target.isList() && first.isNumber() && second.isNumber()))
+                            if (const Value *row = itemAt(*target.asList(), first.asNumber()); CUFF_LIKELY(row != nullptr && row->isList()))
+                                if (const Value *item = itemAt(*row->asList(), second.asNumber()); CUFF_LIKELY(item != nullptr))
+                                {
+                                    CUFF_RA.v.put(*item);
+                                    CUFF_VM_NEXT();
+                                }
+                        CUFF_SAVE();
+                        indexTwice(CUFF_RA.v, target, first, second, *CUFF_NODE(IndexAccess));
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(Slice)
@@ -4882,27 +5313,24 @@ namespace cuff
                     }
 
                     // ---- objects ----
-                    CUFF_VM_CASE(GetField)
+                    CUFF_VM_FAST(GetField)
                     {
                         const Value &target = CUFF_RB.v;
                         bc::FieldCache &cache = P->fieldCaches[static_cast<size_t>(i->c)];
                         if (CUFF_LIKELY(target.isObject()))
                         {
                             const ObjectData &o = *target.asObject();
-                            if (CUFF_LIKELY(o.cls->serial == cache.serial))
+                            if (CUFF_LIKELY(o.cls.get() == cache.cls))
                             {
-                                const ClassInfo::Field &f = o.cls->fields[cache.index];
-                                if (CUFF_LIKELY(!f.isPrivate || fr->owner == f.declaredIn))
-                                {
-                                    CUFF_RA.v.putOwned(o.fields[cache.index]);
-                                    CUFF_VM_NEXT();
-                                }
+                                CUFF_RA.v.put(o.fields[cache.index]);
+                                CUFF_VM_NEXT();
                             }
                         }
+                        CUFF_SAVE();
                         getFieldSlow(CUFF_RA.v, target, *CUFF_NODE(MemberAccess), fr->owner, cache);
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(SetField)
+                    CUFF_VM_FAST(SetField)
                     {
                         const Value &holder = CUFF_RA.v;
                         Value &src = CUFF_RB.v;
@@ -4910,17 +5338,13 @@ namespace cuff
                         if (CUFF_LIKELY(holder.isObject()))
                         {
                             ObjectData &o = *holder.asObject();
-                            if (CUFF_LIKELY(o.cls->serial == cache.serial))
+                            if (CUFF_LIKELY(o.cls.get() == cache.cls && fits(cache.type, src)))
                             {
-                                const ClassInfo::Field &f = o.cls->fields[cache.index];
-                                if (CUFF_LIKELY(!f.isConstant && (!f.isPrivate || fr->owner == f.declaredIn) &&
-                                                (f.typeKind == 0 || isKind(src, f.typeKind))))
-                                {
-                                    CUFF_TAKE(o.fields[cache.index], src, i->x & bc::kMoveSource);
-                                    CUFF_VM_NEXT();
-                                }
+                                CUFF_TAKE(o.fields[cache.index], src, i->x & bc::kMoveSource);
+                                CUFF_VM_NEXT();
                             }
                         }
+                        CUFF_SAVE();
                         {
                             Value v;
                             CUFF_TAKE(v, src, i->x & bc::kMoveSource);
@@ -4942,14 +5366,21 @@ namespace cuff
                     {
                         const uint32_t id = static_cast<uint32_t>(i->c);
                         Reg *base = &CUFF_RA;
+                        CUFF_CLEAR_LITTER();
                         if (CUFF_LIKELY(id < userById_.size() && userById_[id].decl != nullptr))
                         {
                             UserFn &fn = userById_[id];
                             Proto *p = fn.proto;
                             if (CUFF_UNLIKELY(!p || !p->ready))
                                 p = fn.proto = protoOf(*fn.decl);
-                            if (invoke(*fr, p, base, static_cast<uint32_t>(i->b), &base->v, nullptr, fn.decl->name, i->x, CUFF_SITE_LOC))
-                                CUFF_LOAD_FRAME();
+                            Instr *const here = const_cast<Instr *>(i);
+                            const uint32_t argc = static_cast<uint32_t>(i->b);
+                            const Frame &caller = *fr;
+                            if (Frame *entered = invoke(*fr, p, base, argc, &base->v, nullptr, fn.decl->name, i->x, CUFF_SITE_LOC))
+                            {
+                                settleCall(caller, *here, fn);
+                                CUFF_ENTER_FRAME(entered, p);
+                            }
                             CUFF_VM_NEXT();
                         }
                         if (callOther(*fr, *i, id, base, &base->v))
@@ -4958,8 +5389,52 @@ namespace cuff
                             goto suspend;
                         CUFF_VM_NEXT();
                     }
+                    CUFF_VM_CASE(CallF)
+                    {
+                        Reg *base = &CUFF_RA;
+                        Proto *p = userById_[static_cast<size_t>(i->c)].settled;
+                        if (CUFF_UNLIKELY(!p || !p->ready))
+                        {
+                            p = settledAgain(userById_[static_cast<size_t>(i->c)]);
+                            if (!p)
+                            {
+                                become(const_cast<Instr &>(*i), Op::Call);
+                                ip = i;
+                                CUFF_VM_NEXT();
+                            }
+                        }
+                        CUFF_CLEAR_LITTER();
+                        if (i->x & bc::kCallTypes)
+                            checkParamTypes(*p, base, static_cast<uint32_t>(i->b), p->decl->name, CUFF_SITE_LOC);
+                        Frame *entered = enterCall(*fr, p, base, static_cast<uint32_t>(i->b), &base->v, nullptr, CUFF_SITE_LOC);
+                        CUFF_ENTER_FRAME(entered, p);
+                        CUFF_VM_NEXT();
+                    }
+                    CUFF_VM_CASE(CallN)
+                    {
+                        const NativeFn *fn = freeNatives_[static_cast<size_t>(i->c)];
+                        if (CUFF_UNLIKELY(!fn))
+                        {
+                            become(const_cast<Instr &>(*i), Op::Call);
+                            ip = i;
+                            CUFF_VM_NEXT();
+                        }
+                        if (callLibrary(*fn, &CUFF_RA, static_cast<uint32_t>(i->b), &CUFF_RA.v, CUFF_NODE(FunctionCall)->loc))
+                            CUFF_LOAD_FRAME();
+                        else if (CUFF_UNLIKELY(suspend_))
+                            goto suspend;
+                        CUFF_VM_NEXT();
+                    }
+                    CUFF_VM_CASE(CallC)
+                    {
+                        CUFF_CLEAR_LITTER();
+                        if (construct(*fr, *i, &CUFF_RA))
+                            CUFF_LOAD_FRAME();
+                        CUFF_VM_NEXT();
+                    }
                     CUFF_VM_CASE(CallW)
                     {
+                        CUFF_CLEAR_LITTER();
                         if (callWith(*fr, *i, &CUFF_RA, static_cast<uint32_t>(i->b)))
                             CUFF_LOAD_FRAME();
                         else if (CUFF_UNLIKELY(suspend_))
@@ -4971,32 +5446,38 @@ namespace cuff
                         Reg *base = &CUFF_RA;
                         const uint32_t argc = static_cast<uint32_t>(i->b);
                         bc::MethodCache &cache = P->methodCaches[static_cast<size_t>(i->c)];
-                        const ClassInfo::Method *m;
-                        if (CUFF_LIKELY(base->v.isObject() && base->v.asObject()->cls->serial == cache.serial))
+                        CUFF_CLEAR_LITTER();
+                        if (CUFF_LIKELY(base->v.isObject() && base->v.asObject()->cls.get() == cache.cls && cache.proto->ready))
                         {
-                            m = static_cast<const ClassInfo::Method *>(cache.method);
+                            Proto *p = cache.proto;
+                            const ClassInfo *owner = static_cast<const ClassInfo::Method *>(cache.method)->owner;
+                            if (cache.checkTypes)
+                                checkParamTypes(*p, base + 1, argc, p->decl->name, CUFF_SITE_LOC);
+                            Frame *entered = enterCall(*fr, p, base, argc, &base->v, owner, CUFF_SITE_LOC);
+                            CUFF_ENTER_FRAME(entered, p);
+                            CUFF_VM_NEXT();
                         }
-                        else
+                        const ClassInfo::Method *m = findMethodFor(*fr, *i, base->v, cache);
+                        if (!m)
                         {
-                            m = findMethodFor(*fr, *i, base, argc, cache);
-                            if (!m)
-                            {
-                                if (CUFF_UNLIKELY(suspend_))
-                                    goto suspend;
-                                CUFF_VM_NEXT();
-                            }
+                            if (callBuiltinMethod(*fr, *i, base, argc, cache))
+                                CUFF_LOAD_FRAME();
+                            else if (CUFF_UNLIKELY(suspend_))
+                                goto suspend;
+                            CUFF_VM_NEXT();
                         }
-                        if (CUFF_UNLIKELY(m->decl->isPrivate && m->owner != fr->owner))
-                            throwPrivateMethod(*fr, *i, *m);
                         Proto *p = cache.proto;
                         if (CUFF_UNLIKELY(!p->ready))
                             p = cache.proto = protoOf(*m->decl);
-                        if (invoke(*fr, p, base, argc, &base->v, m->owner, m->decl->name, i->x, CUFF_SITE_LOC))
-                            CUFF_LOAD_FRAME();
+                        if (!settledCall(*fr, *p, argc, i->x, cache.proven, cache.checkTypes))
+                            cache.cls = nullptr;
+                        if (Frame *entered = invoke(*fr, p, base, argc, &base->v, m->owner, m->decl->name, i->x, CUFF_SITE_LOC))
+                            CUFF_ENTER_FRAME(entered, p);
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(CallS)
                     {
+                        CUFF_CLEAR_LITTER();
                         if (callSuper(*fr, *i, &CUFF_RA, static_cast<uint32_t>(i->b)))
                             CUFF_LOAD_FRAME();
                         CUFF_VM_NEXT();
@@ -5031,9 +5512,9 @@ namespace cuff
                     }
                     // A frame's result is left in its first register, which is released last. What an `init` returns
                     // is not used: its call gives the object, and that is in the first register already.
-                    CUFF_VM_CASE(Ret)
+                    CUFF_VM_FAST(Ret)
                     {
-                        if (CUFF_LIKELY(fr->constructing == nullptr))
+                        if (CUFF_LIKELY(fr->flags.kind != bc::FrameKind::Construct))
                         {
                             Value &result = CUFF_RA.v;
                             if (&result != &regs[0].v)
@@ -5041,9 +5522,9 @@ namespace cuff
                         }
                         goto do_return;
                     }
-                    CUFF_VM_CASE(RetNil)
+                    CUFF_VM_FAST(RetNil)
                     {
-                        if (CUFF_LIKELY(fr->constructing == nullptr))
+                        if (CUFF_LIKELY(fr->flags.kind != bc::FrameKind::Construct))
                             regs[0].v.clear();
                         goto do_return;
                     }
@@ -5059,7 +5540,7 @@ namespace cuff
                         if (P->typedParams && i->x != 0 && CUFF_UNLIKELY(!isKind(cell.v, i->x)))
                             checkDefault(*fr, static_cast<uint32_t>(i->b), cell.v);
                         if (i->c)
-                            cell.meta = static_cast<uint32_t>(i->c);
+                            cell.meta() = static_cast<uint32_t>(i->c);
                         CUFF_VM_NEXT();
                     }
 
@@ -5074,7 +5555,7 @@ namespace cuff
                             CUFF_RB.v.setNumber(base[0].v.asNumber());
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(ForNext)
+                    CUFF_VM_FAST(ForNext)
                     {
                         Reg *base = &CUFF_RA;
                         const double at = base[0].v.asNumber();
@@ -5094,28 +5575,10 @@ namespace cuff
                         eachPrepare(&CUFF_RA, CUFF_RB.v, *CUFF_NODE(LoopStmt));
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(EachNext)
-                    {
-                        Reg *base = &CUFF_RA;
-                        bool more;
-                        {
-                            Value item;
-                            more = eachNext(base, item);
-                            if (more)
-                            {
-                                CUFF_TICK(CUFF_NODE(LoopStmt)->loc);
-                                if (i->x != 0 && CUFF_UNLIKELY(!isKind(item, i->x)))
-                                    checkLoopValue(*CUFF_NODE(LoopStmt), item);
-                                CUFF_RB.v.take(item);
-                            }
-                        }
-                        if (!more)
-                        {
-                            base[0].v.clear();
-                            ip += i->c;
-                        }
-                        CUFF_VM_NEXT();
-                    }
+                    CUFF_VM_FAST(EachNext)
+                    CUFF_EACH(ip += i->c, )
+                    CUFF_VM_FAST(EachLoop)
+                    CUFF_EACH(, ip += i->c)
 
                     // ---- statements ----
                     CUFF_VM_CASE(GlobalChk)
@@ -5125,13 +5588,13 @@ namespace cuff
                     }
                     CUFF_VM_CASE(Bridge)
                     {
-                        CUFF_RA.meta = bc::kMetaDeclared;
+                        CUFF_RA.meta() = bc::kMetaDeclared;
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(DefFunc)
                     {
                         const FunctionDecl &decl = *CUFF_NODE(FunctionDecl);
-                        if (fr->inFunction)
+                        if (fr->flags.inFunction)
                             throwNestedFunction(decl);
                         registerFunction(decl);
                         CUFF_VM_NEXT();
@@ -5160,8 +5623,21 @@ namespace cuff
                         collectionOp(*fr, *i, *CUFF_NODE(CollectionOpStmt));
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(ListPush)
+                    CUFF_VM_FAST(ListPush)
                     {
+                        CUFF_SAVE(); // making room can run out of memory
+                        if (CUFF_LIKELY(CUFF_RA.v.isList()))
+                        {
+                            ValueList &list = *CUFF_RA.v.asList();
+                            if (CUFF_LIKELY(!list.isConstant && list.items.size() < limits::kMaxCollectionItems))
+                            {
+                                if (i->x & bc::kMoveSource)
+                                    list.items.push_back(std::move(CUFF_RB.v));
+                                else
+                                    list.items.push_back(CUFF_RB.v);
+                                CUFF_VM_NEXT();
+                            }
+                        }
                         {
                             Value v;
                             CUFF_TAKE(v, CUFF_RB.v, i->x & bc::kMoveSource);
@@ -5169,20 +5645,21 @@ namespace cuff
                         }
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(SetIndex)
+                    CUFF_VM_FAST(SetIndex)
                     {
+                        const Value &target = CUFF_RA.v;
+                        const Value &index = CUFF_RB.v;
+                        if (CUFF_LIKELY(target.isList() && index.isNumber() && !target.asList()->isConstant))
+                            if (Value *item = itemAt(*target.asList(), index.asNumber()); CUFF_LIKELY(item != nullptr))
+                            {
+                                CUFF_TAKE(*item, CUFF_RC.v, i->x & bc::kMoveSource);
+                                CUFF_VM_NEXT();
+                            }
+                        CUFF_SAVE();
                         {
                             Value v;
                             CUFF_TAKE(v, CUFF_RC.v, i->x & bc::kMoveSource);
-                            const Value &target = CUFF_RA.v;
-                            const Value &index = CUFF_RB.v;
-                            Value *item = nullptr;
-                            if (CUFF_LIKELY(target.isList() && index.isNumber() && !target.asList()->isConstant))
-                                item = itemAt(*target.asList(), index.asNumber());
-                            if (CUFF_LIKELY(item != nullptr))
-                                *item = std::move(v);
-                            else
-                                writeIndex(target, index, std::move(v), CUFF_NODE(PlaceStep)->loc);
+                            writeIndex(target, index, std::move(v), CUFF_NODE(PlaceStep)->loc);
                         }
                         CUFF_VM_NEXT();
                     }
@@ -5194,7 +5671,7 @@ namespace cuff
                     }
                     CUFF_VM_CASE(RetChk)
                     {
-                        if (!fr->inFunction)
+                        if (!fr->flags.inFunction)
                             throwReturnValueOutsideFunction(CUFF_NODE(ReturnStmt)->loc);
                         CUFF_VM_NEXT();
                     }
@@ -5204,7 +5681,7 @@ namespace cuff
                     }
                     CUFF_VM_CASE(DynReset)
                     {
-                        for (size_t d = dynVars_.size(); d > fr->dynBase; --d)
+                        for (size_t d = dynVars_.size(), from = dynVarsFrom(*fr); d > from; --d)
                             if (dynVars_[d - 1].scope >= i->a && dynVars_[d - 1].scope <= i->b)
                                 dynVars_.erase(dynVars_.begin() + static_cast<std::ptrdiff_t>(d - 1));
                         CUFF_VM_NEXT();
@@ -5218,18 +5695,22 @@ namespace cuff
 
                 do_return:
                 {
-                    if (CUFF_UNLIKELY(fr->constructing != nullptr))
-                        fr->constructing->constructing = false;
-                    for (uint32_t k = P->numCells - 1; k != 0; --k)
-                        regs[k].v.clear();
-                    if (fr->counted)
-                        --callDepth_;
-                    if (CUFF_UNLIKELY(P->hasModuleUse) && dynVars_.size() > fr->dynBase)
-                        dynVars_.resize(fr->dynBase);
+                    if (CUFF_UNLIKELY(fr->flags.kind == bc::FrameKind::Construct))
+                        static_cast<ObjectData *>(fr->extra)->constructing = false;
+#ifdef CUFF_VM_CHECK
+                    for (uint32_t k = 1; k < P->numCells; ++k)
+                        if ((k < P->heldBegin || k >= P->heldEnd) && !regs[k].v.isPlain())
+                            throw InternalEngineError("a register that is not looked at holds a counted value");
+#endif
+                    for (Reg *cell = regs + P->heldBegin, *end = regs + P->heldEnd; cell < end; ++cell)
+                        cell->v.release();
+                    if (CUFF_UNLIKELY(P->hasModuleUse))
+                        dynVars_.resize(dynVarsFrom(*fr));
                     Value *ret = fr->ret;
                     const uint32_t segment = fr->segment;
-                    popFrame();
-                    const uint32_t below = frameCount_ ? top_->segment : 0;
+                    const uint32_t left = fr->number - 1;
+                    fr = popFrame(fr);
+                    const uint32_t below = left != 0 ? fr->segment : 0;
                     if (CUFF_UNLIKELY(below != segment))
                     {
                         curSeg_ = below;
@@ -5238,9 +5719,12 @@ namespace cuff
                     // Most calls ask for the result in the very register it is in.
                     if (ret != &regs[0].v)
                         ret->take(regs[0].v);
-                    if (frameCount_ == stopCount)
+                    if (left == stopCount)
                         return true;
-                    CUFF_LOAD_FRAME();
+                    ip = fr->ip;
+                    regs = fr->regs;
+                    P = fr->proto;
+                    consts = P->consts.data();
                     CUFF_VM_NEXT();
                 }
                 suspend:
@@ -5273,6 +5757,7 @@ namespace cuff
             }
 
 #undef CUFF_LOAD_FRAME
+#undef CUFF_ENTER_FRAME
 #undef CUFF_REG
 #undef CUFF_RA
 #undef CUFF_RB
@@ -5282,15 +5767,24 @@ namespace cuff
 #undef CUFF_NODE
 #undef CUFF_SITE_LOC
 #undef CUFF_TICK
-#undef CUFF_TAKE
+#undef CUFF_SAVE
+#undef CUFF_VM_LABEL
 #undef CUFF_VM_CASE
+#undef CUFF_VM_FAST
+#undef CUFF_VM_FORGET
 #undef CUFF_VM_NEXT
+#undef CUFF_CLEAR_LITTER
 #undef CUFF_ARITH
+#undef CUFF_ARITH_N
+#undef CUFF_JUMP_N
 #undef CUFF_COMPARE
 #undef CUFF_JUMP_IF
 #undef CUFF_JUMP_ORDERED
 #undef CUFF_JUMP_EQUAL
+#undef CUFF_EACH
+#undef CUFF_INDEX
         }
+#undef CUFF_TAKE
 
         void initModuleRoot()
         {
@@ -5343,16 +5837,20 @@ namespace cuff
             {
                 if (s->kind == StmtKind::FunctionDecl || s->kind == StmtKind::ClassDecl)
                     continue;
-                compiler_.compileStatement(*s, vars, program.source, proto);
+                const Reg *frame = freeCells();
+                compiler_.compileStatement(*s, vars, program.source, proto, frame);
+                if (CUFF_UNLIKELY(frame + proto.numCells > segEnd_)) // enterPlain starts another block of registers for it
+                    compiler_.compileStatement(*s, vars, program.source, proto, nullptr);
                 if (CUFF_UNLIKELY(config_.onCompiled != nullptr))
                     config_.onCompiled(proto);
                 Value ignored;
                 Frame *f = enterPlain(&proto, &ignored);
-                f->vars = &vars;
-                f->inFunction = inFunction;
-                f->isPure = pure;
+                f->extra = &vars;
+                f->flags.kind = bc::FrameKind::TopLevel;
+                f->flags.inFunction = inFunction;
+                f->flags.isPure = pure;
                 f->owner = owner;
-                runToEnd(frameCount_ - 1);
+                runToEnd(top_->number - 1);
             }
         }
 
@@ -5386,7 +5884,7 @@ namespace cuff
             Proto &p = *fr.proto;
             if (scope == 0 && p.kind == Proto::Kind::TopLevel)
             {
-                Reg *slot = fr.vars->slotFor(nameId);
+                Reg *slot = fr.vars()->slotFor(nameId);
                 slot->v = v;
                 setSlotMeta(*slot, meta);
                 return;
@@ -5396,17 +5894,17 @@ namespace cuff
             {
                 Reg &cell = cellAt(fr, it->second);
                 cell.v = v;
-                cell.meta = meta;
+                cell.meta() = meta;
                 return;
             }
-            for (size_t d = fr.dynBase; d < dynVars_.size(); ++d)
+            for (size_t d = dynVarsFrom(fr); d < dynVars_.size(); ++d)
                 if (dynVars_[d].nameId == nameId && dynVars_[d].scope == scope)
                 {
                     dynVars_[d].cell.v = v;
-                    dynVars_[d].cell.meta = meta;
+                    dynVars_[d].cell.meta() = meta;
                     return;
                 }
-            dynVars_.push_back(DynVar{nameId, scope, Reg{v, meta}});
+            dynVars_.push_back(DynVar{nameId, scope, Reg{v, meta}, fr.number});
         }
 
         void loadCustomModule(Frame &fr, const std::string &moduleName, const std::string &relPath, const SourceLocation &loc,
@@ -5493,7 +5991,7 @@ namespace cuff
             bc::VarTable moduleVars;
             try
             {
-                execProgram(program, moduleVars, fr.inFunction, fr.isPure, fr.owner);
+                execProgram(program, moduleVars, fr.flags.inFunction, fr.flags.isPure, fr.owner);
             }
             catch (CuffError &e)
             {
@@ -5503,8 +6001,8 @@ namespace cuff
             for (size_t k = 0; k < moduleVars.size(); ++k)
             {
                 const Reg &slot = *moduleVars.at(k);
-                if (slot.meta & bc::kMetaDeclared)
-                    importVariable(fr, scope, moduleVars.nameAt(k), slot.v, slot.meta);
+                if (slot.meta() & bc::kMetaDeclared)
+                    importVariable(fr, scope, moduleVars.nameAt(k), slot.v, slot.meta());
             }
             mark.committed = true;
         }

@@ -11,6 +11,7 @@
 #include "../engine/CuffEngine.h"
 #include "../engine/EngineOptionsCli.h"
 #include "Platform.h"
+#include "../engine/ProgramAllocator.h"
 #include "Repl.h"
 #include "Terminal.h"
 

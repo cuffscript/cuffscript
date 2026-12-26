@@ -8,7 +8,7 @@ cd /d "%~dp0"
 if not defined CXX set "CXX=g++"
 
 "%CXX%" -std=c++17 -Wall -Wextra -O2 -DNDEBUG -Wl,--stack,8388608 -s -static ^
-    -o cufffmt.exe main.cpp -lshell32
+    -o cufffmt.exe main.cpp
 
 if %ERRORLEVEL% NEQ 0 (
     echo Build failed.

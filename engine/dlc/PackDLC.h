@@ -429,7 +429,7 @@ namespace cuff
 
     inline void registerPackDLC(std::unordered_map<std::string, NativeFn> &reg)
     {
-        reg["pack_encode"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["pack_encode"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             using namespace packing;
             expectArgCount("pack_encode", args, 2, loc);
@@ -459,7 +459,7 @@ namespace cuff
             return Value::makeStr(std::move(out));
         };
 
-        reg["pack_decode"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["pack_decode"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             using namespace packing;
             expectArgRange("pack_decode", args, 2, 3, loc);
@@ -488,7 +488,7 @@ namespace cuff
             }
             if (format.single())
                 return decodeField("pack_decode", *format.begin(), at, true, 1, loc);
-            auto list = std::make_shared<ValueList>();
+            auto list = makeRef<ValueList>();
             list->items.reserve(format.values());
             size_t number = 0;
             for (const Field &field : format)
@@ -501,14 +501,14 @@ namespace cuff
             return Value::makeList(std::move(list));
         };
 
-        reg["pack_size"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["pack_size"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("pack_size", args, 1, loc);
             return Value::makeNumber(static_cast<double>(packing::Format("pack_size", args[0], loc).bytes()));
         };
 
         // `length` counts the characters of a str; data is measured in bytes.
-        reg["pack_length"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["pack_length"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("pack_length", args, 1, loc);
             return Value::makeNumber(static_cast<double>(BytesArg("pack_length", args, 0, loc).bytes().size()));

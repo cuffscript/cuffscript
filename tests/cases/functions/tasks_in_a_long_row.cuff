@@ -1,0 +1,39 @@
+note: Each task holds the one before it, first as an argument and then in its result: a row as long as this is let go
+note: without the machine's own stack growing with it.
+async func after(any earlier, number i) do:
+    return [earlier, i]
+end
+func row(number count) do:
+    any last = empty
+    loop repeat number i = 1 ~ count do: last = after(last, i) end
+    return last
+end
+
+any last = row(100000)
+any result = await last
+print(result[2], type_of(result[1]))
+last = empty
+result = empty
+print("a finished row is gone")
+
+note: In a list, a map and an object, and with every result asked for on the way.
+class Step do:
+    any before = empty
+    async func run(any earlier) do:
+        self.before = {"task": earlier}
+        any told = 0
+        if earlier isa Task do: told = await earlier end
+        return self
+    end
+end
+any step = empty
+loop repeat number i = 1 ~ 60000 do: step = Step().run(step) end
+any end_of_row = await step
+print(type_of(end_of_row), type_of(end_of_row.before["task"]))
+step = empty
+end_of_row = empty
+print("gone")
+
+note: A row that never ran, and the program ends in an error.
+any idle = row(100000)
+exit(0)

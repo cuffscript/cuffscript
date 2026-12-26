@@ -28,7 +28,7 @@ g++ -std=c++17 -I/path/to/cuffscript -o host host.cpp
 
 With Visual C++: `cl /EHsc /utf-8 /std:c++17 /I\path\to\cuffscript host.cpp` ([Building with MSVC](../contributing/building.md#building-with-msvc)).
 
-The headers compile without warnings under `-Wall -Wextra`, and under `/W4` with Visual C++. The engine uses exceptions internally, so build with exceptions enabled
+The headers compile without warnings under `-Wall -Wextra`, and under `/W4` with Visual C++. MinGW needs `-Wa,-mbig-obj` when it compiles them without optimization (`-O0`), and says "file too big" otherwise. The engine uses exceptions internally, so build with exceptions enabled
 (the default); it does not use RTTI-dependent features that need special flags.
 
 ## Input and output
@@ -196,7 +196,8 @@ from it and add the parts of its own device.
 
 ## Threads and stacks
 
-An `Engine` is not shared between threads; give each thread its own, and let go of an engine's values on that thread. Three pieces of
+An `Engine` is not shared between threads; give each thread its own, and copy and let go of an engine's values on that thread only
+([values and threads](../reference/cpp-api.md#memory)). Three pieces of
 state are shared by every `Engine` in the process, and all are locked, so engines on different threads need no further care:
 
 - the table of identifier names, which grows by every distinct name the process ever sees, so count it among the things a host limits if it
@@ -210,6 +211,14 @@ A program's own calls take frames in the engine's bytecode machine and no native
 a thread with a small stack (the tests do it on 256 KiB). The engine measures the stack it is really running on for the work that does
 nest inside it, and ends that with the catchable `E4-017` instead of overflowing (the tests run it on threads of 512 KiB and 1 MiB). See
 [Resource limits](../internals/resource-limits.md).
+
+## Memory for small blocks
+
+Running a script makes and drops many small blocks of memory, so the speed of `operator new` shows. A program that does little besides running
+scripts can include `engine/ProgramAllocator.h` in one of its source files, as `cuffc` and `cuffsh` do. It replaces the program's `operator new` and
+`operator delete`: blocks of up to 512 bytes on the thread that allocates first come from lists of free blocks, and everything else from `malloc`. The heap of
+Windows gains most by it. Memory for small blocks is used again but not given back to the system while the program runs, so a host that keeps running
+for other purposes may prefer its usual allocator. The header does nothing in a build with a sanitizer, on macOS and in 32-bit programs, and on Linux it leaves everything to `malloc` in a process whose address space is limited (`ulimit -v`), since it reserves 4 GiB of addresses.
 
 ## WebAssembly and npm
 

@@ -2,6 +2,7 @@
 
 #include "../common/Attributes.h"
 #include "../common/Limits.h"
+#include "../common/Ref.h"
 #include "../common/Text.h"
 #include "../regex/RegexEngine.h"
 #include "ClassModel.h"
@@ -23,6 +24,11 @@
 
 namespace cuff
 {
+
+    namespace bc
+    {
+        struct Reg;
+    }
 
     class Value;
     struct ValueList;
@@ -95,58 +101,45 @@ namespace cuff
         return "unknown";
     }
 
-    // A value is a tag and an eight-byte payload or a counted pointer. The tag is the ValueType, so type() is a
-    // cast. Numbers, booleans and `empty` hold no pointer, so copying, moving and dropping them is a few
-    // instructions with no call: that is the point of writing this by hand instead of using std::variant, whose
-    // copy, move and destructor are a visit per operation on every temporary an expression makes.
+    // A value is a tag and eight bytes: a number, a boolean, or a pointer to something counted (common/Ref.h). The tag is
+    // the ValueType, so type() is a cast. Copying, moving and dropping a value are a few instructions without a call:
+    // that is the point of writing this by hand instead of using std::variant, whose copy, move and destructor are a
+    // visit per operation on every temporary an expression makes.
     class Value
     {
     public:
-        using StrPtr = std::shared_ptr<const StrData>;
+        using StrPtr = Ref<const StrData>;
 
         Value() noexcept : tag_(ValueType::Empty) {}
 
-        Value(const Value &o) : tag_(o.tag_)
+        Value(const Value &o) noexcept : tag_(o.tag_)
         {
-            if (isPlain(tag_))
-                u_.bits = o.u_.bits;
-            else
-                copyCounted(o);
+            u_.bits = o.u_.bits;
+            retain();
         }
 
-        Value(Value &&o) noexcept : tag_(ValueType::Empty) { takeFrom(o); }
-
-        Value &operator=(const Value &o)
+        Value(Value &&o) noexcept : tag_(o.tag_)
         {
-            if (this != &o)
-            {
-                Value copy(o);
-                *this = std::move(copy);
-            }
+            u_.bits = o.u_.bits;
+            o.tag_ = ValueType::Empty;
+        }
+
+        Value &operator=(const Value &o) noexcept
+        {
+            put(o);
             return *this;
         }
 
         Value &operator=(Value &&o) noexcept
         {
-            if (this == &o)
-                return *this;
-            if (isPlain(tag_))
-            {
-                takeFrom(o);
-            }
-            else
-            {
-                // Take `o` first and let the old content go last: releasing it may free a structure that holds `o`.
-                Value old(std::move(*this));
-                takeFrom(o);
-            }
+            take(o);
             return *this;
         }
 
         ~Value()
         {
             if (!isPlain(tag_))
-                releaseCounted();
+                drop(tag_, u_.counted);
         }
 
         static Value makeEmpty() { return Value(); }
@@ -159,21 +152,10 @@ namespace cuff
         }
         static Value makeStr(std::string s)
         {
-            return makeStr(std::make_shared<StrData>(std::move(s))); // not a const object: binarySlow may add to it
+            return makeStr(StrPtr(new StrData(std::move(s)))); // not a const object: binarySlow may add to it
         }
-        static Value makeStr(StrPtr p)
-        {
-            Value v;
-            new (&v.u_.str) StrPtr(std::move(p));
-            v.tag_ = ValueType::Str;
-            return v;
-        }
-        static Value makeChar(unsigned char c)
-        {
-            if (c < 128)
-                return makeStr(asciiTable()[c]);
-            return makeStr(std::string(1, static_cast<char>(c)));
-        }
+        static Value makeStr(StrPtr p) { return Value(ValueType::Str, std::move(p)); }
+        static Value makeChar(unsigned char c);
         static Value makeBool(bool b)
         {
             Value v;
@@ -181,41 +163,14 @@ namespace cuff
             v.u_.bits = b ? 1 : 0;
             return v;
         }
-        static Value makeList(std::shared_ptr<ValueList> l)
-        {
-            Value v;
-            new (&v.u_.list) std::shared_ptr<ValueList>(std::move(l));
-            v.tag_ = ValueType::List;
-            return v;
-        }
-        static Value makeMap(std::shared_ptr<ValueMap> m)
-        {
-            Value v;
-            new (&v.u_.map) std::shared_ptr<ValueMap>(std::move(m));
-            v.tag_ = ValueType::Map;
-            return v;
-        }
-        static Value makeMatch(std::shared_ptr<MatchResult> m)
-        {
-            Value v;
-            new (&v.u_.match) std::shared_ptr<MatchResult>(std::move(m));
-            v.tag_ = ValueType::Match;
-            return v;
-        }
-        static Value makePattern(std::shared_ptr<const PatternData> p)
-        {
-            Value v;
-            new (&v.u_.pattern) std::shared_ptr<const PatternData>(std::move(p));
-            v.tag_ = ValueType::Pattern;
-            return v;
-        }
-        static Value makeObject(std::shared_ptr<ObjectData> o)
-        {
-            Value v;
-            new (&v.u_.object) std::shared_ptr<ObjectData>(std::move(o));
-            v.tag_ = ValueType::Object;
-            return v;
-        }
+        static Value makeList(Ref<ValueList> l) { return Value(ValueType::List, std::move(l)); }
+        static Value makeMap(Ref<ValueMap> m) { return Value(ValueType::Map, std::move(m)); }
+        // For a host: the value and the pointer it keeps are the same list or map.
+        static Value makeList(std::shared_ptr<ValueList> l);
+        static Value makeMap(std::shared_ptr<ValueMap> m);
+        static Value makeMatch(Ref<MatchResult> m) { return Value(ValueType::Match, std::move(m)); }
+        static Value makePattern(Ref<const PatternData> p) { return Value(ValueType::Pattern, std::move(p)); }
+        static Value makeObject(Ref<ObjectData> o) { return Value(ValueType::Object, std::move(o)); }
         ValueType type() const { return tag_; }
 
         bool isEmpty() const { return tag_ == ValueType::Empty; }
@@ -228,105 +183,85 @@ namespace cuff
         bool isPattern() const { return tag_ == ValueType::Pattern; }
         bool isObject() const { return tag_ == ValueType::Object; }
 
-        // The accessors trust the caller to have asked for the right type, as every call site does; a builds
+        // The accessors trust the caller to have asked for the right type, as every call site does; a build
         // without NDEBUG (the sanitizer runs) checks it.
         double asNumber() const { expect(ValueType::Number); return u_.num; }
         const std::string &asStr() const { expect(ValueType::Str); return u_.str->text(); }
         const StrData &asStrData() const { expect(ValueType::Str); return *u_.str; }
         const StrPtr &asStrPtr() const { expect(ValueType::Str); return u_.str; }
         bool asBool() const { expect(ValueType::Boolean); return u_.bits != 0; }
-        const std::shared_ptr<ValueList> &asList() const { expect(ValueType::List); return u_.list; }
-        const std::shared_ptr<ValueMap> &asMap() const { expect(ValueType::Map); return u_.map; }
-        const std::shared_ptr<MatchResult> &asMatch() const { expect(ValueType::Match); return u_.match; }
-        const std::shared_ptr<const PatternData> &asPattern() const { expect(ValueType::Pattern); return u_.pattern; }
-        const std::shared_ptr<ObjectData> &asObject() const { expect(ValueType::Object); return u_.object; }
+        const Ref<ValueList> &asList() const { expect(ValueType::List); return u_.list; }
+        const Ref<ValueMap> &asMap() const { expect(ValueType::Map); return u_.map; }
+        const Ref<MatchResult> &asMatch() const { expect(ValueType::Match); return u_.match; }
+        const Ref<const PatternData> &asPattern() const { expect(ValueType::Pattern); return u_.pattern; }
+        const Ref<ObjectData> &asObject() const { expect(ValueType::Object); return u_.object; }
 
         Value takeOut()
         {
             return std::move(*this);
         }
 
-        // The three below are for the machine's registers and a program's variables: places that no structure
-        // owns, so the old content can be let go before the new one arrives, which the assignment operators cannot
-        // assume. `o` may be this very value (`x = x` compiles to a register stored into itself), and then nothing
-        // changes; the test for that is only made where it matters, off the path that numbers take.
-
-        // Moves `o` here and leaves it empty.
+        // Moves `o` here and leaves it empty. The old content is let go last, when this value is already the new one:
+        // releasing it may free a structure that holds `o`, and `o` may be this very value (`x = x` compiles to a
+        // register stored into itself), which then stays as it is.
         CUFF_ALWAYS_INLINE void take(Value &o) noexcept
         {
-            if (isPlain(o.tag_))
-            {
-                const ValueType tag = o.tag_;
-                const uint64_t bits = o.u_.bits;
-                if (!isPlain(tag_))
-                    releaseCounted();
-                o.tag_ = ValueType::Empty;
-                tag_ = tag;
-                u_.bits = bits;
-                return;
-            }
-            if (this == &o)
-                return;
-            if (!isPlain(tag_))
-                releaseCounted();
-            takeFrom(o);
+            const ValueType tag = o.tag_;
+            const uint64_t bits = o.u_.bits;
+            o.tag_ = ValueType::Empty;
+            replace(tag, bits);
         }
 
-        // Copies `o` here.
+        // Copies `o` here. The old content may be what holds `o`, or `o` itself.
         CUFF_ALWAYS_INLINE void put(const Value &o) noexcept
         {
-            if (!isPlain(tag_))
-            {
-                if (this == &o)
-                    return;
-                releaseCounted();
-            }
-            tag_ = o.tag_;
-            if (isPlain(tag_))
-                u_.bits = o.u_.bits;
-            else
-                copyCounted(o);
-        }
-
-        // Copies `o` here when the old content may be what holds `o`: an item of the list, or a field of the object,
-        // that this register is about to stop referring to.
-        CUFF_ALWAYS_INLINE void putOwned(const Value &o) noexcept
-        {
-            if (isPlain(o.tag_))
-            {
-                const ValueType tag = o.tag_;
-                const uint64_t bits = o.u_.bits;
-                if (!isPlain(tag_))
-                    releaseCounted();
-                tag_ = tag;
-                u_.bits = bits;
-                return;
-            }
-            Value copy(o);
-            take(copy);
+            o.retain();
+            replace(o.tag_, o.u_.bits);
         }
 
         // Writes a plain value over this one. The machine does this on every arithmetic step, where a temporary
         // and an assignment would cost a move each.
-        void setNumber(double d) noexcept
+        CUFF_ALWAYS_INLINE void setNumber(double d) noexcept
         {
-            if (!isPlain(tag_))
-                releaseCounted();
+            if (CUFF_UNLIKELY(!isPlain(tag_)))
+                clear();
             tag_ = ValueType::Number;
             u_.num = d;
         }
-        void setBool(bool b) noexcept
+        // The same where the old content is known to be plain.
+        CUFF_ALWAYS_INLINE void setNumberOverPlain(double d) noexcept
         {
-            if (!isPlain(tag_))
-                releaseCounted();
+            tag_ = ValueType::Number;
+            u_.num = d;
+        }
+        // Copies a plain value over a plain one.
+        CUFF_ALWAYS_INLINE void putPlain(const Value &o) noexcept
+        {
+            tag_ = o.tag_;
+            u_.bits = o.u_.bits;
+        }
+        CUFF_ALWAYS_INLINE void setBool(bool b) noexcept
+        {
+            if (CUFF_UNLIKELY(!isPlain(tag_)))
+                clear();
             tag_ = ValueType::Boolean;
             u_.bits = b ? 1 : 0;
         }
-        void clear() noexcept
+        CUFF_ALWAYS_INLINE void clear() noexcept
+        {
+            const ValueType old = tag_;
+            tag_ = ValueType::Empty;
+            if (!isPlain(old))
+                drop(old, u_.counted);
+        }
+
+        bool isPlain() const { return isPlain(tag_); }
+
+        // For a register that is done with: lets go of what is counted, and leaves a number or a boolean where it is.
+        CUFF_ALWAYS_INLINE void release() noexcept
         {
             if (!isPlain(tag_))
-                releaseCounted();
-            tag_ = ValueType::Empty;
+                clear();
         }
 
         bool truthy() const;
@@ -349,16 +284,35 @@ namespace cuff
             return t <= ValueType::Boolean;
         }
 
-        // Makes this value what `o` is and leaves `o` empty. This value must hold nothing that needs releasing.
-        void takeFrom(Value &o) noexcept
+        template <typename T>
+        Value(ValueType tag, Ref<T> &&r) noexcept : tag_(tag)
         {
-            tag_ = o.tag_;
-            if (isPlain(tag_))
-                u_.bits = o.u_.bits;
-            else
-                moveCounted(o);
-            o.tag_ = ValueType::Empty;
+            new (static_cast<void *>(&u_)) Ref<T>(std::move(r));
         }
+
+        CUFF_ALWAYS_INLINE void retain() const noexcept
+        {
+            if (!isPlain(tag_))
+                ++u_.counted->refs;
+        }
+
+        CUFF_ALWAYS_INLINE void replace(ValueType tag, uint64_t bits) noexcept
+        {
+            const ValueType oldTag = tag_;
+            const Counted *const old = u_.counted;
+            tag_ = tag;
+            u_.bits = bits;
+            if (!isPlain(oldTag))
+                drop(oldTag, old);
+        }
+
+        CUFF_ALWAYS_INLINE static void drop(ValueType tag, const Counted *p) noexcept
+        {
+            if (--p->refs == 0)
+                destroy(tag, p);
+        }
+
+        static void destroy(ValueType tag, const Counted *p) noexcept;
 
         void expect([[maybe_unused]] ValueType t) const
         {
@@ -367,84 +321,50 @@ namespace cuff
 #endif
         }
 
+        // What is counted begins with its Counted, so `counted` is the pointer inside each of the Refs below it.
         union Payload
         {
             uint64_t bits;
             double num;
+            const Counted *counted;
             StrPtr str;
-            std::shared_ptr<ValueList> list;
-            std::shared_ptr<ValueMap> map;
-            std::shared_ptr<MatchResult> match;
-            std::shared_ptr<const PatternData> pattern;
-            std::shared_ptr<ObjectData> object;
+            Ref<ValueList> list;
+            Ref<ValueMap> map;
+            Ref<MatchResult> match;
+            Ref<const PatternData> pattern;
+            Ref<ObjectData> object;
             Payload() : bits(0) {}
             ~Payload() {}
         };
 
-        // The counted types. Out of line, because the plain types never come here.
-        CUFF_NOINLINE void copyCounted(const Value &o)
-        {
-            switch (tag_)
-            {
-            case ValueType::Str: new (&u_.str) StrPtr(o.u_.str); break;
-            case ValueType::List: new (&u_.list) std::shared_ptr<ValueList>(o.u_.list); break;
-            case ValueType::Map: new (&u_.map) std::shared_ptr<ValueMap>(o.u_.map); break;
-            case ValueType::Match: new (&u_.match) std::shared_ptr<MatchResult>(o.u_.match); break;
-            case ValueType::Pattern: new (&u_.pattern) std::shared_ptr<const PatternData>(o.u_.pattern); break;
-            case ValueType::Object: new (&u_.object) std::shared_ptr<ObjectData>(o.u_.object); break;
-            default: break;
-            }
-        }
-
-        CUFF_NOINLINE void moveCounted(Value &o) noexcept
-        {
-            switch (tag_)
-            {
-            case ValueType::Str: new (&u_.str) StrPtr(std::move(o.u_.str)); o.u_.str.~StrPtr(); break;
-            case ValueType::List: new (&u_.list) std::shared_ptr<ValueList>(std::move(o.u_.list)); o.u_.list.~shared_ptr(); break;
-            case ValueType::Map: new (&u_.map) std::shared_ptr<ValueMap>(std::move(o.u_.map)); o.u_.map.~shared_ptr(); break;
-            case ValueType::Match: new (&u_.match) std::shared_ptr<MatchResult>(std::move(o.u_.match)); o.u_.match.~shared_ptr(); break;
-            case ValueType::Pattern:
-                new (&u_.pattern) std::shared_ptr<const PatternData>(std::move(o.u_.pattern));
-                o.u_.pattern.~shared_ptr();
-                break;
-            case ValueType::Object: new (&u_.object) std::shared_ptr<ObjectData>(std::move(o.u_.object)); o.u_.object.~shared_ptr(); break;
-            default: break;
-            }
-        }
-
-        CUFF_NOINLINE void releaseCounted() noexcept
-        {
-            switch (tag_)
-            {
-            case ValueType::Str: u_.str.~StrPtr(); break;
-            case ValueType::List: u_.list.~shared_ptr(); break;
-            case ValueType::Map: u_.map.~shared_ptr(); break;
-            case ValueType::Match: u_.match.~shared_ptr(); break;
-            case ValueType::Pattern: u_.pattern.~shared_ptr(); break;
-            case ValueType::Object: u_.object.~shared_ptr(); break;
-            default: break;
-            }
-        }
-
         ValueType tag_;
+        uint32_t note_; // room that eight-byte alignment leaves; only a register (bc::Reg) keeps something there
         Payload u_;
 
-        static const std::vector<StrPtr> &asciiTable()
-        {
-            static const std::vector<StrPtr> table = []
-            {
-                std::vector<StrPtr> t;
-                t.reserve(128);
-                for (int i = 0; i < 128; ++i)
-                    t.push_back(std::make_shared<StrData>(std::string(1, static_cast<char>(i))));
-                return t;
-            }();
-            return table;
-        }
+        friend struct bc::Reg;
     };
 
-    struct ValueList
+    static_assert(sizeof(Value) == 16, "a tag and eight bytes");
+
+    // The arguments of a call to a library function. They are the machine's registers, so a call copies nothing; the
+    // function may take values out of them, and they are let go when it returns.
+    class Arguments
+    {
+    public:
+        Arguments(Value *first, size_t count) : first_(first), count_(count) {}
+
+        size_t size() const { return count_; }
+        bool empty() const { return count_ == 0; }
+        Value &operator[](size_t i) const { return first_[i]; }
+        Value *begin() const { return first_; }
+        Value *end() const { return first_ + count_; }
+
+    private:
+        Value *first_;
+        size_t count_;
+    };
+
+    struct ValueList : Counted
     {
         std::vector<Value> items;
         CycleLink cycles;
@@ -452,7 +372,7 @@ namespace cuff
         bool isConstant = false;
 
         ValueList() { cycles.enter(this, CycleLink::List); }
-        ValueList(const ValueList &o) : items(o.items), isConstant(o.isConstant) { cycles.enter(this, CycleLink::List); }
+        ValueList(const ValueList &o) : Counted(), items(o.items), isConstant(o.isConstant) { cycles.enter(this, CycleLink::List); }
         ValueList &operator=(const ValueList &o)
         {
             items = o.items;
@@ -470,12 +390,12 @@ namespace cuff
     // its value is let go, and its position is noted. The arrays are closed up when the gaps reach half of them, and
     // before anything reads the arrays themselves (keys(), values(), a copy), so whoever reads them sees no gap. A
     // loop that removes every key is then linear, where closing up at each removal made it quadratic.
-    class ValueMap
+    class ValueMap : public Counted
     {
     public:
         ValueMap() { cycles.enter(this, CycleLink::Map); }
         ValueMap(const ValueMap &o)
-            : order_(compacted(o).order_), values_(o.values_), hashes_(o.hashes_), slots_(o.slots_)
+            : Counted(), order_(compacted(o).order_), values_(o.values_), hashes_(o.hashes_), slots_(o.slots_)
         {
             cycles.enter(this, CycleLink::Map);
         }
@@ -744,21 +664,25 @@ namespace cuff
     // An instance of a class. The fields are in the order of ClassInfo::fields. `origin` is what the engine keeps
     // behind an object of one of its own classes: on an Error that stands for an error the engine raised, that
     // error, so that `fail` can raise it again unchanged; on a Task, the task.
-    struct ObjectData
+    struct ObjectData : Counted
     {
-        std::shared_ptr<const ClassInfo> cls;
+        Ref<const ClassInfo> cls;
         std::vector<Value> fields;
         std::shared_ptr<void> origin;
-        // A value that `origin` keeps for this object, outside its fields: a task's result. The search for cycles
-        // looks through it as through a field, so that a task whose result refers back to the object that keeps its
-        // Task is freed like any cycle. Only the object made with the task has it, never a copy: two objects that
-        // both reported it would count one reference twice.
-        Value *held = nullptr;
+        // What `origin` keeps for this object, outside its fields: a task's result. It is looked through as the fields
+        // are, by the search for cycles (a task whose result refers back to the object that keeps its Task is freed like
+        // any cycle) and by the taking apart of deep values. Only the object made with the task has it, never a copy:
+        // two objects that both reported it would count one reference twice.
+        std::vector<Value> *held = nullptr;
         CycleLink cycles;
         bool constructing = false; // true while its `init` runs: only then may a `constant` field be given its value
 
         ObjectData() { cycles.enter(this, CycleLink::Object); }
-        ObjectData(const ObjectData &o) : cls(o.cls), fields(o.fields), origin(o.origin), constructing(o.constructing)
+        ObjectData(const Ref<ClassInfo> &cls_, const std::vector<Value> &fields_) : cls(cls_), fields(fields_)
+        {
+            cycles.enter(this, CycleLink::Object);
+        }
+        ObjectData(const ObjectData &o) : Counted(), cls(o.cls), fields(o.fields), origin(o.origin), constructing(o.constructing)
         {
             cycles.enter(this, CycleLink::Object);
         }
@@ -772,6 +696,9 @@ namespace cuff
             return *this;
         }
         ~ObjectData();
+
+        // The values that go with this object: what it alone holds of its origin, which has them in place of fields.
+        std::vector<Value> &ownValues() { return held && origin.use_count() == 1 ? *held : fields; }
     };
 
     // What a message calls the type of a value: an object goes by the name of its class, as type_of() has it.
@@ -844,7 +771,7 @@ namespace cuff
         return hook;
     }
 
-    struct MatchResult
+    struct MatchResult : Counted
     {
         bool matched = false;
         std::string wholeMatch;
@@ -857,11 +784,11 @@ namespace cuff
     // so a container takes what it holds apart before its members are destroyed. This runs in destructors, often
     // when memory has just run out, so it allocates nothing: the way back up from a container is kept in the slot
     // its child was taken from (the last one, which is then dropped), as in the pointer-reversing tree walks.
-    inline bool holdsOtherValues(const Value &v) { return v.isList() || v.isMap() || v.isObject(); }
-
     // True for a list, map or object that this value alone refers to: destroying the value destroys it.
     inline bool solelyHeld(const Value &v)
     {
+        if (v.type() <= ValueType::Str)
+            return false;
         if (v.isList())
             return v.asList().use_count() == 1;
         if (v.isMap())
@@ -875,7 +802,7 @@ namespace cuff
             return v.asList()->items;
         if (v.isMap())
             return v.asMap()->valuesForTeardown();
-        return v.asObject()->fields;
+        return v.asObject()->ownValues();
     }
 
     inline void dismantleValues(std::vector<Value> &items) noexcept
@@ -939,7 +866,7 @@ namespace cuff
     inline ObjectData::~ObjectData()
     {
         cycles.leave();
-        dismantleValues(fields);
+        dismantleValues(ownValues());
     }
 
     // ---- cycles ---------------------------------------------------------------------------------------------------
@@ -1024,6 +951,18 @@ namespace cuff
         {
             enabled_ = on;
             untilDue_ = on ? limit_ : SIZE_MAX;
+        }
+
+        // The text of one ASCII character, made when first asked for. Each engine has its own, since a count is not safe
+        // to share between engines that run on different threads.
+        const Ref<const StrData> &asciiText(unsigned char c)
+        {
+            if (!ascii_)
+                ascii_ = std::make_unique<Ref<const StrData>[]>(128);
+            Ref<const StrData> &text = ascii_[c];
+            if (!text)
+                text = Ref<const StrData>(new StrData(std::string(1, static_cast<char>(c))));
+            return text;
         }
 
         size_t tracked() const { return live_; }
@@ -1160,8 +1099,9 @@ namespace cuff
             for (const Value &v : valuesOf(entry))
                 visit(v);
             if ((entry & kKindMask) == CycleLink::Object)
-                if (const Value *held = static_cast<ObjectData *>(reinterpret_cast<void *>(entry & ~kKindMask))->held)
-                    visit(*held);
+                if (const std::vector<Value> *held = static_cast<ObjectData *>(reinterpret_cast<void *>(entry & ~kKindMask))->held)
+                    for (const Value &v : *held)
+                        visit(v);
         }
 
         static std::vector<Value> &valuesOf(uintptr_t entry)
@@ -1291,7 +1231,8 @@ namespace cuff
                     for (Value &v : o.fields)
                         doomed.push_back(std::move(v));
                     if (o.held)
-                        doomed.push_back(std::move(*o.held));
+                        for (Value &v : *o.held)
+                            doomed.push_back(std::move(v));
                     break;
                 }
                 }
@@ -1299,6 +1240,7 @@ namespace cuff
             return freed;
         }
 
+        std::unique_ptr<Ref<const StrData>[]> ascii_;
         std::vector<uintptr_t> slots_; // a list, map or object and which it is; or the next free place
         uint32_t free_ = 0;            // the first free place, plus one
         uint16_t id_ = 0;
@@ -1328,6 +1270,45 @@ namespace cuff
     {
         if (slotLow | slotHigh)
             CycleHeap::leave(*this);
+    }
+
+    // Out of line: only the last reference to something comes here.
+    CUFF_NOINLINE inline void Value::destroy(ValueType tag, const Counted *p) noexcept
+    {
+        switch (tag)
+        {
+        case ValueType::Str:
+            Ref<const StrData>::dispose(static_cast<const StrData *>(p));
+            break;
+        case ValueType::List:
+            Ref<const ValueList>::dispose(static_cast<const ValueList *>(p));
+            break;
+        case ValueType::Map:
+            Ref<const ValueMap>::dispose(static_cast<const ValueMap *>(p));
+            break;
+        case ValueType::Match:
+            Ref<const MatchResult>::dispose(static_cast<const MatchResult *>(p));
+            break;
+        case ValueType::Pattern:
+            Ref<const PatternData>::dispose(static_cast<const PatternData *>(p));
+            break;
+        case ValueType::Object:
+            Ref<const ObjectData>::dispose(static_cast<const ObjectData *>(p));
+            break;
+        default:
+            break;
+        }
+    }
+
+    inline Value Value::makeList(std::shared_ptr<ValueList> l) { return makeList(Ref<ValueList>::adopt(std::move(l))); }
+    inline Value Value::makeMap(std::shared_ptr<ValueMap> m) { return makeMap(Ref<ValueMap>::adopt(std::move(m))); }
+
+    // A text of one byte. An engine keeps those of ASCII, which programs that go through texts make over and over.
+    inline Value Value::makeChar(unsigned char c)
+    {
+        if (CycleHeap *books = CycleHeap::active(); books && c < 128)
+            return makeStr(books->asciiText(c));
+        return makeStr(std::string(1, static_cast<char>(c)));
     }
 
     inline bool Value::truthy() const
@@ -1572,7 +1553,7 @@ namespace cuff
         {
             size_t operator()(const std::pair<const void *, const void *> &p) const
             {
-                return std::hash<const void *>()(p.first) * 1099511628211ULL ^ std::hash<const void *>()(p.second);
+                return static_cast<size_t>(std::hash<const void *>()(p.first) * 1099511628211ULL ^ std::hash<const void *>()(p.second));
             }
         };
 

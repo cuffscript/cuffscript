@@ -264,12 +264,30 @@ namespace
         check(took >= 0.29, "and no more than 32 are under way at once: " + std::to_string(took) + " s");
     }
 #endif
+
+    // A row of tasks, each an argument of the next, that is let go with the engine or by an error before any of it ran:
+    // not one inside the other, which would take as much of the machine's stack as the row is long.
+    void longRowTests()
+    {
+        const std::string row = "async func after(any earlier) do: return [earlier] end\n"
+                                "class Step do:\n    async func run(any earlier) do: return [self, earlier] end\nend\n"
+                                "any last = empty\nany step = empty\n"
+                                "loop repeat number i = 1 ~ 100000 do:\n    last = after(last)\n    step = Step().run(step)\nend\n";
+        for (const char *end : {"fail \"stop\"\n", "exit(0)\n", ""})
+        {
+            Engine engine;
+            const Engine::Outcome r = engine.run(row + end);
+            check(r.success || r.exited || r.error.find("stop") != std::string::npos, "a long row of tasks is made: " + r.error.substr(0, 200));
+            check(engine.run("last = empty\nstep = empty\n").success, "and let go");
+        }
+    }
 }
 
 int main()
 {
     budgetTests();
     engineAfterFailureTests();
+    longRowTests();
     hostCallTests();
 #if !defined(_WIN32)
     networkOverlapTests();

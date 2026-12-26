@@ -70,5 +70,19 @@ run() or_else as Error e do:
     show(e)
 end
 
+note: several can await a task that failed, while it runs and afterwards: each has a backtrace of its own
+async func through(any task) do:
+    return await task
+end
+any failing = work(0)
+any one = through(failing)
+any two = through(failing)
+loop each any task in [one, two, failing, failing] do:
+    any got = await task or_else as Error e do:
+        print(e.code, length(e.backtrace))
+        show(e)
+    end
+end
+
 note: an Error made by the program has none until it is raised
 print(length(Error("made").backtrace))

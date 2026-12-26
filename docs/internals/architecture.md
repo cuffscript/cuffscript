@@ -89,7 +89,7 @@ runs, so classes, like functions, are known to the whole program. Registering bu
 the fields in layout order with the parent's first, and the methods with the inherited ones already merged in, so that a lookup
 is one hash probe whatever the depth of inheritance. Names are the numbers from the `NameInterner`.
 
-An object is a `shared_ptr` to its class and a vector of field values, so it is shared the way a list is. Making one allocates it,
+An object is a pointer to its class and a vector of field values, so it is shared the way a list is. Making one allocates it,
 works out the default of every field from the oldest ancestor down, and runs the nearest `init`. A method call runs the method's
 function with `self` bound to the object and with the class that *wrote* the method remembered, because `private` and `super`
 start from that class and not from the class of the object. Inside a `with` block a name is looked up in the innermost object's

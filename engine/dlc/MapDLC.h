@@ -7,52 +7,52 @@ namespace cuff
 
     inline void registerMapDLC(std::unordered_map<std::string, NativeFn> &reg)
     {
-        reg["map_keys"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["map_keys"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("map_keys", args, 1, loc);
             const ValueMap &m = expectMap("map_keys", args, 0, loc);
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
             out->items.reserve(m.size());
             for (const auto &k : m.keys())
                 out->items.push_back(Value::makeStr(k));
             return Value::makeList(std::move(out));
         };
-        reg["map_values"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["map_values"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("map_values", args, 1, loc);
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
             out->items = expectMap("map_values", args, 0, loc).values();
             return Value::makeList(std::move(out));
         };
-        reg["map_has_key"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["map_has_key"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("map_has_key", args, 2, loc);
             const ValueMap &m = expectMap("map_has_key", args, 0, loc);
             expectStr("map_has_key", args, 1, loc);
             return Value::makeBool(m.has(args[1].asStrData()));
         };
-        reg["map_entries"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["map_entries"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("map_entries", args, 1, loc);
             const ValueMap &m = expectMap("map_entries", args, 0, loc);
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
             out->items.reserve(m.size());
             for (size_t i = 0; i < m.size(); ++i)
             {
-                auto pair = std::make_shared<ValueList>();
+                auto pair = makeRef<ValueList>();
                 pair->items.push_back(Value::makeStr(m.keys()[i]));
                 pair->items.push_back(m.values()[i]);
                 out->items.push_back(Value::makeList(std::move(pair)));
             }
             return Value::makeList(std::move(out));
         };
-        reg["map_merge"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["map_merge"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("map_merge", args, 2, loc);
             const ValueMap &a = expectMap("map_merge", args, 0, loc);
             const ValueMap &b = expectMap("map_merge", args, 1, loc);
             ensureItemCount(a.size() + b.size(), loc);
-            auto out = std::make_shared<ValueMap>();
+            auto out = makeRef<ValueMap>();
             out->reserve(a.size() + b.size());
             for (size_t i = 0; i < a.size(); ++i)
                 out->set(a.keys()[i], a.values()[i]);

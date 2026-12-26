@@ -4,6 +4,7 @@
 #include "RegexMatcher.h"
 #include "../common/CuffError.h"
 #include "../common/Limits.h"
+#include "../common/Ref.h"
 #include "../common/SourceText.h"
 #include <algorithm>
 #include <chrono>
@@ -529,7 +530,7 @@ namespace cuff
 
     // The value behind a `pattern`: the compiled form plus the source text and flags it was written with. A
     // pattern is immutable and shared, so copying a pattern value copies a pointer.
-    struct PatternData
+    struct PatternData : Counted
     {
         std::shared_ptr<regex::CompiledPattern> compiled;
         std::string source;
@@ -579,10 +580,10 @@ namespace cuff
         }
     };
 
-    inline std::shared_ptr<const PatternData> makePatternData(const std::string &source, bool caseInsensitive,
+    inline Ref<const PatternData> makePatternData(const std::string &source, bool caseInsensitive,
                                                               bool multiline, const SourceLocation &loc)
     {
-        auto data = std::make_shared<PatternData>();
+        auto data = makeRef<PatternData>();
         data->compiled = regex::compilePattern(source, loc);
         data->source = source;
         data->caseInsensitive = caseInsensitive;

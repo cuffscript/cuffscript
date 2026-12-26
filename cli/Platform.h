@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../engine/common/PathSandbox.h" // the engine's UTF-8 paths (utf8OfPath)
+#include "../engine/WindowsCommandLine.h"
 #include <algorithm>
 #include <climits>
 #include <cstddef>
@@ -20,10 +21,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include <shellapi.h>
-#ifdef _MSC_VER
-#pragma comment(lib, "shell32")
-#endif
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -49,34 +46,11 @@ namespace cuff::cli::platform
         return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), static_cast<int>(utf8.size()), &out[0], n) == n;
     }
 
-    inline std::string narrow(const wchar_t *w, size_t len)
-    {
-        if (len == 0)
-            return std::string();
-        if (len > static_cast<size_t>(INT_MAX))
-            return std::string();
-        const int n = WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(len), nullptr, 0, nullptr, nullptr);
-        if (n <= 0)
-            return std::string();
-        std::string out(static_cast<size_t>(n), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(len), &out[0], n, nullptr, nullptr);
-        return out;
-    }
-
-    inline std::vector<std::string> commandLineArgs(int argc, char **argv)
+    inline std::vector<std::string> commandLineArgs(int, char **)
     {
         std::vector<std::string> args;
-        int wargc = 0;
-        LPWSTR *wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
-        if (wargv)
-        {
-            for (int i = 0; i < wargc; ++i)
-                args.push_back(narrow(wargv[i], wcslen(wargv[i])));
-            LocalFree(wargv);
-            return args;
-        }
-        for (int i = 0; i < argc; ++i)
-            args.emplace_back(argv[i]);
+        for (const std::wstring &arg : wideCommandLine())
+            args.push_back(utf8OfWide(arg));
         return args;
     }
 

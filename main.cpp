@@ -1,4 +1,6 @@
 #include "engine/CuffEngine.h"
+#include "engine/ProgramAllocator.h"
+#include "engine/WindowsCommandLine.h"
 #include "engine/EngineOptionsCli.h"
 #include "engine/debug/BytecodePrinter.h"
 #include <algorithm>
@@ -14,16 +16,10 @@
 
 #ifdef _WIN32
 #include <atomic>
-#include <climits>
 #include <memory>
 #include <streambuf>
 #include <fcntl.h>
 #include <io.h>
-#include <cwchar>
-#include <shellapi.h> // CommandLineToArgvW; <windows.h> itself comes with the engine (engine/common/Attributes.h)
-#ifdef _MSC_VER
-#pragma comment(lib, "shell32")
-#endif
 #endif
 
 namespace
@@ -76,37 +72,6 @@ namespace
         const HANDLE h = GetStdHandle(which);
         DWORD mode = 0;
         return h != INVALID_HANDLE_VALUE && h != nullptr && GetConsoleMode(h, &mode) != 0;
-    }
-
-    std::string narrow(const wchar_t *w)
-    {
-        const size_t len = wcslen(w);
-        if (len == 0 || len > static_cast<size_t>(INT_MAX))
-            return std::string();
-        const int n = WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(len), nullptr, 0, nullptr, nullptr);
-        if (n <= 0)
-            return std::string();
-        std::string out(static_cast<size_t>(n), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(len), &out[0], n, nullptr, nullptr);
-        return out;
-    }
-
-    // The command line as UTF-8: argv is in the ANSI code page, which cannot hold every file name.
-    std::vector<std::string> commandLineArgs(int argc, char **argv)
-    {
-        std::vector<std::string> args;
-        int wargc = 0;
-        LPWSTR *wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
-        if (wargv)
-        {
-            for (int i = 0; i < wargc; ++i)
-                args.push_back(narrow(wargv[i]));
-            LocalFree(wargv);
-            return args;
-        }
-        for (int i = 0; i < argc; ++i)
-            args.emplace_back(argv[i]);
-        return args;
     }
 
     // Adds UTF-16 text to `out` as UTF-8, without '\r'. A lone surrogate becomes U+FFFD. A high surrogate at the end of
@@ -209,11 +174,51 @@ namespace
         std::string utf8_;
     };
 
+    // std::cout into a file: the C++ library of MinGW hands the text on 512 bytes at a time, and each time costs as much
+    // as printing a dozen lines. Only for a file, since whoever reads a pipe or a console sees the output as it comes, and
+    // for no longer than a moment, so that little is lost when the program is stopped from outside.
+    class FileOutBuf : public std::streambuf
+    {
+    public:
+        FileOutBuf() { setp(text_, text_ + sizeof text_); }
+
+    protected:
+        std::streamsize xsputn(const char *s, std::streamsize n) override
+        {
+            const std::streamsize put = std::streambuf::xsputn(s, n);
+            return GetTickCount64() - written_ < 100 || sync() == 0 ? put : 0;
+        }
+        int_type overflow(int_type c) override
+        {
+            if (sync() != 0)
+                return traits_type::eof();
+            if (!traits_type::eq_int_type(c, traits_type::eof()))
+                sputc(traits_type::to_char_type(c));
+            return traits_type::not_eof(c);
+        }
+        int sync() override
+        {
+            const int n = static_cast<int>(pptr() - pbase());
+            setp(text_, text_ + sizeof text_);
+            written_ = GetTickCount64();
+            return n == 0 || _write(_fileno(stdout), text_, static_cast<unsigned>(n)) == n ? 0 : -1;
+        }
+
+    private:
+        char text_[1 << 16];
+        ULONGLONG written_ = GetTickCount64();
+    };
+
     class Utf8Console
     {
     public:
         Utf8Console()
         {
+            if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_DISK)
+            {
+                out_ = std::make_unique<FileOutBuf>();
+                oldOut_ = std::cout.rdbuf(out_.get());
+            }
             if (isConsole(STD_OUTPUT_HANDLE) || isConsole(STD_ERROR_HANDLE))
             {
                 const UINT cp = GetConsoleOutputCP();
@@ -234,6 +239,12 @@ namespace
             if (oldIn_)
                 std::cin.rdbuf(oldIn_);
             std::cout.flush();
+            if (oldOut_)
+            {
+                const std::ios::iostate state = std::cout.rdstate(); // which rdbuf() would clear
+                std::cout.rdbuf(oldOut_);
+                std::cout.setstate(state);
+            }
             if (g_savedOutputCp.load() != 0)
             {
                 SetConsoleCtrlHandler(restoreCodePage, 0);
@@ -244,6 +255,8 @@ namespace
         Utf8Console &operator=(const Utf8Console &) = delete;
 
     private:
+        std::unique_ptr<FileOutBuf> out_;
+        std::streambuf *oldOut_ = nullptr;
         std::unique_ptr<ConsoleInBuf> in_;
         std::streambuf *oldIn_ = nullptr;
     };
@@ -305,10 +318,12 @@ static int runCli(int argc, char *argv[])
     std::ios::sync_with_stdio(false);
 #ifdef _WIN32
     const Utf8Console console;
-    // The arguments as UTF-8: argv is in the ANSI code page, which cannot hold every file name.
-    const std::vector<std::string> all = commandLineArgs(argc, argv);
-    const std::vector<std::string> args(all.begin() + (all.empty() ? 0 : 1), all.end());
-    const std::string prog = all.empty() ? std::string("cuffc") : all[0];
+    static_cast<void>(argc), static_cast<void>(argv); // in the ANSI code page: see engine/WindowsCommandLine.h
+    std::vector<std::string> args;
+    for (const std::wstring &arg : cuff::wideCommandLine())
+        args.push_back(cuff::utf8OfWide(arg));
+    const std::string prog = args.front();
+    args.erase(args.begin());
 #else
     const std::vector<std::string> args(argv + 1, argv + argc);
     const std::string prog = argc > 0 ? argv[0] : "cuffc";
@@ -382,11 +397,17 @@ static int runCli(int argc, char *argv[])
         // ANSI code page opens too).
         const std::filesystem::path p = cuff::hostPath(path);
         // Binary: the engine understands CRLF itself. A folder opens as a stream on some systems and reads as
-        // nothing, which would run as an empty program; a pipe or a device is read as it comes.
-        std::error_code isDirError;
+        // nothing, which would run as an empty program; a pipe or a device is read as it comes. On Windows a folder
+        // does not open, and the first question about a file costs the C library two milliseconds (it reads the time
+        // zone), a tenth of what a short script takes in all.
         std::ifstream file;
+#ifdef _WIN32
+        file.open(p, std::ios::binary);
+#else
+        std::error_code isDirError;
         if (!std::filesystem::is_directory(p, isDirError))
             file.open(p, std::ios::binary);
+#endif
         if (!file.is_open())
         {
             std::cerr << "Error: Cannot open file '" << path << "'\n";

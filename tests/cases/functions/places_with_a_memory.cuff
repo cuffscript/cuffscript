@@ -1,0 +1,153 @@
+note: The machine remembers at each place in the code what it met there last. Every loop here gives such a place something
+note: else on each pass, and the answer must be the one that a place without a memory would give.
+class A do:
+    number v = 1
+    any tag = "a"
+    constant list FIXED = [1]
+    private number hidden = 5
+    func name() do: return "A" end
+    func set(number v) do:
+        self.v = v
+        return self.v + self.hidden
+    end
+    func same(any o) do: return o.hidden end
+end
+class B extends A do:
+    func name() do: return "B" + super.name() end
+end
+class C do:
+    str tag = "c"
+    any v = "text"
+    list rows = [[1, 2], [3, 4]]
+    map known = {}
+    func name(str more = "!") do: return "C" + more end
+    func set(any v) do:
+        self.v = v
+        return self.v
+    end
+    func put(any pos, any x) do:
+        self.rows[1][pos] = x
+        self.known["k"] = x
+        add x to self.rows[2]
+        add [x] to self.rows
+        return length(self.rows)
+    end
+end
+func try_it(any o, any x) do:
+    print(o.name(), o.tag, o.v)
+    o.tag = "new"
+    print(o.set(x), o.v, o.tag) or_else as Error e do: print(e.code, e.message, e.line, e.column) end
+    print(o.hidden) or_else as Error e do: print(e.code, e.message) end
+    o.FIXED = [2] or_else as Error e do: print(e.code, e.message) end
+    o.tag = 5 or_else as Error e do: print(e.code, e.message, e.line, e.column) end
+    print(o.length()) or_else as Error e do: print(e.code, e.message) end
+end
+loop each any o in [A(), B(), C(), A(), "text", [1, 2], C(), 5, B(), {"a": 1}, empty] do:
+    loop each any x in [2, "two"] do:
+        try_it(o, x) or_else as Error e do: print("stopped:", e.code, e.message, e.line, e.column) end
+    end
+end
+loop each any pos in [1, 2, 3, "k", 1.5, 0] do:
+    C c = C()
+    print(c.put(pos, pos), c.rows, c.known) or_else as Error e do: print(e.code, e.message, e.line, e.column, c.rows) end
+end
+
+note: What a pure function may not call is refused on every pass, also inside the default value of a field.
+class Counter do:
+    number n = 0
+    func up() do:
+        self.n = self.n + 1
+        return self.n
+    end
+    pure func now() do: return self.n end
+end
+class Holder do:
+    any first = Counter().up()
+end
+pure func purely(any o, number times) do:
+    list got = []
+    loop repeat number i = 1 ~ times do:
+        add o.now() to got
+        add o.up() to got or_else as Error e do: add e.code to got end
+        add Holder().first to got or_else as Error e do: add e.code to got end
+    end
+    return got
+end
+func freely(any o, number times) do:
+    list got = []
+    loop repeat number i = 1 ~ times do:
+        add o.up() to got
+        add Holder().first to got
+    end
+    return got
+end
+Counter c = Counter()
+print(purely(c, 3), freely(c, 3), purely(c, 2), c.n)
+
+note: Two steps into rows at once.
+func cell(any rows, any i, any j) do:
+    return rows[i][j]
+end
+list grid = [[1, 2], "héy", {"k": 3}, [], "abc", 7]
+loop each any i in [1, 2, 3, 4, 5, 6, 7, 1.5, "x", 0] do:
+    loop each any j in [1, 2, 3, "k", 0.5, empty] do:
+        print(cell(grid, i, j)) or_else as Error e do: print(e.code, e.message, e.line, e.column) end
+    end
+end
+print(cell({"r": [4, 5]}, "r", 2), cell("abc", 2, 1))
+
+note: Calls whose arguments are known to fit, and the same calls with others.
+func typed(number a, str b = "d", any c = empty) do: return f"{a} {b} {c}" end
+loop each any x in [1, "s", true, [1], 2] do:
+    print(typed(x)) or_else as Error e do: print(e.code, e.message, e.line, e.column) end
+    print(typed(x, "b"), typed(3, "t", x)) or_else as Error e do: print(e.code, e.message, e.line, e.column) end
+    print(typed(x + 1, "b", x)) or_else as Error e do: print(e.code, e.message, e.line, e.column) end
+end
+print(typed()) or_else as Error e do: print(e.code, e.message, e.line, e.column) end
+print(typed(1, "a", 2, 3)) or_else as Error e do: print(e.code, e.message, e.line, e.column) end
+
+note: A name that gets another meaning while the code that uses it runs.
+loop repeat number i = 1 ~ 4 do:
+    if i % 2 is 0 do:
+        func f(number a) do: return a + 1 end
+    else do:
+        func f(str a, str b = "x") do: return a + b end
+    end
+    loop repeat number k = 1 ~ 3 do:
+        any r = f(k) or_else as Error e do: print(e.message) end
+        any t = f("t") or_else as Error e do: print(e.message) end
+        print(r, t)
+    end
+end
+loop repeat number i = 1 ~ 4 do:
+    print(length("abc"))
+    if i is 2 do:
+        func length(any x) do: return "mine" end
+    end
+end
+
+note: Numbers, and what is no number, through the same arithmetic.
+func mix(any a, any b) do:
+    any r = a + b
+    any q = a
+    loop repeat number i = 1 ~ 3 do: q = q + b end
+    if a < b do: r = r + b end
+    return [r, q, a is b, a is not b]
+end
+loop each any p in [[1, 2], ["a", "b"], [[1], [2]], [1, "a"], [2.5, -1], [true, false]] do:
+    print(mix(p[1], p[2])) or_else as Error e do: print(e.code, e.message, e.line, e.column) end
+end
+func numbers(number n) do:
+    number a = 1
+    number b = 0
+    loop repeat number i = 1 ~ n do:
+        b = (a * 3 - b / 2 + i % 7) % 1000003
+        a = b + i
+        if b >= a or a < 0 - 5 do: a = 0 end
+    end
+    any held = "x" + to_str(b)
+    number after = b + 1
+    if held is "x" do: after = 0 end
+    return [a, b, after]
+end
+print(numbers(500), numbers(1))

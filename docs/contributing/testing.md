@@ -94,6 +94,7 @@ checker before sending a change. `--list` also prints the first tests that cover
 | `error_snippet_test.cpp` | The error report: the line, the caret and the text it is drawn from. |
 | `phenomena_test.cpp` | What has been printed when an error ends a run. |
 | `limits_test.cpp` | The limits, how they relate, and the native stack; that text which grows as it is written (JSON, CSV, a display, a replacement) is stopped at the string limit, and that a message quotes a long value cut short. |
+| `memory_test.cpp` | Memory that runs out at any point: each allocation of a program is refused in turn, and the host gets an `Outcome` with `E6-003`, no exception, and nothing left behind. |
 | `dlc_guards_test.cpp` | Which addresses a request may reach, how a URL is read, and the filesystem sandbox. |
 | `locale_test.cpp` | That a script means the same in every locale. |
 | `threads_test.cpp` | One `Engine` on each of several threads; build it with `-fsanitize=thread`. |
@@ -191,8 +192,8 @@ Leak detection is on: the engine frees cycles too ([memory](../internals/how-it-
 
 ```sh
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
-g++ -std=c++17 -O1 -g $SAN -o cuffc-asan main.cpp
-CUFFC=./cuffc-asan UNIT_FLAGS="-O1 -g $SAN" bash tests/run.sh
+g++ -std=c++17 -O1 -g $SAN -DCUFF_VM_CHECK -o cuffc-asan main.cpp
+CUFFC=./cuffc-asan UNIT_FLAGS="-O1 -g $SAN -DCUFF_VM_CHECK" bash tests/run.sh
 ```
 
 The search for cycles normally runs after thousands of new values, so most tests never reach it. `-DCUFF_CYCLE_STRESS` makes it
@@ -217,20 +218,24 @@ available through `run.ps1`.
 
 ## The machine's other routes
 
-The bytecode machine reaches the same result by more than one route, and an ordinary program takes mostly one of them. Two
-build switches turn the other one on everywhere, so that the whole suite runs through it:
+The bytecode machine reaches the same result by more than one route, and an ordinary program takes mostly one of them.
+Build switches turn another one on everywhere, so that the whole suite runs through it:
 
 | Build | What it changes | Why it is tested |
 | :--- | :--- | :--- |
 | `-DCUFF_DYNAMIC_NAMES` | The compiler proves nothing about names: every variable is looked up at run time and its declared type is read from the register's meta. | In a normal build that route is only taken by a name the compiler cannot settle, such as a variable that one branch of an `if` declares. A mistake in it would otherwise show only in unusual programs. |
-| `-DCUFF_VM_SWITCH` | The machine jumps between instructions through a `switch` and not through a table of labels. | It is the form a compiler other than GCC and Clang gets. |
+| `-DCUFF_VM_SWITCH` | The machine jumps between instructions through a `switch` and not through the addresses of labels. | It is the form a compiler other than GCC and Clang gets. |
+| `-DCUFF_FAR_GLOBALS` | A statement of the top level reads and writes the program's variables with instructions of their own, and never takes one as an operand. | In a normal build that happens only when a variable's place in memory is more than 2 GB from the statement's registers. |
+| `-DCUFF_VM_CHECK` | The machine checks at every instruction and every call what its fast paths take for granted ([the rules](../internals/bytecode.md#rules-for-changing-the-machine)). | A broken assumption would otherwise show as memory that is not freed, or as an error reported at the wrong place. |
 
 ```sh
 g++ -std=c++17 -O2 -DNDEBUG -DCUFF_DYNAMIC_NAMES -o cuffc-dynamic main.cpp
 CUFFC=./cuffc-dynamic UNIT_FLAGS="-O2 -DCUFF_DYNAMIC_NAMES" bash tests/run.sh
-g++ -std=c++17 -O2 -mfma -DNDEBUG -DCUFF_VM_SWITCH -o cuffc-switch main.cpp
-CUFFC=./cuffc-switch UNIT_FLAGS="-O2 -DCUFF_VM_SWITCH" bash tests/run.sh
+g++ -std=c++17 -O2 -mfma -DNDEBUG -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS -o cuffc-switch main.cpp
+CUFFC=./cuffc-switch UNIT_FLAGS="-O2 -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS" bash tests/run.sh
 ```
+
+`-DCUFF_VM_CHECK` belongs with [AddressSanitizer](#sanitizers), whose build has it.
 
 The second build takes `-mfma` (or `-march=x86-64-v3`) as well. With it the compiler may join a product and a sum into one instruction
 that rounds once, as it does for ARM without being asked, and a last digit then depends on the processor. No result may: where the engine adds to a product

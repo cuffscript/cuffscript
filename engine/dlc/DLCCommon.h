@@ -6,6 +6,7 @@
 #include "../common/CuffError.h"
 #include "../common/SourceText.h"
 #include <functional>
+#include <iterator>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
@@ -26,23 +27,39 @@ namespace cuff
     class NativeFn
     {
     public:
-        using Plain = Value (*)(std::vector<Value> &, const SourceLocation &);
+        using Plain = Value (*)(Arguments &, const SourceLocation &);
 
         NativeFn() = default;
         template <typename F, std::enable_if_t<std::is_convertible_v<F, Plain>, int> = 0>
         NativeFn(F &&f) : plain_(static_cast<Plain>(f)) {}
-        template <typename F, std::enable_if_t<!std::is_convertible_v<F, Plain> && !std::is_same_v<std::decay_t<F>, NativeFn>, int> = 0>
+        template <typename F, std::enable_if_t<!std::is_convertible_v<F, Plain> && std::is_invocable_v<F &, Arguments &, const SourceLocation &>, int> = 0>
         NativeFn(F &&f) : general_(std::forward<F>(f)) {}
+        // A function written for a list of its own to take its arguments from.
+        template <typename F, std::enable_if_t<!std::is_invocable_v<F &, Arguments &, const SourceLocation &> &&
+                                                   std::is_invocable_v<F &, std::vector<Value> &, const SourceLocation &>, int> = 0>
+        NativeFn(F &&f)
+            : general_([function = std::decay_t<F>(std::forward<F>(f))](Arguments &args, const SourceLocation &loc) mutable -> Value
+                       {
+                           std::vector<Value> values(std::make_move_iterator(args.begin()), std::make_move_iterator(args.end()));
+                           return function(values, loc);
+                       })
+        {
+        }
 
-        Value operator()(std::vector<Value> &args, const SourceLocation &loc) const
+        Value operator()(Arguments &args, const SourceLocation &loc) const
         {
             return plain_ ? plain_(args, loc) : general_(args, loc);
+        }
+        Value operator()(std::vector<Value> &args, const SourceLocation &loc) const
+        {
+            Arguments arguments(args.data(), args.size());
+            return (*this)(arguments, loc);
         }
         explicit operator bool() const { return plain_ != nullptr || static_cast<bool>(general_); }
 
     private:
         Plain plain_ = nullptr;
-        std::function<Value(std::vector<Value> &, const SourceLocation &)> general_;
+        std::function<Value(Arguments &, const SourceLocation &)> general_;
     };
 
     // The failures of the checks below, kept out of line: the checks themselves are then a compare and a branch
@@ -53,47 +70,47 @@ namespace cuff
         throw ArgumentError(std::string(fn) + "() expects " + want + " argument(s), got " + std::to_string(got), loc);
     }
 
-    [[noreturn]] CUFF_COLD inline void throwArgType(const char *fn, const std::vector<Value> &args, size_t i, const char *want,
+    [[noreturn]] CUFF_COLD inline void throwArgType(const char *fn, const Arguments &args, size_t i, const char *want,
                                                    const SourceLocation &loc)
     {
         throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be " + want + ", got " +
                             typeNameOf(args[i]), loc, i + 1);
     }
 
-    CUFF_NOINLINE inline void expectArgCount(const char *fn, std::vector<Value> &args, size_t n, const SourceLocation &loc)
+    CUFF_NOINLINE inline void expectArgCount(const char *fn, Arguments &args, size_t n, const SourceLocation &loc)
     {
         if (CUFF_UNLIKELY(args.size() != n))
             throwArgCount(fn, args.size(), n, n, loc);
     }
 
-    CUFF_NOINLINE inline void expectArgRange(const char *fn, std::vector<Value> &args, size_t lo, size_t hi, const SourceLocation &loc)
+    CUFF_NOINLINE inline void expectArgRange(const char *fn, Arguments &args, size_t lo, size_t hi, const SourceLocation &loc)
     {
         if (CUFF_UNLIKELY(args.size() < lo || args.size() > hi))
             throwArgCount(fn, args.size(), lo, hi, loc);
     }
 
-    CUFF_NOINLINE inline double expectNumber(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+    CUFF_NOINLINE inline double expectNumber(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
     {
         if (CUFF_UNLIKELY(!args[i].isNumber()))
             throwArgType(fn, args, i, "a number", loc);
         return args[i].asNumber();
     }
 
-    CUFF_NOINLINE inline const std::string &expectStr(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+    CUFF_NOINLINE inline const std::string &expectStr(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
     {
         if (CUFF_UNLIKELY(!args[i].isStr()))
             throwArgType(fn, args, i, "a str", loc);
         return args[i].asStr();
     }
 
-    CUFF_NOINLINE inline const ValueList &expectList(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+    CUFF_NOINLINE inline const ValueList &expectList(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
     {
         if (CUFF_UNLIKELY(!args[i].isList()))
             throwArgType(fn, args, i, "a list", loc);
         return *args[i].asList();
     }
 
-    CUFF_NOINLINE inline const ValueMap &expectMap(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+    CUFF_NOINLINE inline const ValueMap &expectMap(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
     {
         if (CUFF_UNLIKELY(!args[i].isMap()))
             throwArgType(fn, args, i, "a map", loc);
@@ -101,7 +118,7 @@ namespace cuff
     }
 
     // Whole numbers only, and only where a double is still exact (|n| <= 2^53).
-    inline long long expectWhole(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+    inline long long expectWhole(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
     {
         double d = expectNumber(fn, args, i, loc);
         if (!std::isfinite(d) || d != std::floor(d))
@@ -163,7 +180,7 @@ namespace cuff
     class BytesArg
     {
     public:
-        BytesArg(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+        BytesArg(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
         {
             const Value &v = args[i];
             if (v.isStr())
@@ -195,7 +212,7 @@ namespace cuff
         std::string own_;
     };
 
-    inline BytesArg bytesArg(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc) { return {fn, args, i, loc}; }
+    inline BytesArg bytesArg(const char *fn, Arguments &args, size_t i, const SourceLocation &loc) { return {fn, args, i, loc}; }
 
     inline bool valuesEqual(const Value &a, const Value &b, const SourceLocation &)
     {
@@ -345,7 +362,7 @@ namespace cuff
 
     }
 
-    inline Value nativeLength(std::vector<Value> &args, const SourceLocation &loc)
+    inline Value nativeLength(Arguments &args, const SourceLocation &loc)
     {
         expectArgCount("length", args, 1, loc);
         if (args[0].isStr())
@@ -357,7 +374,7 @@ namespace cuff
         throw TypeError("length() expects a str, list, or map, got " + typeNameOf(args[0]), loc);
     }
 
-    inline Value nativeContains(std::vector<Value> &args, const SourceLocation &loc)
+    inline Value nativeContains(Arguments &args, const SourceLocation &loc)
     {
         expectArgCount("contains", args, 2, loc);
         if (args[0].isList())
@@ -379,7 +396,7 @@ namespace cuff
     }
 
     // 1-based position of the first match, or `empty` when there is none.
-    inline Value nativeIndexOf(std::vector<Value> &args, const SourceLocation &loc)
+    inline Value nativeIndexOf(Arguments &args, const SourceLocation &loc)
     {
         expectArgCount("index_of", args, 2, loc);
         if (args[0].isList())

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Bytecode.h"
+#include "../common/Arithmetic.h"
 #include "../common/Attributes.h"
 #include "../common/CuffError.h"
 #include "../parser/ASTNodes.h"
@@ -31,6 +32,10 @@ namespace cuff::bc
     public:
         explicit Compiler(VarTable &mainTable) : main_(mainTable) {}
 
+        // Where the machine does each instruction, by its Op; null when it goes through a switch.
+        void setMachineCode(const void *const *table) { machine_ = table; }
+        const void *machineCode(Op op) const { return machine_ ? machine_[static_cast<size_t>(op)] : nullptr; }
+
         // Below this address the compiler stops following nested syntax and raises E4-017 (Interpreter::planStack).
         void setStackLimit(uintptr_t limit) { stackLimit_ = limit; }
 
@@ -43,6 +48,9 @@ namespace cuff::bc
             p.decl = &decl;
             p.line = static_cast<uint32_t>(decl.loc.line);
             p.isPure = decl.isPure;
+            p.callFlags.isPure = decl.isPure;
+            p.callFlags.inFunction = true;
+            p.callFlags.kind = FrameKind::Call;
             p.isAsync = decl.isAsync;
             p.isMethod = decl.isMethod;
             p.typedParams = decl.hasTypedParams;
@@ -54,9 +62,16 @@ namespace cuff::bc
                 p.paramMeta.push_back(makeMeta(typeCode(t), false));
         }
 
-        void compileStatement(const Stmt &stmt, VarTable &table, const SourceRef &source, Proto &p)
+        // `frame` is where the first register of the statement's frame will be. A statement is run once, right after it
+        // is compiled, so the distance from there to each of the program's variables is known here, and an instruction
+        // can take such a variable for an operand as it takes a register. With no `frame` (or for a variable too far
+        // away) they are read and written by instructions of their own.
+        void compileStatement(const Stmt &stmt, VarTable &table, const SourceRef &source, Proto &p, [[maybe_unused]] const Reg *frame)
         {
             begin(Proto::Kind::TopLevel, &table, source);
+#if !defined(CUFF_DYNAMIC_NAMES) && !defined(CUFF_FAR_GLOBALS)
+            frame_ = frame;
+#endif
             scanStmt(stmt, 0, false);
             finishScan();
             run(p, [&]
@@ -142,6 +157,7 @@ namespace cuff::bc
         };
 
         VarTable &main_;
+        const void *const *machine_ = nullptr;
         uintptr_t stackLimit_ = 0;
 
         Proto::Kind kind_ = Proto::Kind::Function;
@@ -155,7 +171,14 @@ namespace cuff::bc
         std::vector<Bridge> bridges_;
         std::unordered_map<uint64_t, uint32_t> varIndex_;
         std::unordered_map<const void *, uint32_t> scopeOf_;
-        std::unordered_set<uint32_t> topSites_; // the names this top-level statement declares at the top level
+        // The names this top-level statement declares at the top level. `same`: always as `meta`, which is no constant's.
+        struct TopSite
+        {
+            uint32_t meta;
+            bool same;
+        };
+        std::unordered_map<uint32_t, TopSite> topSites_;
+        const Reg *frame_ = nullptr; // see compileStatement
         uint32_t namedEnd_ = 0;
 
         // Reset for each pass.
@@ -172,8 +195,37 @@ namespace cuff::bc
         std::unordered_map<uint64_t, int32_t> numberConsts_;
         std::unordered_map<const void *, int32_t> pointerConsts_;
         std::unordered_map<Reg *, int32_t> gIndex_;
+        std::unordered_map<int32_t, TypeKind> globalKinds_; // of each variable of the top level taken as an operand, by its `off`
+        bool hasLoop_ = false;
 
-        static int32_t off(uint32_t cell) { return static_cast<int32_t>(cell) * kCellBytes; }
+        // A cell from here on stands for a variable of the top level that is reached as a register is: the g of the
+        // variable, added to this.
+        static constexpr uint32_t kGlobalCells = 1u << 28;
+
+        int32_t off(uint32_t cell) const
+        {
+            if (cell < kGlobalCells)
+                return static_cast<int32_t>(cell) * kCellBytes;
+            return static_cast<int32_t>(distance(p_->gcells[cell - kGlobalCells]));
+        }
+
+        // The cell for variable `g` of the top level, whose value is of this type wherever the statement uses it as a cell
+        // (Any when that is not known).
+        uint32_t globalCell(int32_t g, TypeKind kind)
+        {
+            const uint32_t cell = kGlobalCells + static_cast<uint32_t>(g);
+            TypeKind &known = globalKinds_.emplace(off(cell), kind).first->second;
+            if (known != kind)
+                known = TypeKind::Any;
+            return cell;
+        }
+
+        intptr_t distance(const Reg *slot) const { return reinterpret_cast<intptr_t>(slot) - reinterpret_cast<intptr_t>(frame_); }
+
+        bool inReach(const Reg *slot) const
+        {
+            return frame_ && distance(slot) >= INT32_MIN && distance(slot) <= INT32_MAX;
+        }
 
         void begin(Proto::Kind kind, VarTable *table, const SourceRef &source)
         {
@@ -188,6 +240,7 @@ namespace cuff::bc
             varIndex_.clear();
             scopeOf_.clear();
             topSites_.clear();
+            frame_ = nullptr;
             scopes_.emplace_back();
         }
 
@@ -216,6 +269,7 @@ namespace cuff::bc
             }
             p.kind = kind_;
             p.source = source_;
+            p.frame = frame_;
             p.numCells = maxCells_ + 1; // one spare register, so a call with no arguments has somewhere to return to
             p.namedBegin = kind_ == Proto::Kind::Function && decl_ ? (decl_->isMethod ? 1u : 0u) + static_cast<uint32_t>(decl_->params.size()) : 0;
             p.namedEnd = namedEnd_;
@@ -225,9 +279,261 @@ namespace cuff::bc
             if (hasModuleUse_)
                 for (const Var &v : vars_)
                     p.cellByScopeName[Proto::scopeNameKey(v.scope, v.nameId)] = off(v.cell);
+            p.heldBegin = 1;
+            p.heldEnd = p.numCells;
+            // Code that runs once, a statement without a loop, is not worth looking through. A module can put anything
+            // into the variables of the code that uses it.
+            if (!hasModuleUse_ && (kind_ != Proto::Kind::TopLevel || hasLoop_))
+                RegisterKinds(*this, p).apply();
             p.ready = true;
             p_ = nullptr;
         }
+
+        // ---- what the registers hold ------------------------------------------------------------------------------------
+        //
+        // A pass over finished code. For each register it works out what any instruction of the code can put there, without
+        // regard to the order, and an instruction whose operands can only be numbers becomes its `N` form, which does not ask.
+        // Until something is written to it, a register holds what earlier calls left: never something counted, since a call
+        // lets go of that when it returns.
+        class RegisterKinds
+        {
+        public:
+            RegisterKinds(Compiler &c, Proto &p) : c_(c), p_(p), cells_(p.numCells, None), pinned_(p.numCells, false) {}
+
+            void apply()
+            {
+                // A variable declared with one type holds that, whatever is assigned to it: assignments are checked.
+                for (const Var &v : c_.vars_)
+                    if (v.sameAttrs && !v.placeholder)
+                        pin(v.cell, ofType(v.firstMeta >> kMetaTypeShift));
+                if (c_.kind_ == Proto::Kind::Function && c_.decl_)
+                {
+                    if (c_.decl_->isMethod)
+                        pin(0, Any);
+                    for (uint32_t k = 0; k < c_.decl_->params.size(); ++k)
+                        join(c_.vars_[k].cell, ofType(c_.vars_[k].firstMeta >> kMetaTypeShift));
+                }
+                for (const Handler &h : p_.handlers)
+                    if (h.errCell != kNoCell)
+                        write(h.errCell, Any);
+                // One time over the code finds nearly everything, and the next that there is no more. Code made to need more, a
+                // long row of copies from the last to the first, is given up on: reading a program takes no more than
+                // time in proportion to its length.
+                constexpr int kEnough = 6;
+                changed_ = true;
+                for (int times = 0; changed_ && times < kEnough; ++times)
+                {
+                    changed_ = false;
+                    for (size_t pc = 0; pc < p_.code.size(); ++pc)
+                        follow(p_.code[pc], p_.nodes[pc]);
+                }
+                for (size_t k = 0; changed_ && k < cells_.size(); ++k)
+                    if (!pinned_[k])
+                        cells_[k] = Any;
+                p_.heldBegin = p_.numCells;
+                p_.heldEnd = 0;
+                for (uint32_t k = 1; k < p_.numCells; ++k)
+                    if (cells_[k] == Any)
+                    {
+                        p_.heldBegin = std::min(p_.heldBegin, k);
+                        p_.heldEnd = k + 1;
+                    }
+                for (Instr &ins : p_.code)
+                    settle(ins);
+            }
+
+        private:
+            // Each includes those before it. Plain is what needs no counting: a number, a boolean, `empty`.
+            enum Kind : uint8_t
+            {
+                None,
+                Number,
+                Plain,
+                Any
+            };
+
+            Compiler &c_;
+            Proto &p_;
+            std::vector<Kind> cells_;
+            std::vector<bool> pinned_;
+            bool changed_ = false;
+
+            static Kind ofType(uint32_t type)
+            {
+                switch (static_cast<TypeKind>(type >= kClassTypeBase ? static_cast<uint32_t>(TypeKind::Class) : type))
+                {
+                case TypeKind::Number:
+                    return Number;
+                case TypeKind::Boolean:
+                case TypeKind::Empty:
+                    return Plain;
+                default:
+                    return Any;
+                }
+            }
+
+            static Kind ofValue(const Value &v) { return v.isNumber() ? Number : v.isBool() || v.isEmpty() ? Plain : Any; }
+
+            bool isCell(int32_t offset) const { return offset >= 0 && offset < static_cast<int32_t>(p_.numCells) * kCellBytes; }
+
+            Kind of(int32_t offset) const
+            {
+                if (isCell(offset))
+                    return cells_[static_cast<size_t>(offset / kCellBytes)];
+                const auto it = c_.globalKinds_.find(offset);
+                return it == c_.globalKinds_.end() || it->second == TypeKind::Any ? Any : ofType(static_cast<uint32_t>(it->second));
+            }
+
+            void pin(uint32_t cell, Kind kind)
+            {
+                cells_[cell] = kind;
+                pinned_[cell] = true;
+            }
+
+            void join(uint32_t cell, Kind kind)
+            {
+                if (!pinned_[cell] && kind > cells_[cell])
+                {
+                    cells_[cell] = kind;
+                    changed_ = true;
+                }
+            }
+
+            void write(int32_t offset, Kind kind)
+            {
+                if (offset != kNoCell && isCell(offset))
+                    join(static_cast<uint32_t>(offset / kCellBytes), kind);
+            }
+
+            const Value &constant(int32_t offset) const { return p_.consts[static_cast<size_t>(offset / kConstBytes)]; }
+
+            // What an instruction writes. One that is not named writes to no register.
+            void follow(const Instr &ins, const void *node)
+            {
+                switch (static_cast<Op>(ins.op))
+                {
+                case Op::LoadK:
+                    write(ins.a, ofValue(constant(ins.b)));
+                    break;
+                case Op::Move:
+                case Op::Take:
+                    write(ins.a, of(ins.b));
+                    break;
+                case Op::Sub: case Op::Mul: case Op::Div: case Op::Mod: case Op::Pow:
+                case Op::AddK: case Op::SubK: case Op::MulK: case Op::DivK: case Op::ModK: case Op::PowK:
+                case Op::Neg:
+                    write(ins.a, Number); // or it fails
+                    break;
+                case Op::Add:
+                    if (of(ins.b) == Number || of(ins.c) == Number) // the other one is a number too, or it fails
+                        write(ins.a, Number);
+                    else if (of(ins.b) != None && of(ins.c) != None)
+                        write(ins.a, Any);
+                    break;
+                case Op::LoadNil: case Op::LoadBool: case Op::PlaceholdL: case Op::Not: case Op::ToBool:
+                case Op::Lt: case Op::Le: case Op::Gt: case Op::Ge: case Op::Eq: case Op::Ne: case Op::Matches: case Op::Isa:
+                case Op::JAnd: case Op::JOr:
+                    write(ins.a, Plain);
+                    break;
+                case Op::Store:
+                    write(ins.a, ofType(static_cast<uint32_t>(ins.c)));
+                    break;
+                case Op::Decl:
+                case Op::BindL:
+                    write(ins.a, ofType(static_cast<uint32_t>(ins.c) >> kMetaTypeShift));
+                    break;
+                case Op::ForPrep:
+                    write(ins.a + 2 * kCellBytes, Number);
+                    write(ins.b, Number);
+                    break;
+                case Op::ForNext:
+                    write(ins.a, Number);
+                    write(ins.b, Number);
+                    break;
+                case Op::EachPrep:
+                    write(ins.a, Any);
+                    write(ins.a + kCellBytes, Number);
+                    break;
+                case Op::EachNext:
+                case Op::EachLoop:
+                    write(ins.a + 2 * kCellBytes, Any);
+                    write(ins.b, ofType(ins.x));
+                    break;
+                case Op::Call:
+                {
+                    // Making an object moves the arguments up by one register to put it in front of them.
+                    write(ins.a, Any);
+                    const auto &call = (ins.x & kCallAwaited) ? *std::get_if<FunctionCall>(&static_cast<const AwaitExpr *>(node)->call->data)
+                                                              : *static_cast<const FunctionCall *>(node);
+                    const char first = call.functionName.empty() ? 'A' : call.functionName[0];
+                    if (first >= 'A' && first <= 'Z')
+                        write(ins.a + ins.b * kCellBytes, Any);
+                    break;
+                }
+                case Op::GetG: case Op::GetGC: case Op::GetName: case Op::Freeze: case Op::NewList: case Op::NewMap:
+                case Op::Index: case Op::IndexK: case Op::Index2: case Op::Slice: case Op::ToStr: case Op::Concat: case Op::GetField: case Op::With:
+                case Op::CallW: case Op::CallM: case Op::CallS: case Op::Await:
+                    write(ins.a, Any);
+                    break;
+                case Op::PlaceSet:
+                    if (static_cast<RootKind>(ins.x & kRootMask) == RootKind::Local)
+                        write(ins.c, Any);
+                    else if (static_cast<RootKind>(ins.x & kRootMask) == RootKind::Name)
+                    {
+                        const NameRec &rec = p_.names[static_cast<size_t>(ins.c)];
+                        for (uint32_t k = 0; k < rec.stepCount; ++k)
+                            if (const NameStep &step = p_.steps[rec.firstStep + k]; step.kind == NameStep::Local || step.kind == NameStep::LocalSure)
+                                write(step.a, Any);
+                    }
+                    break;
+                default:
+                    break;
+                }
+            }
+
+            static Op numbers(Op op, Op from, Op to) { return static_cast<Op>(static_cast<int>(op) - static_cast<int>(from) + static_cast<int>(to)); }
+
+            void settle(Instr &ins)
+            {
+                const Op op = static_cast<Op>(ins.op);
+                Op known = op;
+                if (op == Op::Call || op == Op::CallM || op == Op::CallW || op == Op::CallS)
+                {
+                    if (p_.firstAboveArguments(ins) >= p_.heldEnd)
+                        ins.x &= static_cast<uint16_t>(~kCallLitter);
+                }
+                else if (op == Op::Move)
+                {
+                    if (of(ins.a) != Any && of(ins.b) != Any && of(ins.b) != None)
+                        known = Op::MoveN;
+                }
+                else if (op >= Op::Add && op <= Op::Mod)
+                {
+                    if (of(ins.a) != Any && of(ins.b) == Number && of(ins.c) == Number)
+                        known = numbers(op, Op::Add, Op::AddN);
+                }
+                else if (op >= Op::AddK && op <= Op::ModK)
+                {
+                    if (of(ins.a) != Any && of(ins.b) == Number)
+                        known = numbers(op, Op::AddK, Op::AddNK);
+                }
+                else if ((op >= Op::JLt && op <= Op::JEq) || (op >= Op::JNotLt && op <= Op::JNotEq))
+                {
+                    if (of(ins.a) == Number && of(ins.b) == Number)
+                        known = op <= Op::JEq ? numbers(op, Op::JLt, Op::JLtN) : numbers(op, Op::JNotLt, Op::JNotLtN);
+                }
+                else if ((op >= Op::JLtK && op <= Op::JEqK) || (op >= Op::JNotLtK && op <= Op::JNotEqK))
+                {
+                    if (of(ins.a) == Number && constant(ins.b).isNumber())
+                        known = op <= Op::JEqK ? numbers(op, Op::JLtK, Op::JLtNK) : numbers(op, Op::JNotLtK, Op::JNotLtNK);
+                }
+                if (known != op)
+                {
+                    ins.op = static_cast<uint16_t>(known);
+                    ins.code = c_.machineCode(known);
+                }
+            }
+        };
 
         void resetPass(Proto &p)
         {
@@ -244,6 +550,7 @@ namespace cuff::bc
             p.withCaches.clear();
             p.cellByScopeName.clear();
             p.tickLocs.clear();
+            p.provenArgs.clear();
             p.callRecs.clear();
             top_ = namedEnd_;
             maxCells_ = namedEnd_;
@@ -257,6 +564,8 @@ namespace cuff::bc
             numberConsts_.clear();
             pointerConsts_.clear();
             gIndex_.clear();
+            globalKinds_.clear();
+            hasLoop_ = false;
             for (Var &v : vars_)
             {
                 v.definite = false;
@@ -302,7 +611,9 @@ namespace cuff::bc
         {
             if (scope == 0 && kind_ == Proto::Kind::TopLevel)
             {
-                topSites_.insert(nameId);
+                const bool plain = !placeholder && !(meta & kMetaConst);
+                TopSite &site = topSites_.emplace(nameId, TopSite{meta, plain}).first->second;
+                site.same = site.same && plain && site.meta == meta;
                 return;
             }
             Var *v = findVar(scope, nameId);
@@ -442,7 +753,7 @@ namespace cuff::bc
 
         uint32_t emit(Op op, uint16_t x = 0, int32_t a = 0, int32_t b = 0, int32_t c = 0, const void *node = nullptr)
         {
-            p_->code.push_back(Instr{static_cast<uint16_t>(op), x, a, b, c});
+            p_->code.push_back(Instr{machineCode(op), static_cast<uint16_t>(op), x, a, b, c});
             p_->nodes.push_back(node);
             return pc() - 1;
         }
@@ -612,16 +923,25 @@ namespace cuff::bc
             Resolved r;
             r.kind = Resolved::Global;
             r.g = gcell(slot);
-            const bool declared = (slot->meta & kMetaDeclared) != 0;
+            const bool declared = (slot->meta() & kMetaDeclared) != 0;
             auto it = topDefinite_.find(nameId);
             const bool definiteHere = !bridged && it != topDefinite_.end() && it->second;
             r.checked = !declared && !definiteHere;
-            r.attrsKnown = declared && !hasModuleUse_ && (bridged || !topSites_.count(nameId));
-            r.meta = slot->meta;
+            const auto site = topSites_.find(nameId);
+            if (bridged || site == topSites_.end())
+            {
+                r.attrsKnown = declared && !hasModuleUse_;
+                r.meta = slot->meta();
+            }
+            else
+            {
+                r.attrsKnown = definiteHere && site->second.same && !hasModuleUse_;
+                r.meta = site->second.meta;
+            }
             if (bridged)
             {
                 // A function outlives the statement that first called it, so it is compiled again if this changes.
-                slot->meta |= kMetaWatched;
+                slot->meta() |= kMetaWatched;
                 usesSnapshot_ = true;
             }
             return r;
@@ -756,12 +1076,17 @@ namespace cuff::bc
                         return TypeKind::Any;
                     continue;
                 }
-                if (kind_ != Proto::Kind::TopLevel || topSites_.count(nameId))
+                if (kind_ != Proto::Kind::TopLevel)
                     return TypeKind::Any;
+                if (const auto site = topSites_.find(nameId); site != topSites_.end())
+                {
+                    const auto definite = topDefinite_.find(nameId);
+                    return definite != topDefinite_.end() && definite->second && site->second.same ? kindOfMeta(site->second.meta) : TypeKind::Any;
+                }
                 const Reg *slot = table_->find(nameId);
-                if (!slot || !(slot->meta & kMetaDeclared) || (slot->meta & kMetaLoose))
+                if (!slot || !(slot->meta() & kMetaDeclared) || (slot->meta() & kMetaLoose))
                     return TypeKind::Any;
-                return kindOfMeta(slot->meta);
+                return kindOfMeta(slot->meta());
             }
         }
 
@@ -910,6 +1235,95 @@ namespace cuff::bc
             return acc;
         }
 
+        // Whether working out `e` may run code of the program: a call of any kind, or a value shown in an f-string, which
+        // can be an object with a `to_str`. Looks at a few nodes, and says yes for what is larger.
+        static bool mayRunCode(const Expr &e, int &budget)
+        {
+            if (--budget < 0)
+                return true;
+            auto any = [&budget](const std::vector<std::unique_ptr<Expr>> &items)
+            {
+                for (const auto &item : items)
+                    if (mayRunCode(*item, budget))
+                        return true;
+                return false;
+            };
+            switch (e.kind)
+            {
+            case ExprKind::Number:
+            case ExprKind::String:
+            case ExprKind::Bool:
+            case ExprKind::Empty:
+            case ExprKind::Pattern:
+            case ExprKind::Identifier:
+            case ExprKind::Self:
+                return false;
+            case ExprKind::UnaryOp:
+                return mayRunCode(*std::get_if<UnaryOp>(&e.data)->operand, budget);
+            case ExprKind::BinaryOp:
+            {
+                const auto &b = *std::get_if<BinaryOp>(&e.data);
+                return mayRunCode(*b.left, budget) || mayRunCode(*b.right, budget);
+            }
+            case ExprKind::IndexAccess:
+            {
+                const auto &idx = *std::get_if<IndexAccess>(&e.data);
+                return mayRunCode(*idx.target, budget) || mayRunCode(*idx.index, budget);
+            }
+            case ExprKind::SliceAccess:
+            {
+                const auto &sl = *std::get_if<SliceAccess>(&e.data);
+                return mayRunCode(*sl.target, budget) || mayRunCode(*sl.start, budget) || mayRunCode(*sl.end, budget);
+            }
+            case ExprKind::Member:
+            {
+                const auto &ma = *std::get_if<MemberAccess>(&e.data);
+                return ma.target && mayRunCode(*ma.target, budget);
+            }
+            case ExprKind::List:
+                return any(std::get_if<ListLiteral>(&e.data)->elements);
+            default:
+                return true;
+            }
+        }
+
+        // `first` is used after `later` has been worked out. A register cannot change meanwhile, since no expression
+        // assigns to a variable, but a variable of the top level can, if `later` runs a function that assigns to it:
+        // its value is then copied before.
+        Operand settle(Operand first, const Expr &later)
+        {
+            int budget = 16;
+            if (first.cell < kGlobalCells || !mayRunCode(later, budget))
+                return first;
+            const uint32_t t = allocTemp();
+            emit(Op::Move, 0, off(t), off(first.cell));
+            return Operand{t, true};
+        }
+
+        // The constant a literal stands for.
+        bool literalConst(const Expr &e, int32_t &k)
+        {
+            static constexpr char keys[3] = {}; // of `empty`, `false` and `true` among the constants
+            double number = 0;
+            if (numberLiteral(e, number))
+                k = numberConst(number);
+            else if (e.kind == ExprKind::String)
+            {
+                const auto &s = *std::get_if<StringLiteral>(&e.data);
+                k = valueConst(s.shared.get(), Value::makeStr(s.shared));
+            }
+            else if (e.kind == ExprKind::Bool)
+            {
+                const bool b = std::get_if<BoolLiteral>(&e.data)->value;
+                k = valueConst(b ? &keys[2] : &keys[1], Value::makeBool(b));
+            }
+            else if (e.kind == ExprKind::Empty)
+                k = valueConst(&keys[0], Value());
+            else
+                return false;
+            return true;
+        }
+
         static bool numberLiteral(const Expr &e, double &out)
         {
             if (e.kind == ExprKind::Number)
@@ -949,29 +1363,50 @@ namespace cuff::bc
                     return done(r, dst, mark);
                 }
                 double k = 0;
-                if (arithmeticOp(b.op) && numberLiteral(*b.right, k))
+                if (arithmeticOp(b.op) && numberLiteral(*b.right, k) && plainConstant(b.op, k))
                 {
                     const uint32_t r = resultCell(dst, &left);
                     emit(static_cast<Op>(static_cast<int>(Op::AddK) + (static_cast<int>(b.op) - static_cast<int>(BinOp::Add))), 0, off(r),
                          off(left.cell), numberConst(k), &b);
                     return done(r, dst, mark);
                 }
+                left = settle(left, *b.right);
                 const Operand right = gen(*b.right, kNoCell);
                 const uint32_t r = resultCell(dst, left.temp ? &left : &right);
-                emit(binaryOpcode(b.op), 0, off(r), off(left.cell), off(right.cell), &b);
+                const bool takes = b.op == BinOp::Add && left.temp && left.cell != r;
+                emit(binaryOpcode(b.op), takes ? kMoveSource : 0, off(r), off(left.cell), off(right.cell), &b);
                 return done(r, dst, mark);
             }
             case ExprKind::IndexAccess:
             {
                 const auto &idx = *std::get_if<IndexAccess>(&e.data);
+                int32_t k = 0;
+                if (literalConst(*idx.index, k))
+                {
+                    const uint32_t r = resultCell(dst, &left);
+                    emit(Op::IndexK, 0, off(r), off(left.cell), k, &idx);
+                    return done(r, dst, mark);
+                }
+                left = settle(left, *idx.index);
+                const uint32_t before = pc();
                 const Operand index = gen(*idx.index, kNoCell);
                 const uint32_t r = resultCell(dst, left.temp ? &left : &index);
+                // rows[i][j], where the second index is a variable: both steps in one instruction, so that the row is not
+                // copied into a register for a moment.
+                if (left.temp && pc() == before && before != 0 && index.cell < kSecondIndexCells)
+                    if (Instr &row = p_->code.back(); row.op == static_cast<uint16_t>(Op::Index) && row.a == off(left.cell))
+                    {
+                        row = Instr{machineCode(Op::Index2), static_cast<uint16_t>(Op::Index2), static_cast<uint16_t>(index.cell), off(r), row.b, row.c};
+                        p_->nodes.back() = &idx;
+                        return done(r, dst, mark);
+                    }
                 emit(Op::Index, 0, off(r), off(left.cell), off(index.cell), &idx);
                 return done(r, dst, mark);
             }
             case ExprKind::SliceAccess:
             {
                 const auto &sl = *std::get_if<SliceAccess>(&e.data);
+                left = settle(settle(left, *sl.start), *sl.end);
                 const uint32_t base = top_;
                 reserveTo(base + 2);
                 top_ = base + 1;
@@ -1013,6 +1448,9 @@ namespace cuff::bc
         }
 
         static bool arithmeticOp(BinOp op) { return op <= BinOp::Pow; }
+
+        // Whether `x op k` is an instruction with a constant. The one for `%` is for a divisor that is a whole number.
+        static bool plainConstant(BinOp op, double k) { return op != BinOp::Mod || (k != 0 && arith::isExactWhole(k)); }
 
         static Op binaryOpcode(BinOp op)
         {
@@ -1066,7 +1504,7 @@ namespace cuff::bc
         {
             if (dst != kNoCell)
             {
-                emit(Op::Take, 0, dst * kCellBytes, off(base));
+                emit(Op::Take, 0, off(static_cast<uint32_t>(dst)), off(base));
                 top_ = mark;
                 return Operand{static_cast<uint32_t>(dst), false};
             }
@@ -1080,7 +1518,9 @@ namespace cuff::bc
             if (awaited)
                 emit(Op::AwaitM, 0, off(base), 0, 0, awaited);
             genArgs(mc.args, base + 1);
-            emit(Op::CallM, awaited ? kCallAwaited : 0, off(base), static_cast<int32_t>(mc.args.size()), newMethodCache(),
+            const int32_t cache = newMethodCache();
+            p_->methodCaches.back().proven = provenTypes(mc.args);
+            emit(Op::CallM, awaited ? kCallAwaited | kCallLitter : kCallLitter, off(base), static_cast<int32_t>(mc.args.size()), cache,
                  awaited ? static_cast<const void *>(awaited) : static_cast<const void *>(&mc));
             return callResult(base, dst, mark);
         }
@@ -1089,7 +1529,7 @@ namespace cuff::bc
         {
             const uint32_t mark = top_;
             const void *node = awaited ? static_cast<const void *>(awaited) : static_cast<const void *>(&fc);
-            const uint16_t x = awaited ? kCallAwaited : 0;
+            const uint16_t x = awaited ? kCallAwaited | kCallLitter : kCallLitter;
             std::vector<int32_t> holders;
             if (withObjects(holders))
             {
@@ -1109,8 +1549,18 @@ namespace cuff::bc
             genArgs(fc.args, base);
             if (fc.args.empty())
                 top_ = base + 1;
+            if (const uint32_t proven = provenTypes(fc.args))
+                p_->provenArgs.emplace_back(pc(), proven);
             noteCallName(emit(Op::Call, x, off(base), static_cast<int32_t>(fc.args.size()), static_cast<int32_t>(fc.functionNameId), node), fc);
             return callResult(base, dst, mark);
+        }
+
+        uint32_t provenTypes(const std::vector<std::unique_ptr<Expr>> &args) const
+        {
+            uint32_t types = 0;
+            for (size_t k = 0; k < args.size() && k < kProvenArgs; ++k)
+                types |= static_cast<uint32_t>(staticKind(*args[k])) << (4 * k);
+            return types;
         }
 
         // A call to a name that is no function says "x is a number, not a function" when a variable has the name.
@@ -1136,7 +1586,7 @@ namespace cuff::bc
             const uint32_t base = allocTemp();
             emit(Op::Move, 0, off(base), off(0));
             genArgs(sc.args, base + 1);
-            emit(Op::CallS, awaited ? kCallAwaited : 0, off(base), static_cast<int32_t>(sc.args.size()), 0,
+            emit(Op::CallS, awaited ? kCallAwaited | kCallLitter : kCallLitter, off(base), static_cast<int32_t>(sc.args.size()), 0,
                  awaited ? static_cast<const void *>(awaited) : static_cast<const void *>(&sc));
             return callResult(base, dst, mark);
         }
@@ -1223,7 +1673,16 @@ namespace cuff::bc
                     if (dst == kNoCell)
                         return Operand{r.var->cell, false};
                     if (static_cast<uint32_t>(dst) != r.var->cell)
-                        emit(Op::Move, 0, dst * kCellBytes, off(r.var->cell));
+                        emit(Op::Move, 0, off(static_cast<uint32_t>(dst)), off(r.var->cell));
+                    return Operand{static_cast<uint32_t>(dst), false};
+                }
+                if (r.kind == Resolved::Global && !r.checked && inReach(p_->gcells[static_cast<size_t>(r.g)]))
+                {
+                    const uint32_t cell = globalCell(r.g, kindOfName(id.nameId));
+                    if (dst == kNoCell)
+                        return Operand{cell, false};
+                    if (static_cast<uint32_t>(dst) != cell)
+                        emit(Op::Move, 0, off(static_cast<uint32_t>(dst)), off(cell));
                     return Operand{static_cast<uint32_t>(dst), false};
                 }
                 const uint32_t out = resultCell(dst);
@@ -1236,7 +1695,7 @@ namespace cuff::bc
             case ExprKind::Self:
                 if (dst == kNoCell)
                     return Operand{0, false};
-                emit(Op::Move, 0, dst * kCellBytes, off(0));
+                emit(Op::Move, 0, off(static_cast<uint32_t>(dst)), off(0));
                 return Operand{static_cast<uint32_t>(dst), false};
             case ExprKind::List:
                 return genList(*std::get_if<ListLiteral>(&e.data), dst, mark);
@@ -1319,7 +1778,7 @@ namespace cuff::bc
                 top_ = r + 1;
                 return Operand{r, true};
             }
-            emit(Op::Take, 0, dst * kCellBytes, off(r));
+            emit(Op::Take, 0, off(static_cast<uint32_t>(dst)), off(r));
             top_ = mark;
             return Operand{static_cast<uint32_t>(dst), false};
         }
@@ -1330,7 +1789,7 @@ namespace cuff::bc
             emit(Op::NewMap, 0, off(r), 0, static_cast<int32_t>(map.pairs.size()));
             for (const auto &pair : map.pairs)
             {
-                const Operand key = gen(*pair.key, kNoCell);
+                const Operand key = settle(gen(*pair.key, kNoCell), *pair.value);
                 if (pair.key->kind != ExprKind::String)
                     emit(Op::ChkKey, 0, off(key.cell), 0, 0, &map);
                 const Operand value = gen(*pair.value, kNoCell);
@@ -1383,7 +1842,6 @@ namespace cuff::bc
         {
             guard(locOf(e));
             const uint32_t mark = top_;
-            const uint16_t sense = static_cast<uint16_t>((when ? kJumpIfTrue : 0) | extra);
             if (e.kind == ExprKind::UnaryOp)
             {
                 const auto &u = *std::get_if<UnaryOp>(&e.data);
@@ -1428,25 +1886,27 @@ namespace cuff::bc
                 }
                 if (op != Op::Count)
                 {
-                    const uint16_t x = flip ? static_cast<uint16_t>(sense ^ kJumpIfTrue) : sense;
-                    const Operand left = gen(*b.left, kNoCell);
-                    double k = 0;
-                    if (numberLiteral(*b.right, k))
+                    const bool holds = when != flip;
+                    Operand left = gen(*b.left, kNoCell);
+                    double number = 0;
+                    int32_t k = 0;
+                    if (op == Op::JEq ? literalConst(*b.right, k) : numberLiteral(*b.right, number))
                     {
                         const Op opK = static_cast<Op>(static_cast<int>(Op::JLtK) + (static_cast<int>(op) - static_cast<int>(Op::JLt)));
-                        jumps.push_back(emitJump(opK, x, off(left.cell), numberConst(k), &b));
+                        jumps.push_back(emitJump(holds ? opK : jumpUnless(opK), extra, off(left.cell), op == Op::JEq ? k : numberConst(number), &b));
                     }
                     else
                     {
+                        left = settle(left, *b.right);
                         const Operand right = gen(*b.right, kNoCell);
-                        jumps.push_back(emitJump(op, x, off(left.cell), off(right.cell), &b));
+                        jumps.push_back(emitJump(holds ? op : jumpUnless(op), extra, off(left.cell), off(right.cell), &b));
                     }
                     top_ = mark;
                     return;
                 }
             }
             const Operand v = gen(e, kNoCell);
-            jumps.push_back(emitJump(Op::JmpIf, sense, off(v.cell)));
+            jumps.push_back(emitJump(when ? Op::JmpIf : Op::JNotIf, extra, off(v.cell)));
             top_ = mark;
         }
 
@@ -1681,11 +2141,18 @@ namespace cuff::bc
         void compileLoop(const LoopStmt &loop)
         {
             guard(loop.loc);
+            hasLoop_ = true;
             const size_t defMark = undo_.size();
             const bool top = curScope_ == 0 && kind_ == Proto::Kind::TopLevel;
             Var *v = loop.kind == LoopStmt::LoopKind::While || top ? nullptr : findVar(curScope_, loop.repeatVarId);
             const uint32_t meta = makeMeta(typeCode(loop.varType), false);
             const bool direct = v && !v->needsMeta;
+            // A variable of the top level is bound on the first pass, which declares it. If nothing in this statement declares
+            // it as something else, the loop instruction can write it on the others.
+            uint32_t topCell = 0;
+            if (top && loop.kind != LoopStmt::LoopKind::While && !hasModuleUse_ && topSites_.at(loop.repeatVarId).same)
+                if (Reg *slot = table_->slotFor(loop.repeatVarId); inReach(slot))
+                    topCell = globalCell(gcell(slot), loop.varType.kind);
             loops_.emplace_back();
 
             switch (loop.kind)
@@ -1717,14 +2184,16 @@ namespace cuff::bc
                 top_ = base + 3;
                 const bool inPlace = direct && (loop.varType.kind == TypeKind::Number || loop.varType.kind == TypeKind::Any);
                 emit(Op::ForPrep, 0, off(base), inPlace ? off(v->cell) : kNoCell, 0, &loop);
-                const uint32_t body = pc();
+                uint32_t body = pc();
                 // A plain register of another declared type needs no binding: ForPrep refuses the type first.
                 if (!inPlace && !direct)
                     bindLoopVar(loop, v, base);
+                if (topCell)
+                    body = pc();
                 markLoopVar(loop, v, meta);
                 compileBlock(loop.body);
                 patchHere(loops_.back().skips);
-                const uint32_t next = emit(Op::ForNext, 0, off(base), inPlace ? off(v->cell) : kNoCell, 0, &loop);
+                const uint32_t next = emit(Op::ForNext, 0, off(base), inPlace ? off(v->cell) : topCell ? off(topCell) : kNoCell, 0, &loop);
                 patchTo(next, body);
                 break;
             }
@@ -1736,12 +2205,12 @@ namespace cuff::bc
                 const Operand coll = gen(*loop.collection, kNoCell);
                 emit(Op::EachPrep, 0, off(base), off(coll.cell), 0, &loop);
                 top_ = base + 3;
-                const uint32_t head = pc();
                 const TypeKind kind = loop.varType.kind;
                 const bool simpleKind = kind != TypeKind::Class;
                 const bool inPlace = direct && simpleKind;
-                const uint32_t next = emit(Op::EachNext, inPlace ? static_cast<uint16_t>(kind) : 0, off(base),
-                                           inPlace ? off(v->cell) : off(base + 2), 0, &loop);
+                const uint16_t check = inPlace ? static_cast<uint16_t>(kind) : 0;
+                const uint32_t next = emit(Op::EachNext, check, off(base), inPlace ? off(v->cell) : off(base + 2), 0, &loop);
+                uint32_t body = pc();
                 if (!inPlace)
                 {
                     if (kind != TypeKind::Any)
@@ -1751,12 +2220,15 @@ namespace cuff::bc
                     else
                         bindLoopVar(loop, v, base + 2);
                 }
+                const bool topDirect = topCell && simpleKind;
+                if (topDirect)
+                    body = pc();
                 markLoopVar(loop, v, meta);
                 compileBlock(loop.body);
-                const uint32_t back = emitJump(Op::Jmp);
-                patchTo(back, head);
-                for (uint32_t j : loops_.back().skips)
-                    patchTo(j, head);
+                patchHere(loops_.back().skips);
+                const uint32_t again = emit(Op::EachLoop, topDirect ? static_cast<uint16_t>(kind) : check, off(base),
+                                            topDirect ? off(topCell) : inPlace ? off(v->cell) : off(base + 2), 0, &loop);
+                patchTo(again, body);
                 patchTo(next, pc());
                 break;
             }
@@ -1961,6 +2433,8 @@ namespace cuff::bc
         {
             if (root.kind == RootKind::Local)
                 return static_cast<uint32_t>(root.operand / kCellBytes);
+            if (inReach(p_->gcells[static_cast<size_t>(root.operand)]))
+                return globalCell(root.operand, TypeKind::Any);
             const uint32_t t = allocTemp();
             emit(Op::GetG, 0, off(t), root.operand);
             return t;
@@ -2019,6 +2493,11 @@ namespace cuff::bc
                     return;
                 }
                 const bool fits = valueFits(*c.value, root.meta);
+                if (fits && inReach(p_->gcells[static_cast<size_t>(root.operand)]))
+                {
+                    gen(*c.value, static_cast<int32_t>(globalCell(root.operand, kindOfMeta(root.meta))));
+                    return;
+                }
                 const Operand v = gen(*c.value, kNoCell);
                 emit(fits ? Op::SetGU : Op::SetG, v.temp ? kMoveSource : 0, root.operand, off(v.cell), 0, &c);
                 return;
@@ -2045,10 +2524,10 @@ namespace cuff::bc
             // One item of a list or a map held by a variable: items[i] = value.
             if (plainVar && pl.steps.size() == 1 && pl.steps[0].isIndex)
             {
-                const uint32_t base = genPlaceIndexes(pl);
+                const Operand index = settle(gen(*pl.steps[0].index, kNoCell), *c.value);
                 const Operand v = gen(*c.value, kNoCell);
                 const uint32_t container = rootValue(root);
-                emit(Op::SetIndex, v.temp ? kMoveSource : 0, off(container), off(base), off(v.cell), &pl.steps[0]);
+                emit(Op::SetIndex, v.temp ? kMoveSource : 0, off(container), off(index.cell), off(v.cell), &pl.steps[0]);
                 return;
             }
 

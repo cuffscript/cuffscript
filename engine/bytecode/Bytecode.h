@@ -19,11 +19,25 @@ namespace cuff::bc
 
     // One place a value can be: a register of a running function, or a variable of a program's top level. `meta` says
     // what a variable was declared as; the machine reads it only where the compiler could not work the answer out.
+    // It is laid out as a Value, so the registers with the arguments of a call are an array of values (Arguments).
     struct Reg
     {
         Value v;
-        uint32_t meta = 0;
+
+        Reg() { v.note_ = 0; }
+        Reg(const Value &value, uint32_t meta) : v(value) { v.note_ = meta; }
+        Reg(const Reg &o) : v(o.v) { v.note_ = o.v.note_; }
+        Reg &operator=(const Reg &o)
+        {
+            v = o.v;
+            v.note_ = o.v.note_;
+            return *this;
+        }
+
+        uint32_t &meta() { return v.note_; }
+        uint32_t meta() const { return v.note_; }
     };
+    static_assert(sizeof(Reg) == sizeof(Value), "registers are values side by side");
 
     // meta: bit 0 declared, bit 1 constant, bit 2 the value may not be of the declared type (a declaration that failed
     // and was recovered by `or_else` holds `empty`), bit 3 compiled code has assumed something about this variable,
@@ -60,13 +74,23 @@ namespace cuff::bc
     X(Sub, "rrr") X(Mul, "rrr") X(Div, "rrr") X(Mod, "rrr") X(Pow, "rrr") X(AddK, "rrk") X(SubK, "rrk")                \
     X(MulK, "rrk") X(DivK, "rrk") X(ModK, "rrk") X(PowK, "rrk") X(Neg, "rr-") X(Not, "rr-") X(ToBool, "rr-")           \
     X(Lt, "rrr") X(Le, "rrr") X(Gt, "rrr") X(Ge, "rrr") X(Eq, "rrr") X(Ne, "rrr") X(Matches, "rrr") X(Isa, "rr-")      \
-    X(Jmp, "--j") X(JmpIf, "r-j") X(JLt, "rrj") X(JLe, "rrj") X(JGt, "rrj") X(JGe, "rrj") X(JEq, "rrj")                \
-    X(JLtK, "rkj") X(JLeK, "rkj") X(JGtK, "rkj") X(JGeK, "rkj") X(JEqK, "rkj") X(JAnd, "rrj") X(JOr, "rrj")            \
-    X(NewList, "rri") X(ListAdd, "rr-") X(NewMap, "r-i") X(MapSet, "rrr") X(ChkKey, "r--") X(Index, "rrr")             \
+    X(Jmp, "--j")                                                                                                      \
+    X(JmpIf, "r-j") X(JLt, "rrj") X(JLe, "rrj") X(JGt, "rrj") X(JGe, "rrj") X(JEq, "rrj")                              \
+    X(JLtK, "rkj") X(JLeK, "rkj") X(JGtK, "rkj") X(JGeK, "rkj") X(JEqK, "rkj")                                         \
+    X(JNotIf, "r-j") X(JNotLt, "rrj") X(JNotLe, "rrj") X(JNotGt, "rrj") X(JNotGe, "rrj") X(JNotEq, "rrj")              \
+    X(JNotLtK, "rkj") X(JNotLeK, "rkj") X(JNotGtK, "rkj") X(JNotGeK, "rkj") X(JNotEqK, "rkj")                          \
+    X(MoveN, "rr-") X(AddN, "rrr") X(SubN, "rrr") X(MulN, "rrr") X(DivN, "rrr") X(ModN, "rrr")                         \
+    X(AddNK, "rrk") X(SubNK, "rrk") X(MulNK, "rrk") X(DivNK, "rrk") X(ModNK, "rrk")                                    \
+    X(JLtN, "rrj") X(JLeN, "rrj") X(JGtN, "rrj") X(JGeN, "rrj") X(JEqN, "rrj")                                         \
+    X(JLtNK, "rkj") X(JLeNK, "rkj") X(JGtNK, "rkj") X(JGeNK, "rkj") X(JEqNK, "rkj")                                    \
+    X(JNotLtN, "rrj") X(JNotLeN, "rrj") X(JNotGtN, "rrj") X(JNotGeN, "rrj") X(JNotEqN, "rrj")                          \
+    X(JNotLtNK, "rkj") X(JNotLeNK, "rkj") X(JNotGtNK, "rkj") X(JNotGeNK, "rkj") X(JNotEqNK, "rkj")                     \
+    X(JAnd, "rrj") X(JOr, "rrj")                                                                                       \
+    X(NewList, "rri") X(ListAdd, "rr-") X(NewMap, "r-i") X(MapSet, "rrr") X(ChkKey, "r--") X(Index, "rrr") X(IndexK, "rrk") X(Index2, "rrr")             \
     X(Slice, "rrr") X(ToStr, "r--") X(Concat, "rr-") X(GetField, "rrc") X(SetField, "rrc") X(With, "rr-")              \
-    X(Call, "rif") X(CallW, "rii") X(CallM, "ric") X(CallS, "ri-") X(AwaitF, "--i") X(AwaitM, "r--")                   \
+    X(Call, "rif") X(CallF, "rif") X(CallN, "rif") X(CallC, "rif") X(CallW, "rii") X(CallM, "ric") X(CallS, "ri-") X(AwaitF, "--i") X(AwaitM, "r--")                   \
     X(AwaitS, "---") X(Await, "r--") X(Ret, "r--") X(RetNil, "---") X(ArgJmp, "i-j") X(DefChk, "rim") X(ForPrep, "rr-")                \
-    X(ForNext, "rrj") X(EachPrep, "rr-") X(EachNext, "rrj") X(GlobalChk, "---") X(Bridge, "r--") X(DefFunc, "---")     \
+    X(ForNext, "rrj") X(EachPrep, "rr-") X(EachNext, "rrj") X(EachLoop, "rrj") X(GlobalChk, "---") X(Bridge, "r--") X(DefFunc, "---")     \
     X(Use, "i--") X(Fail, "r--") X(PlaceChk, "--o") X(PlaceSet, "rro") X(CollOp, "rro") X(ListPush, "rr-")             \
     X(SetIndex, "rrr") X(ErrChk, "r--") X(RetChk, "---") X(Raise, "---") X(DynReset, "ii-")
 
@@ -82,6 +106,7 @@ namespace cuff::bc
     // reaching one is an addition; a jump is counted in instructions from the instruction after it.
     struct Instr
     {
+        const void *code; // where the machine does this instruction (not where it goes through a switch)
         uint16_t op;
         uint16_t x;
         int32_t a;
@@ -89,17 +114,36 @@ namespace cuff::bc
         int32_t c;
     };
 
-    // `x` of a conditional jump.
-    constexpr uint16_t kJumpIfTrue = 1;  // jump when the test holds (otherwise when it does not)
-    constexpr uint16_t kJumpTicks = 2;   // taking the jump is one pass of a loop: count it against the step budget
+    // A call by a name, whose syntax tree node is a FunctionCall, and a call of any kind.
+    constexpr bool isCallByName(Op op) { return op >= Op::Call && op <= Op::CallW; }
+    constexpr bool isCall(Op op) { return op >= Op::Call && op <= Op::CallS; }
 
-    // `x` of Store and of the instructions that take a value out of a register.
+    // The jump that is taken when the test of `op` (JmpIf to JEqK) does not hold.
+    constexpr Op jumpUnless(Op op)
+    {
+        return static_cast<Op>(static_cast<int>(op) + static_cast<int>(Op::JNotIf) - static_cast<int>(Op::JmpIf));
+    }
+
+    // `x` of a conditional jump.
+    constexpr uint16_t kJumpTicks = 1; // taking the jump is one pass of a loop: count it against the step budget
+
+    // `x` of Store, of Add and of the instructions that take a value out of a register.
     constexpr uint16_t kKindMask = 0xFF;
-    constexpr uint16_t kMoveSource = 0x100; // the source is a temporary: take it instead of copying it
+    constexpr uint16_t kMoveSource = 0x100; // the source is a temporary: take it instead of copying it (Add: the left one)
+
+    // `x` of Index2 is the number of the register that holds the second index.
+    constexpr uint32_t kSecondIndexCells = 1u << 16;
 
     // `x` of the call instructions.
     constexpr uint16_t kCallAwaited = 1;
     constexpr uint16_t kCallDiscard = 2; // the call is a statement of its own: nothing uses its value
+    constexpr uint16_t kCallTypes = 4;   // CallF, CallC: the types of the arguments have to be checked at every call
+    // Registers above the arguments, which become the callee's, may still hold a counted value that an expression worked
+    // out earlier needed for a moment. It is let go first: a call begins with none, and RegisterKinds counts on that.
+    constexpr uint16_t kCallLitter = 8;
+
+    // The types the compiler could prove of the first arguments of a call, four bits each (a TypeKind, 0 for unknown).
+    constexpr uint32_t kProvenArgs = 8;
 
     // What a statically known error is (Raise).
     enum class RaiseKind : uint16_t
@@ -164,19 +208,28 @@ namespace cuff::bc
         uint32_t stepCount;
     };
 
+    // What GetField or SetField found out about the class of the last object: the field's place, and for a write its
+    // declared type (see typeCode). `cls` is only filled in when the code the instruction is in may do this to the field
+    // of any object of that class, so a match settles that too.
     struct FieldCache
     {
-        uint32_t serial = 0;
+        const void *cls = nullptr; // ClassInfo
         uint32_t index = 0;
+        uint32_t type = 0;
     };
 
     struct Proto;
 
+    // The same for a method call: the method, which the code may call, and its compiled form.
     struct MethodCache
     {
-        uint32_t serial = 0;
+        const void *cls = nullptr;    // ClassInfo
         const void *method = nullptr; // ClassInfo::Method
         Proto *proto = nullptr;
+        uint32_t proven = 0;     // see kProvenArgs
+        bool checkTypes = false; // the types of the arguments have to be checked at every call
+        uint32_t receiver = 0;         // a built-in method: the ValueType of its receiver plus one,
+        const void *library = nullptr; // and its function (NativeFn)
     };
 
     // Whether a class has a field of a given name, for a name written inside a `with` block.
@@ -184,6 +237,24 @@ namespace cuff::bc
     {
         uint32_t serial = 0;
         int32_t index = -1;
+    };
+
+    // What a frame is for. The calls, which count against limits::kMaxCallDepth, come last.
+    enum class FrameKind : uint8_t
+    {
+        Value,     // a default value
+        TopLevel,  // a statement of a program's top level; `extra` is the program's variables (VarTable)
+        Call,
+        HostCall,  // a call the engine or a host makes: `extra` is its location (a call from bytecode has its instruction)
+        Construct, // an `init`: `extra` is the object, which is the call's result
+    };
+
+    struct FrameFlags
+    {
+        bool isPure = false;
+        bool inFunction = false;
+        bool noStamp = false; // the error leaving it points into the caller's text, not its own
+        FrameKind kind = FrameKind::Value;
     };
 
     // The compiled form of a function, of one statement of a program's top level, or of the default value of a field.
@@ -200,6 +271,7 @@ namespace cuff::bc
         std::vector<const void *> nodes; // the syntax tree node each instruction came from: names and locations for errors
         std::vector<Value> consts;
         std::vector<Reg *> gcells;
+        const Reg *frame = nullptr; // a top-level statement that takes the program's variables as operands: its registers
         std::vector<Handler> handlers;
         std::vector<NameRec> names;
         std::vector<NameStep> steps;
@@ -210,9 +282,11 @@ namespace cuff::bc
         std::vector<uint32_t> paramMeta;
         std::unordered_map<uint64_t, int32_t> cellByScopeName; // only where a module can add variables to a scope
         std::unordered_map<uint32_t, const SourceLocation *> tickLocs; // the loop a pass-counting jump belongs to
+        std::vector<std::pair<uint32_t, uint32_t>> provenArgs; // the calls with a type to tell (kProvenArgs), in order
         std::unordered_map<uint32_t, uint32_t> callRecs; // a call by a name that a variable in scope also has: its NameRec
 
         Kind kind = Kind::Function;
+        FrameFlags callFlags; // what the frame of a call to it starts with
         bool ready = false;
         bool isPure = false;
         bool isAsync = false;
@@ -222,6 +296,8 @@ namespace cuff::bc
         bool usesSnapshot = false;   // compiled against what the program's variables were declared as at the time
         bool hasModuleUse = false;
         uint32_t numCells = 0;
+        uint32_t heldBegin = 1; // the registers, after the first, that can hold something counted when a call returns:
+        uint32_t heldEnd = 0;   // all others need not be looked at (Compiler::RegisterKinds)
         uint32_t namedBegin = 0; // the registers of named variables other than parameters
         uint32_t namedEnd = 0;
         uint32_t nparams = 0;
@@ -230,6 +306,14 @@ namespace cuff::bc
         const FunctionDecl *decl = nullptr;
         SourceRef source;
         uint32_t line = 0; // where the code was written, for a listing
+
+        // The register after the last argument of a call.
+        static uint32_t firstAboveArguments(const Instr &call)
+        {
+            const Op op = static_cast<Op>(call.op);
+            const bool receiver = op == Op::CallM || op == Op::CallW || op == Op::CallS; // in front of the arguments
+            return static_cast<uint32_t>(call.a / kCellBytes + call.b) + (receiver ? 1 : 0);
+        }
 
         static uint64_t scopeNameKey(uint32_t scope, uint32_t nameId)
         {
@@ -268,7 +352,7 @@ namespace cuff::bc
         bool isDeclared(uint32_t nameId) const
         {
             auto it = index_.find(nameId);
-            return it != index_.end() && (chunks_[it->second / kChunk][it->second % kChunk].meta & kMetaDeclared);
+            return it != index_.end() && (chunks_[it->second / kChunk][it->second % kChunk].meta() & kMetaDeclared);
         }
 
         size_t size() const { return names_.size(); }

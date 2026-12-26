@@ -5,6 +5,7 @@
 // letters beyond ASCII (`letters`), and the width of a character on a terminal (`width`).
 
 #include "Attributes.h"
+#include "Ref.h"
 #include <algorithm>
 #include <chrono>
 #include <random>
@@ -240,7 +241,7 @@ namespace cuff::texthash
 namespace cuff
 {
 
-    class StrData
+    class StrData : public Counted
     {
     public:
         explicit StrData(std::string s) : text_(std::move(s)) {}
@@ -494,10 +495,50 @@ namespace cuff::numtext
         return out + 'e' + std::to_string(std::clamp(exponent, -9999LL, 9999LL));
     }
 
+    // The powers of ten that are doubles exactly. A whole number below 2^53 divided by one is rounded once, so the quotient
+    // is the double nearest to the decimal number: the one that reading it gives.
+    inline constexpr double kTens[] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8,  1e9,  1e10, 1e11,
+                                       1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+
+    // parse() for a number of at most 15 digits without an exponent, which is what nearly all are. False for any other.
+    inline bool parseShort(const std::string &text, double &out)
+    {
+        size_t i = !text.empty() && (text[0] == '-' || text[0] == '+') ? 1 : 0;
+        if (text.size() - i > 16)
+            return false;
+        long long digits = 0;
+        size_t count = 0, decimals = 0;
+        bool fraction = false;
+        for (; i < text.size(); ++i)
+        {
+            const char c = text[i];
+            if (c >= '0' && c <= '9')
+            {
+                digits = digits * 10 + (c - '0');
+                ++count;
+                decimals += fraction ? 1 : 0;
+            }
+            else if (c == '.' && !fraction)
+                fraction = true;
+            else
+                return false;
+        }
+        if (count == 0 || count > 15)
+            return false;
+        const double d = static_cast<double>(digits) / kTens[decimals];
+        out = text[0] == '-' ? -d : d;
+        return true;
+    }
+
     // The value of `written`, which the caller has already checked to be [sign] digits [. [digits]] [e [sign] digits].
     // errno is what strtod left in it, so a caller can tell a value too large for a double (ERANGE).
     inline double parse(const std::string &written)
     {
+        if (double d = 0; parseShort(written, d))
+        {
+            errno = 0;
+            return d;
+        }
         std::string brief;
         if (written.size() > kDecidingDigits)
             brief = shortened(written);
@@ -548,7 +589,129 @@ namespace cuff::numtext
         return len;
     }
 
-    inline size_t format15g(char *buf, size_t size, double d) { return formatG(buf, size, d, 15); }
+    // The text of `d` in "%.<precision>g" for a precision of 15 to 17, worked out with whole numbers, which is many times
+    // faster than printf. 0 for a number that it leaves to printf: one that is written with an exponent, and one that is
+    // exactly halfway between two texts, where C libraries differ.
+    inline size_t formatPlain(char *buf, double d, int precision)
+    {
+        static constexpr uint64_t kWholeTens[] = {1ull,
+                                                  10ull,
+                                                  100ull,
+                                                  1000ull,
+                                                  10000ull,
+                                                  100000ull,
+                                                  1000000ull,
+                                                  10000000ull,
+                                                  100000000ull,
+                                                  1000000000ull,
+                                                  10000000000ull,
+                                                  100000000000ull,
+                                                  1000000000000ull,
+                                                  10000000000000ull,
+                                                  100000000000000ull,
+                                                  1000000000000000ull,
+                                                  10000000000000000ull,
+                                                  100000000000000000ull,
+                                                  1000000000000000000ull,
+                                                  10000000000000000000ull};
+        const double size = d < 0 ? -d : d;
+        if (!(size >= 1e-4 && size < 1e14))
+            return 0;
+        // The digits before the point; 0, -1 and so on for a number below 1, which begins with zeros. It has to be right
+        // at once: worked out with a digit too few, the number would be rounded twice.
+        int before = 1;
+        if (size >= 1)
+            while (size >= kTens[before])
+                ++before;
+        else
+            before = size >= 1e-1 ? 0 : size >= 1e-2 ? -1 : size >= 1e-3 ? -2 : -3;
+        // size = whole * 2^-shift, exactly, with whole < 2^53.
+        uint64_t whole;
+        std::memcpy(&whole, &size, sizeof whole);
+        const int shift = 1075 - static_cast<int>(whole >> 52);
+        whole = (whole & ((uint64_t(1) << 52) - 1)) | (uint64_t(1) << 52);
+        for (;;)
+        {
+            const int decimals = precision - before;
+            if (decimals < 0 || decimals > 19 || shift <= 0 || shift > 117)
+                return 0;
+            // whole * 10^decimals, in two halves of 64 bits; its last `shift` bits are what is left over.
+            const uint64_t ten = kWholeTens[decimals];
+            const uint64_t low = (whole & 0xFFFFFFFFu) * (ten & 0xFFFFFFFFu);
+            const uint64_t mid = (whole >> 32) * (ten & 0xFFFFFFFFu) + (low >> 32);
+            const uint64_t mid2 = (whole & 0xFFFFFFFFu) * (ten >> 32) + (mid & 0xFFFFFFFFu);
+            const uint64_t high = (whole >> 32) * (ten >> 32) + (mid >> 32) + (mid2 >> 32);
+            const uint64_t bottom = (mid2 << 32) | (low & 0xFFFFFFFFu);
+            uint64_t digits, rest, half;
+            bool more = false; // something is left over below what `rest` holds
+            if (shift < 64)
+            {
+                if ((high >> shift) != 0)
+                    return 0;
+                digits = (high << (64 - shift)) | (bottom >> shift);
+                rest = bottom & ((uint64_t(1) << shift) - 1);
+                half = uint64_t(1) << (shift - 1);
+            }
+            else if (shift == 64)
+            {
+                digits = high;
+                rest = bottom;
+                half = uint64_t(1) << 63;
+            }
+            else
+            {
+                digits = high >> (shift - 64);
+                rest = high & ((uint64_t(1) << (shift - 64)) - 1);
+                half = uint64_t(1) << (shift - 65);
+                more = bottom != 0;
+            }
+            if (rest == half && !more)
+                return 0;
+            if (rest >= half)
+                ++digits;
+            if (digits >= kWholeTens[precision])
+            {
+                ++before; // rounded up to the next power of ten
+                continue;
+            }
+            int left = precision;
+            while (digits % 10 == 0)
+            {
+                digits /= 10;
+                --left;
+            }
+            size_t len = 0;
+            if (d < 0)
+                buf[len++] = '-';
+            if (before <= 0)
+            {
+                buf[len++] = '0';
+                buf[len++] = '.';
+                for (int zero = before; zero < 0; ++zero)
+                    buf[len++] = '0';
+            }
+            // The digits from the last one back, with the point among them where it belongs.
+            const bool point = before > 0 && left > before;
+            for (int zero = left; zero < before; ++zero)
+                buf[len + static_cast<size_t>(zero)] = '0';
+            size_t at = len + static_cast<size_t>(left) + (point ? 1 : 0);
+            len += static_cast<size_t>(std::max(left, before)) + (point ? 1 : 0);
+            for (int k = left; k > 0; --k)
+            {
+                buf[--at] = static_cast<char>('0' + digits % 10);
+                digits /= 10;
+                if (point && k - 1 == before)
+                    buf[--at] = '.';
+            }
+            return len;
+        }
+    }
+
+    inline size_t format15g(char *buf, size_t size, double d)
+    {
+        const size_t n = formatPlain(buf, d, 15);
+        return n ? n : formatG(buf, size, d, 15);
+    }
 
     // The fewest significant digits, up to the 17 that always suffice, that read back as the same double: what JSON is
     // written with, so that a number survives being written and read again.
@@ -556,16 +719,26 @@ namespace cuff::numtext
     {
         for (int precision = 15; precision <= 16; ++precision)
         {
-            const size_t len = formatG(buf, size, d, precision);
+            size_t len = formatPlain(buf, d, precision);
+            if (len == 0)
+                len = formatG(buf, size, d, precision);
             if (len == 0)
                 return 0;
+            if (double back = 0; precision == 15 && parseShort(std::string(buf, len), back))
+            {
+                if (back == d)
+                    return len;
+                continue;
+            }
+            buf[len] = '\0';
             // Read where it is written; only a locale that writes the point otherwise needs parse()'s copy.
             char *end = nullptr;
             const double back = std::strtod(buf, &end);
             if (end == buf + len ? back == d : parse(std::string(buf, len)) == d)
                 return len;
         }
-        return formatG(buf, size, d, 17);
+        const size_t len = formatPlain(buf, d, 17);
+        return len ? len : formatG(buf, size, d, 17);
     }
 
 }

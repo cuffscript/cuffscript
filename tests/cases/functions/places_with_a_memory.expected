@@ -1,0 +1,194 @@
+A a 1
+7 2 new
+E4-034 'hidden' is a private field of 'A'
+E4-003 cannot change constant field 'FIXED'
+E4-033 class 'A' has no method 'length'
+A 5 2
+E4-030 set(): parameter 'v' expects number, got str 39 17
+E4-034 'hidden' is a private field of 'A'
+E4-003 cannot change constant field 'FIXED'
+E4-033 class 'A' has no method 'length'
+BA a 1
+7 2 new
+E4-034 'hidden' is a private field of 'A'
+E4-003 cannot change constant field 'FIXED'
+E4-033 class 'B' has no method 'length'
+BA 5 2
+E4-030 set(): parameter 'v' expects number, got str 39 17
+E4-034 'hidden' is a private field of 'A'
+E4-003 cannot change constant field 'FIXED'
+E4-033 class 'B' has no method 'length'
+C! c text
+2 2 new
+E4-033 class 'C' has no field 'hidden'
+E4-033 class 'C' has no field 'FIXED'
+E4-020 cannot assign a number value to str field 'tag' 42 7
+E4-033 class 'C' has no method 'length'
+C! new 2
+two two new
+E4-033 class 'C' has no field 'hidden'
+E4-033 class 'C' has no field 'FIXED'
+E4-020 cannot assign a number value to str field 'tag' 42 7
+E4-033 class 'C' has no method 'length'
+A a 1
+7 2 new
+E4-034 'hidden' is a private field of 'A'
+E4-003 cannot change constant field 'FIXED'
+E4-033 class 'A' has no method 'length'
+A 5 2
+E4-030 set(): parameter 'v' expects number, got str 39 17
+E4-034 'hidden' is a private field of 'A'
+E4-003 cannot change constant field 'FIXED'
+E4-033 class 'A' has no method 'length'
+stopped: E4-033 str has no method 'name' 37 13
+stopped: E4-033 str has no method 'name' 37 13
+stopped: E4-033 list has no method 'name' 37 13
+stopped: E4-033 list has no method 'name' 37 13
+C! c text
+2 2 new
+E4-033 class 'C' has no field 'hidden'
+E4-033 class 'C' has no field 'FIXED'
+E4-020 cannot assign a number value to str field 'tag' 42 7
+E4-033 class 'C' has no method 'length'
+C! new 2
+two two new
+E4-033 class 'C' has no field 'hidden'
+E4-033 class 'C' has no field 'FIXED'
+E4-020 cannot assign a number value to str field 'tag' 42 7
+E4-033 class 'C' has no method 'length'
+stopped: E4-033 number has no method 'name' 37 13
+stopped: E4-033 number has no method 'name' 37 13
+BA a 1
+7 2 new
+E4-034 'hidden' is a private field of 'A'
+E4-003 cannot change constant field 'FIXED'
+E4-033 class 'B' has no method 'length'
+BA 5 2
+E4-030 set(): parameter 'v' expects number, got str 39 17
+E4-034 'hidden' is a private field of 'A'
+E4-003 cannot change constant field 'FIXED'
+E4-033 class 'B' has no method 'length'
+stopped: E4-033 map has no method 'name' 37 13
+stopped: E4-033 map has no method 'name' 37 13
+stopped: E4-033 empty has no method 'name' 37 13
+stopped: E4-033 empty has no method 'name' 37 13
+3 [[1, 2], [3, 4, 1], [1]] {"k": 1}
+3 [[1, 2], [3, 4, 2], [2]] {"k": 2}
+E4-008 index 3 is out of range (length 2) 29 22 [[1, 2], [3, 4]]
+E4-005 list index must be a number (1-based) 29 22 [[1, 2], [3, 4]]
+E4-024 list index must be a whole number, got 1.5 29 22 [[1, 2], [3, 4]]
+E4-007 index 0 does not exist — CuffScript indexing starts at 1 29 22 [[1, 2], [3, 4]]
+[0, "E4-029", "E4-029", 0, "E4-029", "E4-029", 0, "E4-029", "E4-029"] [1, 1, 2, 1, 3, 1] [3, "E4-029", "E4-029", 3, "E4-029", "E4-029"] 3
+1
+2
+E4-008 index 3 is out of range (length 2) 89 20
+E4-005 list index must be a number (1-based) 89 20
+E4-024 list index must be a whole number, got 0.5 89 20
+E4-005 list index must be a number (1-based) 89 20
+h
+é
+y
+E4-005 str index must be a number (1-based) 89 20
+E4-024 str index must be a whole number, got 0.5 89 20
+E4-005 str index must be a number (1-based) 89 20
+E4-005 map keys are strings — cannot index with a number 89 20
+E4-005 map keys are strings — cannot index with a number 89 20
+E4-005 map keys are strings — cannot index with a number 89 20
+3
+E4-005 map keys are strings — cannot index with a number 89 20
+E4-005 map keys are strings — cannot index with empty 89 20
+E4-008 index 1 is out of range (length 0) 89 20
+E4-008 index 2 is out of range (length 0) 89 20
+E4-008 index 3 is out of range (length 0) 89 20
+E4-005 list index must be a number (1-based) 89 20
+E4-024 list index must be a whole number, got 0.5 89 20
+E4-005 list index must be a number (1-based) 89 20
+a
+b
+c
+E4-005 str index must be a number (1-based) 89 20
+E4-024 str index must be a whole number, got 0.5 89 20
+E4-005 str index must be a number (1-based) 89 20
+E4-005 cannot index into a number value 89 19
+E4-005 cannot index into a number value 89 19
+E4-005 cannot index into a number value 89 19
+E4-005 cannot index into a number value 89 19
+E4-005 cannot index into a number value 89 19
+E4-005 cannot index into a number value 89 19
+E4-008 index 7 is out of range (length 6) 89 17
+E4-008 index 7 is out of range (length 6) 89 17
+E4-008 index 7 is out of range (length 6) 89 17
+E4-008 index 7 is out of range (length 6) 89 17
+E4-008 index 7 is out of range (length 6) 89 17
+E4-008 index 7 is out of range (length 6) 89 17
+E4-024 list index must be a whole number, got 1.5 89 17
+E4-024 list index must be a whole number, got 1.5 89 17
+E4-024 list index must be a whole number, got 1.5 89 17
+E4-024 list index must be a whole number, got 1.5 89 17
+E4-024 list index must be a whole number, got 1.5 89 17
+E4-024 list index must be a whole number, got 1.5 89 17
+E4-005 list index must be a number (1-based) 89 17
+E4-005 list index must be a number (1-based) 89 17
+E4-005 list index must be a number (1-based) 89 17
+E4-005 list index must be a number (1-based) 89 17
+E4-005 list index must be a number (1-based) 89 17
+E4-005 list index must be a number (1-based) 89 17
+E4-007 index 0 does not exist — CuffScript indexing starts at 1 89 17
+E4-007 index 0 does not exist — CuffScript indexing starts at 1 89 17
+E4-007 index 0 does not exist — CuffScript indexing starts at 1 89 17
+E4-007 index 0 does not exist — CuffScript indexing starts at 1 89 17
+E4-007 index 0 does not exist — CuffScript indexing starts at 1 89 17
+E4-007 index 0 does not exist — CuffScript indexing starts at 1 89 17
+5 b
+1 d empty
+1 b empty 3 t 1
+2 b 1
+E4-030 typed(): parameter 'a' expects number, got str 102 17
+E4-030 typed(): parameter 'a' expects number, got str 103 17
+E4-005 cannot add str and number 104 19
+E4-030 typed(): parameter 'a' expects number, got boolean 102 17
+E4-030 typed(): parameter 'a' expects number, got boolean 103 17
+E4-005 cannot add boolean and number 104 19
+E4-030 typed(): parameter 'a' expects number, got list 102 17
+E4-030 typed(): parameter 'a' expects number, got list 103 17
+E4-005 cannot add list and number 104 19
+2 d empty
+2 b empty 3 t 2
+3 b 2
+E4-010 typed() expects 1-3 argument(s), got 0 106 7
+E4-010 typed() expects 1-3 argument(s), got 4 107 7
+f(): parameter 'a' expects str, got number
+empty tx
+f(): parameter 'a' expects str, got number
+empty tx
+f(): parameter 'a' expects str, got number
+empty tx
+f(): parameter 'a' expects number, got str
+2 empty
+f(): parameter 'a' expects number, got str
+3 empty
+f(): parameter 'a' expects number, got str
+4 empty
+f(): parameter 'a' expects str, got number
+empty tx
+f(): parameter 'a' expects str, got number
+empty tx
+f(): parameter 'a' expects str, got number
+empty tx
+f(): parameter 'a' expects number, got str
+2 empty
+f(): parameter 'a' expects number, got str
+3 empty
+f(): parameter 'a' expects number, got str
+4 empty
+3
+3
+mine
+mine
+[5, 7, false, true]
+["abb", "abbb", false, true]
+E4-005 cannot compare list and list with '<' 134 10
+E4-005 cannot add number and str 131 15
+[1.5, -0.5, false, true]
+E4-005 cannot add boolean and boolean 131 15
+[442410.019630528, 441910.019630528, 441911.019630528] [5, 4, 5]

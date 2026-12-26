@@ -1,0 +1,192 @@
+// Memory that runs out at every point of a program: each allocation is refused in turn, alone and with those after it.
+// The host gets an Outcome with E6-003 each time, nothing is thrown at it, and nothing is left behind. (The program makes no
+// cycles: the last search for those needs a little memory itself, and is given up without it.)
+
+#include <cstdlib>
+#include <new>
+
+namespace
+{
+    long allowed = -1; // allocations until one is refused; -1: none is
+    long refusals = 0; // how many more are refused after that one
+    long made = 0;
+    long held = 0;
+
+    bool refused()
+    {
+        ++made;
+        if (allowed < 0 || allowed-- > 0)
+            return false;
+        if (refusals-- > 0)
+            allowed = 0;
+        return true;
+    }
+}
+
+void *operator new(std::size_t size)
+{
+    void *block = refused() ? nullptr : std::malloc(size == 0 ? 1 : size);
+    if (!block)
+        throw std::bad_alloc();
+    ++held;
+    return block;
+}
+
+void operator delete(void *block) noexcept
+{
+    if (block)
+        --held;
+    std::free(block);
+}
+
+void operator delete(void *block, std::size_t) noexcept { operator delete(block); }
+
+#include "engine/CuffEngine.h"
+#include <iostream>
+#include <string>
+
+using cuff::Engine;
+using cuff::Value;
+
+namespace
+{
+    int pass = 0, fail = 0;
+
+    void check(bool cond, const std::string &msg)
+    {
+        if (cond)
+            ++pass;
+        else
+        {
+            ++fail;
+            std::cout << "FAIL: " << msg << "\n";
+        }
+    }
+
+    const std::string kProgram = R"(use DLC:json, DLC:list
+class Shape do:
+    str name = "a shape with a name of some length"
+    list sides = [1, 2, 3]
+    map notes = {}
+    func init(any first = 1) do: self.sides[1] = first end
+    func to_str() do: return f"<{self.name} {self.sides}>" end
+end
+class Square extends Shape do:
+    func grow(number by) do:
+        add [by, to_str(by)] to self.sides
+        self.notes[f"grown by {by}"] = copy(self.sides)
+        return length(self.sides)
+    end
+end
+func deep(number n, any held) do:
+    if n is 0 do: fail "the bottom of the calls was reached" end
+    return deep(n - 1, [held, n])
+end
+async func later(any x) do:
+    list kept = [x, [x]]
+    return kept + [await soon(f"a text for the task {x}")]
+end
+async func soon(any x) do: return to_json({"x": x}) end
+list all = []
+loop repeat number i = 1 ~ 3 do:
+    Square s = Square(i)
+    s.grow(i)
+    add s to all
+    any r = deep(5, s) or_else as Error e do: add e.backtrace to all end
+end
+any tasks = [later(1), later("two")]
+loop each any t in tasks do: add await t to all end
+str text = to_json(from_json("{\"a\": [1, 2, {\"b\": \"some more text\"}]}")) + to_str(all[1])
+all = list_reverse(all) + [replace_all(text, p"[a-z]+", "<$0>")]
+str shown = to_str(all)
+)";
+
+    std::string errorOf(const Engine::Outcome &outcome) { return outcome.success ? "" : "error: " + outcome.error; }
+
+    // Whether the strings of the C++ library take their memory from the functions above. A library that is a DLL has its own.
+    bool countsEverything()
+    {
+        const long before = held;
+        {
+            std::string text;
+            for (int i = 0; i < 100; ++i)
+                text += "0123456789";
+        }
+        return held == before;
+    }
+
+    // Runs `body` with the k-th allocation refused, for every k. `body` gives "" or the error it met: the engine can do without
+    // some of the memory it asks for. `keeps`: what `body` uses lives on and grows.
+    template <typename Body>
+    void refuseEach(const std::string &what, long alsoRefused, Body &&body, bool keeps = false)
+    {
+        body();
+        body(); // what is made once for the process is made
+        made = 0;
+        const std::string complete = body();
+        check(complete.empty(), what + " runs when nothing is refused: " + complete);
+        const long total = made;
+        long thrown = 0, odd = 0, left = 0;
+        const bool exact = !keeps && countsEverything();
+        const long step = total / 700 + 1;
+        for (long k = 0; k < total; k += step)
+        {
+            const long before = held;
+            allowed = k;
+            refusals = alsoRefused;
+            try
+            {
+                const std::string error = body();
+                allowed = -1;
+                odd += !error.empty() && error.find("E6-003") == std::string::npos;
+            }
+            catch (...)
+            {
+                allowed = -1;
+                ++thrown;
+            }
+            left += held != before;
+        }
+        const std::string at = what + ", " + std::to_string(total) + " allocations, " + std::to_string(alsoRefused + 1) + " refused at a time: ";
+        check(thrown == 0, at + std::to_string(thrown) + " times the host got an exception");
+        check(odd == 0, at + std::to_string(odd) + " times the error was not E6-003");
+        check(left == 0 || !exact, at + std::to_string(left) + " times something was left behind");
+    }
+}
+
+int main()
+{
+    for (const long alsoRefused : {0L, 3L})
+    {
+        refuseEach("execute", alsoRefused, [] { return errorOf(Engine::execute(kProgram)); });
+        refuseEach("execute with a text of its own", alsoRefused, []
+                   {
+                       std::string mine;
+                       const long keep = std::exchange(allowed, -1);
+                       mine = kProgram;
+                       allowed = keep;
+                       return errorOf(Engine::execute(std::move(mine), "."));
+                   });
+    }
+    {
+        Engine engine;
+        check(engine.run("func twice(any x) do: return [x, x] end\nlist seen = []\n").success, "the engine is ready");
+        const std::string line = "add twice(\"a text that is longer than a few letters\") to seen\nseen = []\n", name = "twice", dir = ".";
+        refuseEach("run", 0, [&] { return errorOf(engine.run(line, dir)); }, true);
+        refuseEach("parse", 0, []
+                   {
+                       const Engine::Parsed parsed = Engine::parse(kProgram);
+                       return parsed.success ? std::string() : "error: " + parsed.error;
+                   });
+        refuseEach("call", 0, [&]
+                   {
+                       const long keep = std::exchange(allowed, -1);
+                       std::vector<Value> arguments{Value::makeNumber(1)};
+                       allowed = keep;
+                       return errorOf(engine.call(name, std::move(arguments)));
+                   }, true);
+    }
+
+    std::cout << "\n" << pass << " passed, " << fail << " failed\n";
+    return fail == 0 ? 0 : 1;
+}

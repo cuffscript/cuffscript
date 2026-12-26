@@ -19,7 +19,7 @@ namespace cuff
 
     inline void registerTimeDLC(std::unordered_map<std::string, NativeFn> &reg)
     {
-        auto nowFn = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        auto nowFn = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("time_now", args, 0, loc);
             auto now = std::chrono::system_clock::now().time_since_epoch();
@@ -30,7 +30,7 @@ namespace cuff
         reg["time_timestamp"] = nowFn;
 
         // Waits without holding the other tasks up: the machine runs them until the moment has come.
-        reg["time_sleep"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["time_sleep"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("time_sleep", args, 1, loc);
             const double seconds = expectNumber("time_sleep", args, 0, loc);

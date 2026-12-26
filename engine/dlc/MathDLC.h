@@ -15,7 +15,7 @@ namespace cuff
     {
         constexpr uint64_t kMax = (uint64_t(1) << 53) - 1;
 
-        CUFF_NOINLINE inline uint64_t value(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+        CUFF_NOINLINE inline uint64_t value(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
         {
             const double d = expectNumber(fn, args, i, loc);
             if (!(d >= 0 && d <= static_cast<double>(kMax) && d == std::floor(d)))
@@ -25,7 +25,7 @@ namespace cuff
         }
 
         // A count (a shift, a width, a position, a base) from `lo` to `hi`.
-        CUFF_NOINLINE inline unsigned count(const char *fn, std::vector<Value> &args, size_t i, const char *what,
+        CUFF_NOINLINE inline unsigned count(const char *fn, Arguments &args, size_t i, const char *what,
                                             long long lo, long long hi, const SourceLocation &loc)
         {
             const long long n = expectWhole(fn, args, i, loc);
@@ -39,7 +39,7 @@ namespace cuff
         inline Value number(uint64_t v) { return Value::makeNumber(static_cast<double>(v)); }
 
         // and, or, xor: two or more numbers.
-        inline Value fold(const char *fn, int op, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value fold(const char *fn, int op, Arguments &args, const SourceLocation &loc)
         {
             if (args.size() < 2)
                 throw ArgumentError(std::string(fn) + "() expects at least 2 arguments, got " + std::to_string(args.size()), loc);
@@ -52,11 +52,11 @@ namespace cuff
             return number(r);
         }
 
-        inline Value bit_and(std::vector<Value> &args, const SourceLocation &loc) { return fold("math_bit_and", 0, args, loc); }
-        inline Value bit_or(std::vector<Value> &args, const SourceLocation &loc) { return fold("math_bit_or", 1, args, loc); }
-        inline Value bit_xor(std::vector<Value> &args, const SourceLocation &loc) { return fold("math_bit_xor", 2, args, loc); }
+        inline Value bit_and(Arguments &args, const SourceLocation &loc) { return fold("math_bit_and", 0, args, loc); }
+        inline Value bit_or(Arguments &args, const SourceLocation &loc) { return fold("math_bit_or", 1, args, loc); }
+        inline Value bit_xor(Arguments &args, const SourceLocation &loc) { return fold("math_bit_xor", 2, args, loc); }
 
-        inline Value bit_not(std::vector<Value> &args, const SourceLocation &loc)
+        inline Value bit_not(Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("math_bit_not", args, 2, loc);
             const uint64_t x = value("math_bit_not", args, 0, loc);
@@ -69,7 +69,7 @@ namespace cuff
             return number(~x & mask);
         }
 
-        inline Value bit_shl(std::vector<Value> &args, const SourceLocation &loc)
+        inline Value bit_shl(Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("math_bit_shl", args, 2, loc);
             const uint64_t x = value("math_bit_shl", args, 0, loc);
@@ -80,21 +80,21 @@ namespace cuff
             return number(x << n);
         }
 
-        inline Value bit_shr(std::vector<Value> &args, const SourceLocation &loc)
+        inline Value bit_shr(Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("math_bit_shr", args, 2, loc);
             const uint64_t x = value("math_bit_shr", args, 0, loc);
             return number(x >> count("math_bit_shr", args, 1, "shift", 0, 53, loc));
         }
 
-        inline Value bit_test(std::vector<Value> &args, const SourceLocation &loc)
+        inline Value bit_test(Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("math_bit_test", args, 2, loc);
             const uint64_t x = value("math_bit_test", args, 0, loc);
             return Value::makeBool(((x >> count("math_bit_test", args, 1, "position", 0, 52, loc)) & 1) != 0);
         }
 
-        inline Value to_base(std::vector<Value> &args, const SourceLocation &loc)
+        inline Value to_base(Arguments &args, const SourceLocation &loc)
         {
             expectArgRange("math_to_base", args, 2, 3, loc);
             uint64_t x = value("math_to_base", args, 0, loc);
@@ -111,7 +111,7 @@ namespace cuff
             return Value::makeStr(std::string(out.rbegin(), out.rend()));
         }
 
-        inline Value from_base(std::vector<Value> &args, const SourceLocation &loc)
+        inline Value from_base(Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("math_from_base", args, 2, loc);
             const std::string &text = expectStr("math_from_base", args, 0, loc);
@@ -140,7 +140,7 @@ namespace cuff
     inline void registerMathDLC(std::unordered_map<std::string, NativeFn> &reg)
     {
         // One std::function type for all of them: a lambda each would add its own copy of the call machinery.
-        using Fn = Value (*)(std::vector<Value> &, const SourceLocation &);
+        using Fn = Value (*)(Arguments &, const SourceLocation &);
         static const struct { const char *name; Fn fn; } bitFunctions[] = {
             {"math_bit_and", bits::bit_and},
             {"math_bit_or", bits::bit_or},
@@ -157,7 +157,7 @@ namespace cuff
 
         auto unary = [&reg](const char *name, double (*fn)(double), const char *problem)
         {
-            reg[name] = [name, fn, problem](std::vector<Value> &args, const SourceLocation &loc) -> Value
+            reg[name] = [name, fn, problem](Arguments &args, const SourceLocation &loc) -> Value
             {
                 expectArgCount(name, args, 1, loc);
                 double x = expectNumber(name, args, 0, loc);
@@ -165,7 +165,7 @@ namespace cuff
             };
         };
 
-        reg["math_sqrt"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_sqrt"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_sqrt", args, 1, loc);
             double v = expectNumber("math_sqrt", args, 0, loc);
@@ -173,12 +173,12 @@ namespace cuff
                 throw ValueError("math_sqrt() cannot take the square root of a negative number", loc);
             return Value::makeNumber(std::sqrt(v));
         };
-        reg["math_abs"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_abs"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_abs", args, 1, loc);
             return Value::makeNumber(std::fabs(expectNumber("math_abs", args, 0, loc)));
         };
-        reg["math_pow"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_pow"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_pow", args, 2, loc);
             double base = expectNumber("math_pow", args, 0, loc);
@@ -197,7 +197,7 @@ namespace cuff
             }
             return Value::makeNumber(r);
         };
-        reg["math_round"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_round"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("math_round", args, 1, 2, loc);
             double x = expectNumber("math_round", args, 0, loc);
@@ -229,22 +229,22 @@ namespace cuff
                 rounded = std::fabs(error) == 0.5 && (error > 0) == (scaled > 0) ? scaled + (scaled > 0 ? 1 : -1) : scaled;
             return Value::makeNumber(rounded / scale);
         };
-        reg["math_floor"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_floor"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_floor", args, 1, loc);
             return Value::makeNumber(std::floor(expectNumber("math_floor", args, 0, loc)));
         };
-        reg["math_ceil"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_ceil"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_ceil", args, 1, loc);
             return Value::makeNumber(std::ceil(expectNumber("math_ceil", args, 0, loc)));
         };
-        reg["math_trunc"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_trunc"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_trunc", args, 1, loc);
             return Value::makeNumber(std::trunc(expectNumber("math_trunc", args, 0, loc)));
         };
-        reg["math_sign"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_sign"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_sign", args, 1, loc);
             double x = expectNumber("math_sign", args, 0, loc);
@@ -253,7 +253,7 @@ namespace cuff
 
         auto extremum = [&reg](const char *name, bool wantMax)
         {
-            reg[name] = [name, wantMax](std::vector<Value> &args, const SourceLocation &loc) -> Value
+            reg[name] = [name, wantMax](Arguments &args, const SourceLocation &loc) -> Value
             {
                 if (args.empty())
                     throw ArgumentError(std::string(name) + "() expects at least 1 argument", loc);
@@ -283,7 +283,7 @@ namespace cuff
         extremum("math_min", false);
         extremum("math_max", true);
 
-        reg["math_clamp"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_clamp"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_clamp", args, 3, loc);
             double x = expectNumber("math_clamp", args, 0, loc);
@@ -295,7 +295,7 @@ namespace cuff
         };
 
         // Floored modulo: the result takes the sign of the divisor (like Python's %).
-        reg["math_mod"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_mod"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_mod", args, 2, loc);
             double a = expectNumber("math_mod", args, 0, loc);
@@ -305,7 +305,7 @@ namespace cuff
             return Value::makeNumber(arith::floorMod(a, b));
         };
 
-        reg["math_log"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_log"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("math_log", args, 1, 2, loc);
             double x = expectNumber("math_log", args, 0, loc);
@@ -322,7 +322,7 @@ namespace cuff
             const bool isWhole = std::fabs(quotient - whole) <= std::fabs(whole) * 1e-14 && std::pow(base, whole) == x;
             return Value::makeNumber(isWhole ? whole : quotient);
         };
-        reg["math_log10"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_log10"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_log10", args, 1, loc);
             double x = expectNumber("math_log10", args, 0, loc);
@@ -330,7 +330,7 @@ namespace cuff
                 throw ValueError("math_log10() requires a positive number", loc);
             return Value::makeNumber(std::log10(x));
         };
-        reg["math_log2"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_log2"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_log2", args, 1, loc);
             double x = expectNumber("math_log2", args, 0, loc);
@@ -347,19 +347,19 @@ namespace cuff
         unary("math_acos", [](double x) { return std::acos(x); }, "requires a number between -1 and 1");
         unary("math_atan", [](double x) { return std::atan(x); }, "requires a number");
 
-        reg["math_atan2"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_atan2"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_atan2", args, 2, loc);
             double y = expectNumber("math_atan2", args, 0, loc);
             double x = expectNumber("math_atan2", args, 1, loc);
             return Value::makeNumber(checkedResult("math_atan2", std::atan2(y, x), "requires finite numbers", loc));
         };
-        reg["math_pi"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_pi"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_pi", args, 0, loc);
             return Value::makeNumber(3.14159265358979323846);
         };
-        reg["math_e"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["math_e"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_e", args, 0, loc);
             return Value::makeNumber(2.71828182845904523536);

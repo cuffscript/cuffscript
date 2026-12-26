@@ -99,6 +99,18 @@ namespace cuff
             return SourceLocation(line, column, offset);
         }
 
+        // Takes the letters and digits from here on, of which there are none beyond ASCII and no line break.
+        std::string takeWord()
+        {
+            const size_t from = static_cast<size_t>(offset);
+            size_t to = from;
+            while (to < source.size() && isAlphaNum(static_cast<unsigned char>(source[to])))
+                ++to;
+            offset = static_cast<int>(to);
+            column += static_cast<int>(to - from);
+            return source.substr(from, to - from);
+        }
+
         // Skips inline whitespace but leaves newlines for the tokenizer.
         void skipInlineWhitespace()
         {
@@ -257,7 +269,7 @@ namespace cuff
             if (c == quote)
             {
                 TokenType tt = isFString ? TokenType::FSTRING : TokenType::STRING;
-                return Token(tt, value, start, s.pendingSpaceBefore);
+                return Token(tt, std::move(value), start, s.pendingSpaceBefore);
             }
             value += static_cast<char>(c);
         }
@@ -382,7 +394,7 @@ namespace cuff
                               "put a space or an operator between the number and the word");
         }
 
-        return Token(TokenType::NUMBER, value, start, s.pendingSpaceBefore);
+        return Token(TokenType::NUMBER, std::move(value), start, s.pendingSpaceBefore);
     }
 
     // ---- words ----------------------------------------------------------------------------------------------------
@@ -390,19 +402,11 @@ namespace cuff
     inline Token scanIdentifier(ScanState &s)
     {
         SourceLocation start = s.here();
-        std::string value;
-
         if (!isAlpha(s.peek()))
         {
             return Token(TokenType::WORD, "", start);
         }
-
-        while (!s.atEnd() && isAlphaNum(s.peek()))
-        {
-            value += static_cast<char>(s.advance());
-        }
-
-        return Token(TokenType::WORD, value, start, s.pendingSpaceBefore);
+        return Token(TokenType::WORD, s.takeWord(), start, s.pendingSpaceBefore);
     }
 
     // ---- operators and punctuation --------------------------------------------------------------------------------

@@ -208,8 +208,46 @@ namespace
     }
 }
 
+namespace
+{
+    // The text of a number, worked out by the engine, is what printf writes; and a short number reads as strtod reads it.
+    void numberTexts()
+    {
+        size_t wrong = 0;
+        const auto compare = [&](double d)
+        {
+            char ours[48], theirs[48];
+            for (int precision = 15; precision <= 17; ++precision)
+            {
+                const size_t n = numtext::formatPlain(ours, d, precision);
+                if (n != 0) // else it is left to printf
+                    wrong += std::string(ours, n) != std::string(theirs, numtext::formatG(theirs, sizeof theirs, d, precision));
+            }
+            const size_t n = numtext::formatExact(ours, sizeof ours, d);
+            wrong += std::strtod(std::string(ours, n).c_str(), nullptr) != d;
+        };
+        for (const double d : {0.1, 0.2, 0.30000000000000004, 1.0 / 3, 0.0001, 0.00009999999999999999, 0.99999999999999989, 9.9999999999999982, 99999999999999.9, 1e14, 1e15, 5e-324, 1.5, 2.0, 1234.5})
+            for (const double sign : {1.0, -1.0})
+                compare(sign * d);
+        for (int round = 0; round < 20000; ++round)
+        {
+            const double d = std::ldexp(static_cast<double>((static_cast<unsigned long long>(rng()) << 21) | below(1u << 21)), -static_cast<int>(below(70)));
+            compare(d);
+            compare(static_cast<double>(below(1000000)) / static_cast<double>(1 + below(1000)));
+            const std::string whole = std::to_string(below(1000000)), part = std::to_string(below(100000000));
+            for (const std::string &text : std::vector<std::string>{whole, "-" + whole, "-0", whole + "." + part, "-00" + whole + ".0" + part, whole + part + "." + part})
+            {
+                const double got = numtext::parse(text), want = std::strtod(text.c_str(), nullptr);
+                wrong += got != want || std::signbit(got) != std::signbit(want);
+            }
+        }
+        check(wrong == 0, std::to_string(wrong) + " numbers were written or read otherwise than the C library does");
+    }
+}
+
 int main()
 {
+    numberTexts();
     placesOfCharacters();
     uniqueValues();
     longNumbers();

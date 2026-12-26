@@ -118,12 +118,12 @@ namespace cuff
     {
         // Plain functions, not one closure type each: std::function then needs one handler for all of them, which
         // keeps the library small.
-        auto add = [&reg](const char *name, Value (*fn)(std::vector<Value> &, const SourceLocation &)) { reg[name] = fn; };
+        auto add = [&reg](const char *name, Value (*fn)(Arguments &, const SourceLocation &)) { reg[name] = fn; };
 
         using namespace pathtext;
 
         // Joins the parts with `/`. A part that is absolute starts the path again, as it would in a shell.
-        add("path_join", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("path_join", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             if (args.empty())
                 throw ArgumentError("path_join() expects at least 1 argument(s), got 0", loc);
@@ -143,31 +143,31 @@ namespace cuff
             }
             return Value::makeStr(std::move(out));
         });
-        add("path_normalize", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("path_normalize", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("path_normalize", args, 1, loc);
             const std::string &p = expectStr("path_normalize", args, 0, loc);
             const std::string root = rootOf(p);
             return Value::makeStr(joined(root, normalParts(p, root)));
         });
-        add("path_basename", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("path_basename", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("path_basename", args, 1, loc);
             return Value::makeStr(basename(expectStr("path_basename", args, 0, loc)));
         });
-        add("path_dirname", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("path_dirname", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("path_dirname", args, 1, loc);
             return Value::makeStr(dirname(expectStr("path_dirname", args, 0, loc)));
         });
-        add("path_extension", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("path_extension", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("path_extension", args, 1, loc);
             const std::string name = basename(expectStr("path_extension", args, 0, loc));
             const size_t at = extensionAt(name);
             return Value::makeStr(at == std::string::npos ? std::string() : name.substr(at));
         });
-        add("path_stem", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("path_stem", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("path_stem", args, 1, loc);
             const std::string name = basename(expectStr("path_stem", args, 0, loc));
@@ -175,7 +175,7 @@ namespace cuff
             return Value::makeStr(at == std::string::npos ? name : name.substr(0, at));
         });
         // The path with its extension replaced: "" removes it, and any other extension starts with a dot.
-        add("path_with_extension", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("path_with_extension", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("path_with_extension", args, 2, loc);
             const std::string &p = expectStr("path_with_extension", args, 0, loc);
@@ -193,26 +193,26 @@ namespace cuff
             std::string out = p.substr(0, at == std::string::npos ? end : nameStart + at) + ext;
             return Value::makeStr(std::move(out));
         });
-        add("path_split", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("path_split", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("path_split", args, 1, loc);
             const std::string &p = expectStr("path_split", args, 0, loc);
             const std::string root = rootOf(p);
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
             if (!root.empty())
                 out->items.push_back(Value::makeStr(root));
             for (std::string &part : partsOf(p, root.size()))
                 out->items.push_back(Value::makeStr(std::move(part)));
             return Value::makeList(std::move(out));
         });
-        add("path_is_absolute", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("path_is_absolute", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("path_is_absolute", args, 1, loc);
             return Value::makeBool(!rootOf(expectStr("path_is_absolute", args, 0, loc)).empty());
         });
         // The path that leads from the folder `from` to `to`. Both are normalized first, and both must be absolute
         // with the same root, or both relative.
-        add("path_relative", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("path_relative", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("path_relative", args, 2, loc);
             const std::string &from = expectStr("path_relative", args, 0, loc);

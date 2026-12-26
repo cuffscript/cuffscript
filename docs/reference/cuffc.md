@@ -74,7 +74,7 @@ A host that runs scripts it did not write should always give `--max-steps` and `
 
 ## Output streams
 
-What the script prints with `print` goes to standard output. Everything `cuffc` itself reports goes to standard error, so `cuffc script.cuff > out.txt` keeps the report on the screen:
+What the script prints with `print` goes to standard output. Everything `cuffc` itself reports goes to standard error, so `cuffc script.cuff > out.txt` keeps the report on the screen. (On Windows, output that goes to a file is written there in larger pieces, at least every tenth of a second while the script prints; a console or another program gets it as it comes.)
 
 ```text
 $ cuffc fail.cuff > out.txt

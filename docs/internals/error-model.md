@@ -49,7 +49,8 @@ the marks, and the class name before the message when the object is not a plain 
 
 - `or_else` (the interpreter) catches errors whose code is recoverable, and runs its block. With `as NAME` the block's scope gets the error object first.
 - An error in a task that no `or_else` of the task catches is kept with the task, and raised again at each `await` of it,
-  where an `or_else` around the `await` can catch it. An error in a task that nothing can await (a call written as a statement of
+  where an `or_else` around the `await` can catch it. Each `await` raises a copy, because the error collects the calls it goes
+  out through. An error in a task that nothing can await (a call written as a statement of
   its own) is made unrecoverable and ends the program, and so is one in a task whose `Task` was never awaited, at the end.
 - Everything else propagates out of `Interpreter::run`. Before it leaves, `run` drops the tasks that are left and unwinds every
   stack, so a failed run leaves nothing half done.

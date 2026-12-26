@@ -117,12 +117,14 @@ cuff::Engine::Outcome r = engine.call("twice", {cuff::Value::makeNumber(21)});
 
 `cuff::Value` is what a variable holds. Make one with `Value::makeNumber(double)`, `makeStr(std::string)`, `makeBool(bool)`, `Value()` for `empty`,
 `makeList(std::make_shared<ValueList>())` or `makeMap(std::make_shared<ValueMap>())`; ask it with `type()`, `isNumber()`, `isStr()`, `isBool()`,
-`isList()`, `isMap()`, `isObject()` and `isEmpty()`; read it with `asNumber()`, `asStr()`, `asBool()`, `asList()` (a `shared_ptr<ValueList>`, whose
-`items` is a `std::vector<Value>`) and `asMap()` (a `shared_ptr<ValueMap>` with `get`, `set`, `has`, `remove`, `size`, `keys` and `values`).
+`isList()`, `isMap()`, `isObject()` and `isEmpty()`; read it with `asNumber()`, `asStr()`, `asBool()`, `asList()` (a `Ref<ValueList>`, whose
+`items` is a `std::vector<Value>`) and `asMap()` (a `Ref<ValueMap>` with `get`, `set`, `has`, `remove`, `size`, `keys` and `values`).
+A `Ref` is used as a smart pointer is (`->`, `*`, `get()`), and becomes a `std::shared_ptr` where one is asked for: `std::shared_ptr<ValueList> kept = value.asList();`
+holds the list for as long as `kept` lives, also beyond the engine.
 Reading a value as a type it is not is a programming error, which a build without `NDEBUG` stops with an assertion. `toDisplayString()` is the text `print` writes.
 
 A list, map or object is shared, as it is between two variables of a script: a change the host makes through a value it took with `get` is
-seen by the program.
+seen by the program. So is one it makes through the `std::shared_ptr` that a value was made from.
 
 ## Memory
 
@@ -131,7 +133,8 @@ and freed by the engine while a program runs ([how](../internals/how-it-works.md
 `Options::collectCycles = false` leaves it to `collectCycles()` and to the engine's end. What the host holds is never freed under it. Two things are
 the host's to watch:
 
-- A value of an engine is let go of on the thread that uses that engine, or after the engine is gone.
+- The count is not made for several threads. A value of an engine is copied and let go of on the thread that uses that engine, or after the engine
+  is gone, and two engines that run at the same time on different threads share no value: hand a text over as a `std::string`.
 - A cycle that the host still holds when its engine is destroyed is not freed by anything; take it apart (empty the list) before letting it go.
 
 ## `cuff::EngineOptions`
@@ -189,7 +192,7 @@ for the program you pass to `run`).
 | `std::string errorHeadline(const CuffError& e)` | The same with the message after it (`...column 9: division by zero`), for an error that has no source line to draw. |
 | `std::string renderErrorWithSnippet(const CuffError& e, const std::string& fallbackSource)` | The full report: headline, the numbered source line with marks and the message beside them, any related block, then the hint. The line comes from the text the error points into, and only falls back to `fallbackSource` for an error that carries none. With no line to draw at all, the message goes on the headline. |
 | `std::string renderCurrentException(const SourceRef& source)` | The full report for the exception being handled. Call it from inside a `catch` block. |
-| `std::string renderCurrentExceptionSafely(const SourceRef& source, std::unique_ptr<char[]>* reserve = nullptr) noexcept` | The same, for a caller that must not fail in turn: when memory has run out it gives back `reserve` and tries again, and in the end gives an `E6-003` line or, failing even that, an empty string. It is what `Engine` uses. |
+| `std::string renderCurrentExceptionSafely(const SourceRef& source, std::unique_ptr<char[]>* reserve = nullptr) noexcept` | The same, for a caller that must not fail in turn: when memory has run out it gives back `reserve` and tries again, and in the end gives an `E6-003` line or, failing even that, the code alone (`[E6-003]`). It is what `Engine` uses. |
 | `bool buildSnippet(const std::string& source, const SourceLocation& loc, Snippet& out)` | Finds the line `loc` points at: its number, text, the padding and the `^` marks. The padding is placed by display width (a tab is copied, a Hangul character takes two columns) and the marks cover the whole token. Returns `false` when there is no source to draw. |
 | `std::string formatSnippet(const Snippet& s, const std::string& label, const std::string& indent)` | The three lines (blank gutter, numbered line, marks with `label` beside them), each starting with `indent`. |
 

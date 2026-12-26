@@ -10,7 +10,7 @@ namespace cuff
 
     inline void registerConvertDLC(std::unordered_map<std::string, NativeFn> &reg)
     {
-        reg["to_number"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["to_number"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("to_number", args, 1, loc);
             const Value &v = args[0];
@@ -29,7 +29,7 @@ namespace cuff
             throw TypeError("to_number() cannot convert " + withArticle(v) + " to a number", loc);
         };
 
-        reg["to_str"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["to_str"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("to_str", args, 1, loc);
             if (args[0].isStr())
@@ -40,7 +40,7 @@ namespace cuff
             return Value::makeStr(std::move(text));
         };
 
-        reg["to_boolean"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["to_boolean"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("to_boolean", args, 1, loc);
             return Value::makeBool(args[0].truthy());

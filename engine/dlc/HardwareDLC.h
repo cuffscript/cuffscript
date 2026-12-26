@@ -59,8 +59,8 @@ namespace cuff
         struct Call
         {
             const Hardware *parts;
-            Value (*fn)(const Hardware &, std::vector<Value> &, const SourceLocation &);
-            Value operator()(std::vector<Value> &args, const SourceLocation &loc) const { return fn(*parts, args, loc); }
+            Value (*fn)(const Hardware &, Arguments &, const SourceLocation &);
+            Value operator()(Arguments &args, const SourceLocation &loc) const { return fn(*parts, args, loc); }
         };
 
         [[noreturn]] CUFF_COLD inline void unsupported(const char *fn, const char *part, const std::string &why, const SourceLocation &loc)
@@ -126,7 +126,7 @@ namespace cuff
         }
 
         // A number that names a button, a light, a line or a pin.
-        CUFF_NOINLINE inline int idArg(const char *fn, std::vector<Value> &args, size_t i, const char *what, const SourceLocation &loc)
+        CUFF_NOINLINE inline int idArg(const char *fn, Arguments &args, size_t i, const char *what, const SourceLocation &loc)
         {
             const double d = expectNumber(fn, args, i, loc);
             if (!(d >= 0 && d <= 65535) || d != std::floor(d))
@@ -134,7 +134,7 @@ namespace cuff
             return static_cast<int>(d);
         }
 
-        CUFF_NOINLINE inline double rangeArg(const char *fn, std::vector<Value> &args, size_t i, const char *what, double lo, double hi,
+        CUFF_NOINLINE inline double rangeArg(const char *fn, Arguments &args, size_t i, const char *what, double lo, double hi,
                                              const SourceLocation &loc)
         {
             const double d = expectNumber(fn, args, i, loc);
@@ -145,7 +145,7 @@ namespace cuff
             return d;
         }
 
-        inline bool boolArg(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+        inline bool boolArg(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
         {
             if (!args[i].isBool())
                 throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a boolean, got " + typeNameOf(args[i]), loc, i + 1);
@@ -190,19 +190,19 @@ namespace cuff
             return bool(h.analog);
         }
 
-        inline Value battery(const Hardware &h, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value battery(const Hardware &h, Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("hw_battery", args, 0, loc);
             if (!h.battery)
                 unsupported("hw_battery", "battery", "", loc);
             const BatteryState state = host("hw_battery", "battery", h.battery, loc);
-            auto out = std::make_shared<ValueMap>();
+            auto out = makeRef<ValueMap>();
             out->set("level", Value::makeNumber(checked("hw_battery", "a level of", state.level, 100, "0 to 100", loc)));
             out->set("charging", Value::makeBool(state.charging));
             return Value::makeMap(std::move(out));
         }
 
-        inline Value button(const Hardware &h, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value button(const Hardware &h, Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("hw_button", args, 1, loc);
             const int id = idArg("hw_button", args, 0, "the button", loc);
@@ -211,7 +211,7 @@ namespace cuff
             return Value::makeBool(host("hw_button", "button", [&] { return h.button(id); }, loc));
         }
 
-        inline Value led(const Hardware &h, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value led(const Hardware &h, Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("hw_led", args, 2, loc);
             const int id = idArg("hw_led", args, 0, "the light", loc);
@@ -222,7 +222,7 @@ namespace cuff
             return Value();
         }
 
-        inline Value beep(const Hardware &h, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value beep(const Hardware &h, Arguments &args, const SourceLocation &loc)
         {
             expectArgRange("hw_beep", args, 0, 2, loc);
             const double hertz = args.size() > 0 ? rangeArg("hw_beep", args, 0, "the frequency in hertz", 20, 20000, loc) : 880;
@@ -233,7 +233,7 @@ namespace cuff
             return Value();
         }
 
-        inline Value screenText(const Hardware &h, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value screenText(const Hardware &h, Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("hw_screen_text", args, 2, loc);
             const int line = idArg("hw_screen_text", args, 0, "the line", loc);
@@ -245,7 +245,7 @@ namespace cuff
         }
 
         // No argument reads what has arrived; a str sends it.
-        inline Value serial(const Hardware &h, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value serial(const Hardware &h, Arguments &args, const SourceLocation &loc)
         {
             expectArgRange("hw_serial", args, 0, 1, loc);
             if (args.empty())
@@ -263,7 +263,7 @@ namespace cuff
             return Value();
         }
 
-        inline Value sensor(const Hardware &h, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value sensor(const Hardware &h, Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("hw_sensor", args, 1, loc);
             const std::string &name = expectStr("hw_sensor", args, 0, loc);
@@ -276,7 +276,7 @@ namespace cuff
         }
 
         // One argument reads the pin; a boolean after it sets the pin high (true) or low.
-        inline Value pin(const Hardware &h, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value pin(const Hardware &h, Arguments &args, const SourceLocation &loc)
         {
             expectArgRange("hw_pin", args, 1, 2, loc);
             const int id = idArg("hw_pin", args, 0, "the pin", loc);
@@ -293,7 +293,7 @@ namespace cuff
             return Value();
         }
 
-        inline Value pwm(const Hardware &h, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value pwm(const Hardware &h, Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("hw_pwm", args, 2, loc);
             const int id = idArg("hw_pwm", args, 0, "the pin", loc);
@@ -304,7 +304,7 @@ namespace cuff
             return Value();
         }
 
-        inline Value analog(const Hardware &h, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value analog(const Hardware &h, Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("hw_analog", args, 1, loc);
             const int id = idArg("hw_analog", args, 0, "the pin", loc);
@@ -313,7 +313,7 @@ namespace cuff
             return Value::makeNumber(checked("hw_analog", "a reading of", host("hw_analog", "analog", [&] { return h.analog(id); }, loc), 1, "0 to 1", loc));
         }
 
-        inline Value supports(const Hardware &h, std::vector<Value> &args, const SourceLocation &loc)
+        inline Value supports(const Hardware &h, Arguments &args, const SourceLocation &loc)
         {
             expectArgCount("hw_supports", args, 1, loc);
             const std::string &part = expectStr("hw_supports", args, 0, loc);
@@ -336,7 +336,7 @@ namespace cuff
         static const struct
         {
             const char *name;
-            Value (*fn)(const Hardware &, std::vector<Value> &, const SourceLocation &);
+            Value (*fn)(const Hardware &, Arguments &, const SourceLocation &);
         } functions[] = {{"hw_battery", &hw::battery}, {"hw_button", &hw::button},   {"hw_led", &hw::led},         {"hw_beep", &hw::beep},
                          {"hw_screen_text", &hw::screenText}, {"hw_serial", &hw::serial}, {"hw_sensor", &hw::sensor}, {"hw_pin", &hw::pin},
                          {"hw_pwm", &hw::pwm},        {"hw_analog", &hw::analog},   {"hw_supports", &hw::supports}};

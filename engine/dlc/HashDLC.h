@@ -546,7 +546,7 @@ namespace cuff
 
         inline Value hexValueOf(const std::string &bytes) { return Value::makeStr(hashing::hexEncode(bytes)); }
 
-        inline Value base64EncodeCall(const char *fn, std::vector<Value> &args, bool url, const SourceLocation &loc)
+        inline Value base64EncodeCall(const char *fn, Arguments &args, bool url, const SourceLocation &loc)
         {
             expectArgCount(fn, args, 1, loc);
             const BytesArg arg(fn, args, 0, loc);
@@ -555,7 +555,7 @@ namespace cuff
             return Value::makeStr(hashing::base64Encode(bytes, url));
         }
 
-        inline Value base64DecodeCall(const char *fn, std::vector<Value> &args, bool url, const SourceLocation &loc)
+        inline Value base64DecodeCall(const char *fn, Arguments &args, bool url, const SourceLocation &loc)
         {
             expectArgCount(fn, args, 1, loc);
             std::string out, problem;
@@ -570,33 +570,33 @@ namespace cuff
     {
         // Plain functions, not one closure type each: std::function then needs one handler for all of them, which
         // keeps the library small.
-        auto add = [&reg](const char *name, Value (*fn)(std::vector<Value> &, const SourceLocation &)) { reg[name] = fn; };
+        auto add = [&reg](const char *name, Value (*fn)(Arguments &, const SourceLocation &)) { reg[name] = fn; };
 
         using namespace hashing;
 
         // ---- hashes and checksums: lowercase hexadecimal ----------------------------------------------------------
 
-        add("hash_sha256", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_sha256", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_sha256", args, 1, loc);
             return hashdlc::hexValueOf(digestOf<Sha256>(bytesArg("hash_sha256", args, 0, loc)));
         });
-        add("hash_sha512", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_sha512", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_sha512", args, 1, loc);
             return hashdlc::hexValueOf(digestOf<Sha512>(bytesArg("hash_sha512", args, 0, loc)));
         });
-        add("hash_sha1", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_sha1", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_sha1", args, 1, loc);
             return hashdlc::hexValueOf(digestOf<Sha1>(bytesArg("hash_sha1", args, 0, loc)));
         });
-        add("hash_md5", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_md5", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_md5", args, 1, loc);
             return hashdlc::hexValueOf(digestOf<Md5>(bytesArg("hash_md5", args, 0, loc)));
         });
-        add("hash_crc32", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_crc32", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_crc32", args, 1, loc);
             const uint32_t c = crc32(bytesArg("hash_crc32", args, 0, loc));
@@ -608,17 +608,17 @@ namespace cuff
 
         // ---- message authentication and key derivation ------------------------------------------------------------
 
-        add("hash_hmac_sha256", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_hmac_sha256", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_hmac_sha256", args, 2, loc);
             return hashdlc::hexValueOf(hmac<Sha256>(bytesArg("hash_hmac_sha256", args, 0, loc), bytesArg("hash_hmac_sha256", args, 1, loc)));
         });
-        add("hash_hmac_sha512", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_hmac_sha512", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_hmac_sha512", args, 2, loc);
             return hashdlc::hexValueOf(hmac<Sha512>(bytesArg("hash_hmac_sha512", args, 0, loc), bytesArg("hash_hmac_sha512", args, 1, loc)));
         });
-        add("hash_pbkdf2_sha256", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_pbkdf2_sha256", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("hash_pbkdf2_sha256", args, 3, 4, loc);
             const BytesArg password("hash_pbkdf2_sha256", args, 0, loc);
@@ -650,7 +650,7 @@ namespace cuff
 
         // Compares in a time that depends on the lengths only, not on where the two differ: for checking a MAC or a
         // derived key that someone else sent, where an early exit would tell them how much of a guess was right.
-        add("hash_equal", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_equal", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_equal", args, 2, loc);
             const BytesArg argA("hash_equal", args, 0, loc), argB("hash_equal", args, 1, loc);
@@ -668,14 +668,14 @@ namespace cuff
 
         // ---- bytes as text ----------------------------------------------------------------------------------------
 
-        add("hash_hex_encode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_hex_encode", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_hex_encode", args, 1, loc);
             const BytesArg bytes("hash_hex_encode", args, 0, loc);
             ensureStringSize(bytes.bytes().size() * 2, loc);
             return hashdlc::hexValueOf(bytes);
         });
-        add("hash_hex_decode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_hex_decode", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_hex_decode", args, 1, loc);
             const std::string &text = expectStr("hash_hex_decode", args, 0, loc);
@@ -693,18 +693,18 @@ namespace cuff
             }
             return Value::makeStr(std::move(out));
         });
-        add("hash_base64_encode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_base64_encode", +[](Arguments &args, const SourceLocation &loc) -> Value
         { return hashdlc::base64EncodeCall("hash_base64_encode", args, false, loc); });
-        add("hash_base64_decode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_base64_decode", +[](Arguments &args, const SourceLocation &loc) -> Value
         { return hashdlc::base64DecodeCall("hash_base64_decode", args, false, loc); });
-        add("hash_base64url_encode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_base64url_encode", +[](Arguments &args, const SourceLocation &loc) -> Value
         { return hashdlc::base64EncodeCall("hash_base64url_encode", args, true, loc); });
-        add("hash_base64url_decode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_base64url_decode", +[](Arguments &args, const SourceLocation &loc) -> Value
         { return hashdlc::base64DecodeCall("hash_base64url_decode", args, true, loc); });
 
         // Percent-encoding (RFC 3986, section 2): every byte but the unreserved characters of section 2.3 as %XX, so the
         // text stands for itself anywhere in a URL.
-        add("hash_url_encode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_url_encode", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_url_encode", args, 1, loc);
             const BytesArg arg("hash_url_encode", args, 0, loc);
@@ -728,7 +728,7 @@ namespace cuff
             }
             return Value::makeStr(std::move(out));
         });
-        add("hash_url_decode", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_url_decode", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_url_decode", args, 1, loc);
             const std::string &text = expectStr("hash_url_decode", args, 0, loc);
@@ -753,18 +753,18 @@ namespace cuff
             return Value::makeStr(std::move(out));
         });
 
-        add("hash_to_bytes", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_to_bytes", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_to_bytes", args, 1, loc);
             const std::string &text = expectStr("hash_to_bytes", args, 0, loc);
             ensureItemCount(text.size(), loc);
-            auto list = std::make_shared<ValueList>();
+            auto list = makeRef<ValueList>();
             list->items.reserve(text.size());
             for (unsigned char c : text)
                 list->items.push_back(Value::makeNumber(c));
             return Value::makeList(std::move(list));
         });
-        add("hash_from_bytes", +[](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        add("hash_from_bytes", +[](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("hash_from_bytes", args, 1, loc);
             if (!args[0].isList())

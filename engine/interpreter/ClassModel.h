@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../common/Ref.h"
 #include "../common/SourceText.h"
 #include <cstdint>
 #include <memory>
@@ -16,7 +17,7 @@ namespace cuff
     // What the interpreter knows about a class once it is declared: its parent, its fields in layout order (the
     // parent's first) and its methods, with inherited ones already merged in. Objects point at it, so a class
     // outlives the interpreter that declared it for as long as any of its objects is alive.
-    struct ClassInfo
+    struct ClassInfo : Counted
     {
         struct Field
         {
@@ -37,7 +38,7 @@ namespace cuff
 
         std::string name;
         uint32_t nameId = 0;
-        std::shared_ptr<const ClassInfo> parent;
+        Ref<const ClassInfo> parent;
         bool isBuiltin = false;
         int depth = 0; // 0 for a class without a parent
         std::vector<Field> fields;

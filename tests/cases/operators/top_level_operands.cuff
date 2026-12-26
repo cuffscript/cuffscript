@@ -1,0 +1,119 @@
+note: A statement of the top level takes the program's variables straight from where they are. What an expression has
+note: read keeps its value when a function that the rest of the expression calls assigns to the variable.
+number n = 1
+str s = "a"
+list xs = [1, 2, 3]
+map m = {"a": 1, "b": 2}
+any v = 10
+
+func next() do:
+    global n
+    n = n + 1
+    return n
+end
+func text(str more) do:
+    global s
+    s = s + more
+    return s
+end
+func swap() do:
+    global xs
+    list old = xs
+    xs = [9, 8, 7]
+    return length(old)
+end
+func rekey() do:
+    global s
+    s = "b"
+    return 5
+end
+class Shown do:
+    func to_str() do:
+        global n
+        n = n * 10
+        return f"<{n}>"
+    end
+end
+
+print(n + next(), n, next() + n, n)
+print(n - next() * n, n * (n + next()), [n, next(), n])
+print(s + text("b"), s, text("c") + s, s + text("d") + s)
+print(xs[swap() - 2], xs, xs[1 ~ swap()], xs[n - n + 1])
+print(n < next(), n is next(), n > next() or n < next(), !(n is next()))
+s = "a"
+print({s: rekey()}, m[s], s)
+print(f"{n} {next()} {n} {Shown()} {n}", n)
+n = 3
+if n < next() and n is 4 do: print("ordered", n) end
+if n is next() do: print("no") else do: print("kept", n) end
+loop while n < next() - 0 do:
+    if n > 8 do: stop end
+end
+print(n)
+
+note: The same where the variable is assigned from itself.
+n = n + next()
+print(n)
+s = "x"
+s = s + text("y") + s
+print(s)
+s = text("1") + text("2")
+print(s)
+xs = xs + [swap()] + xs
+print(xs)
+v = v
+v = v + v
+v = [v, v]
+v = v[1]
+print(v)
+
+note: A text that is added to in place is not the text of anyone else.
+str base = "keep"
+str grown = base
+loop repeat number i = 1 ~ 3 do:
+    grown = grown + "!"
+    list held = [grown]
+    grown = grown + "?"
+    print(held[1], grown, base)
+end
+str joined = ("a" + base) + "b" + base
+print(joined, base)
+list ls = [1]
+list other = ls
+ls = ls + [2]
+ls = ls + ls
+print(ls, other)
+
+note: Loops of the top level: the variable belongs to the program, and a pass begins with the next value whatever the body did.
+loop repeat number i = 1 ~ 4 do:
+    if i is 2 do: skip end
+    print("pass", i)
+    i = i * 10
+end
+print(i)
+loop repeat any i = 3 ~ 1 do:
+    number square = i * i
+    number twice = square + square
+    str label = "s" + to_str(twice)
+    label = label + "."
+    print(label)
+end
+loop each str c in "héy" do:
+    print(c)
+    if c is "é" do: c = "gone" end
+end
+print(c)
+loop each number k in [1, 2, 3] do:
+    k = k + next()
+    if k > 1000 do: stop end
+end
+print(k > 0)
+number wrong = 0
+loop each number k in [1, "two", 3] do:
+    wrong = wrong + k
+end or_else as Error e do:
+    print(e.message, wrong)
+end
+loop each any k in {"a": 1, "b": 2} do: print(k, m[k]) end
+loop each any k in [] do: print("never") end
+print(k)

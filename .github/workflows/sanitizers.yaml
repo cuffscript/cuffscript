@@ -44,7 +44,7 @@ jobs:
 
             -   name: Build cuffc with AddressSanitizer and UndefinedBehaviorSanitizer
                 shell: bash
-                run: g++ -std=c++17 -O1 -g $SAN -o cuffc-san main.cpp
+                run: g++ -std=c++17 -O1 -g $SAN -DCUFF_VM_CHECK -o cuffc-san main.cpp
 
             # Leak detection is on: the engine frees cycles as well, so whatever is left at the end is a leak.
             -   name: Run the test suite
@@ -54,7 +54,7 @@ jobs:
                     UBSAN_OPTIONS: print_stacktrace=1
                     CUFFC: ./cuffc-san
                 run: |
-                    export UNIT_FLAGS="-O1 -g $SAN"
+                    export UNIT_FLAGS="-O1 -g $SAN -DCUFF_VM_CHECK"
                     bash tests/run.sh
             -   name: Compare patterns with Python under the sanitizers
                 shell: bash
@@ -104,7 +104,7 @@ jobs:
                 run: |
                     make
                     g++ -std=c++17 -O2 -DNDEBUG -DCUFF_DYNAMIC_NAMES -o cuffc-dynamic main.cpp
-                    g++ -std=c++17 -O2 -mfma -DNDEBUG -DCUFF_VM_SWITCH -o cuffc-switch main.cpp
+                    g++ -std=c++17 -O2 -mfma -DNDEBUG -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS -o cuffc-switch main.cpp
 
             -   name: Run the test suite with every name looked up at run time
                 shell: bash
@@ -117,7 +117,7 @@ jobs:
                 shell: bash
                 env:
                     CUFFC: ./cuffc-switch
-                    UNIT_FLAGS: -O2 -DCUFF_VM_SWITCH
+                    UNIT_FLAGS: -O2 -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS
                 run: bash tests/run.sh
 
             -   name: Compare the three builds on random programs

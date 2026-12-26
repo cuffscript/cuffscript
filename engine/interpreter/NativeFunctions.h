@@ -32,7 +32,7 @@ namespace cuff
     namespace textbuiltins
     {
 
-        inline const PatternData &expectPattern(const char *fn, std::vector<Value> &args, size_t i, const SourceLocation &loc)
+        inline const PatternData &expectPattern(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
         {
             if (!args[i].isPattern())
                 throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a pattern, got " +
@@ -42,7 +42,7 @@ namespace cuff
 
         inline Value makeStrList(const std::vector<std::string> &parts)
         {
-            auto list = std::make_shared<ValueList>();
+            auto list = makeRef<ValueList>();
             list->items.reserve(parts.size());
             for (const auto &p : parts)
                 list->items.push_back(Value::makeStr(p));
@@ -57,7 +57,7 @@ namespace cuff
         using regex::RegexEngine;
         using namespace textbuiltins;
 
-        reg["find"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["find"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("find", args, 2, loc);
             const std::string &text = expectStr("find", args, 0, loc);
@@ -68,20 +68,20 @@ namespace cuff
             return Value::makeStr(text.substr(out.start, out.end - out.start));
         };
 
-        reg["find_all"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["find_all"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("find_all", args, 2, loc);
             const std::string &text = expectStr("find_all", args, 0, loc);
             const PatternData &pat = expectPattern("find_all", args, 1, loc);
             auto spans = RegexEngine::searchAllSpans(pat.compiled, text, pat.flags(), loc);
-            auto list = std::make_shared<ValueList>();
+            auto list = makeRef<ValueList>();
             list->items.reserve(spans.size());
             for (const auto &m : spans)
                 list->items.push_back(Value::makeStr(text.substr(m.first, m.second - m.first)));
             return Value::makeList(std::move(list));
         };
 
-        reg["match"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["match"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("match", args, 2, loc);
             const std::string &text = expectStr("match", args, 0, loc);
@@ -89,7 +89,7 @@ namespace cuff
             regex::MatchOutcome out;
             if (!RegexEngine::search(pat.compiled, text, 0, pat.flags(), loc, out))
                 return Value::makeEmpty();
-            auto mr = std::make_shared<MatchResult>();
+            auto mr = makeRef<MatchResult>();
             mr->matched = true;
             mr->wholeMatch = text.substr(out.start, out.end - out.start);
             mr->positional = out.positional;
@@ -97,7 +97,7 @@ namespace cuff
             return Value::makeMatch(std::move(mr));
         };
 
-        reg["replace"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["replace"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("replace", args, 3, loc);
             const std::string &text = expectStr("replace", args, 0, loc);
@@ -108,7 +108,7 @@ namespace cuff
             return Value::makeStr(RegexEngine::replace(pat.compiled, text, with, flags, loc));
         };
 
-        reg["replace_all"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["replace_all"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("replace_all", args, 3, loc);
             const std::string &text = expectStr("replace_all", args, 0, loc);
@@ -119,7 +119,7 @@ namespace cuff
             return Value::makeStr(RegexEngine::replace(pat.compiled, text, with, flags, loc));
         };
 
-        reg["split"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["split"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("split", args, 2, loc);
             const std::string &text = expectStr("split", args, 0, loc);
@@ -127,7 +127,7 @@ namespace cuff
             return makeStrList(RegexEngine::split(pat.compiled, text, pat.flags(), loc));
         };
 
-        reg["count"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["count"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("count", args, 2, loc);
             const std::string &text = expectStr("count", args, 0, loc);
@@ -138,7 +138,7 @@ namespace cuff
         // pattern(text) builds a pattern while the program runs; `pattern(text, "i")` adds flags (i, m). Patterns that
         // are built over and over from the same text are compiled once per interpreter.
         auto cache = std::make_shared<RegexEngine>();
-        reg["pattern"] = [cache](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["pattern"] = [cache](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("pattern", args, 1, 2, loc);
             const std::string &text = expectStr("pattern", args, 0, loc);
@@ -156,7 +156,7 @@ namespace cuff
                                          c == 'g' ? "'g' does not exist: find_all, replace_all and count work on every match" : "");
                 }
             }
-            auto data = std::make_shared<PatternData>();
+            auto data = makeRef<PatternData>();
             data->compiled = cache->compile(text, loc);
             data->source = text;
             data->caseInsensitive = ignoreCase;
@@ -168,8 +168,20 @@ namespace cuff
     // What print writes: the values with a space between them, then a line feed. The line is put together and written
     // at once: each write to the stream costs more than the text it writes. A long str is written as it is, not copied.
     // Showing an object can run its to_str and fail; what came before it is written first, as it would have been.
-    CUFF_NOINLINE inline void writeLine(std::ostream &out, std::vector<Value> &args)
+    CUFF_NOINLINE inline void writeLine(std::ostream &out, Arguments &args)
     {
+        if (args.size() == 1 && args[0].isStr())
+        {
+            const std::string &text = args[0].asStr();
+            char small[256];
+            if (text.size() < sizeof small)
+            {
+                std::memcpy(small, text.data(), text.size());
+                small[text.size()] = '\n';
+                out.write(small, static_cast<std::streamsize>(text.size() + 1));
+                return;
+            }
+        }
         std::string line;
         try
         {
@@ -204,23 +216,23 @@ namespace cuff
         reg["index_of"] = nativeIndexOf;
         // Only the interpreter can see a task, and it puts the working task_done in place of this one, which keeps
         // the name among the built-ins for whatever lists them.
-        reg["task_done"] = [](std::vector<Value> &, const SourceLocation &loc) -> Value
+        reg["task_done"] = [](Arguments &, const SourceLocation &loc) -> Value
         {
             throw CuffRuntimeError(ErrorCode::UnsupportedOperation, "task_done() needs the interpreter", loc);
         };
         // The same for args, which gives what the host put in the interpreter's Config.
-        reg["args"] = [](std::vector<Value> &, const SourceLocation &loc) -> Value
+        reg["args"] = [](Arguments &, const SourceLocation &loc) -> Value
         {
             throw CuffRuntimeError(ErrorCode::UnsupportedOperation, "args() needs the interpreter", loc);
         };
 
-        reg["print"] = [](std::vector<Value> &args, const SourceLocation &) -> Value
+        reg["print"] = [](Arguments &args, const SourceLocation &) -> Value
         {
             writeLine(std::cout, args);
             return Value::makeEmpty();
         };
 
-        reg["input"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["input"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("input", args, 0, 1, loc);
             if (!args.empty())
@@ -260,7 +272,7 @@ namespace cuff
 
         // print, to standard error: for what is not the program's output (progress, warnings, a usage line). What
         // the program printed before comes first when both go to one place.
-        reg["print_error"] = [](std::vector<Value> &args, const SourceLocation &) -> Value
+        reg["print_error"] = [](Arguments &args, const SourceLocation &) -> Value
         {
             std::cout.flush();
             writeLine(std::cerr, args);
@@ -268,7 +280,7 @@ namespace cuff
             return Value::makeEmpty();
         };
 
-        reg["assert"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["assert"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("assert", args, 1, 2, loc);
             const std::string *message = args.size() == 2 ? &expectStr("assert", args, 1, loc) : nullptr;
@@ -279,7 +291,7 @@ namespace cuff
 
         // Ends the program at once with this status (0 when none is given): no `or_else` stops it, and tasks that are
         // still running do not finish. The host decides what the status means; cuffc ends with it.
-        reg["exit"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["exit"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("exit", args, 0, 1, loc);
             int status = 0;
@@ -294,7 +306,7 @@ namespace cuff
             throw ProgramExit{status};
         };
 
-        reg["type_of"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["type_of"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("type_of", args, 1, loc);
             return Value::makeStr(typeNameOf(args[0]));
@@ -303,20 +315,20 @@ namespace cuff
         registerTextBuiltins(reg);
 
         // A shallow copy: the new list, map or object holds the same elements, fields or values as the old one.
-        reg["copy"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["copy"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("copy", args, 1, loc);
             const Value &v = args[0];
             if (v.isList())
             {
-                auto out = std::make_shared<ValueList>();
+                auto out = makeRef<ValueList>();
                 out->items = v.asList()->items;
                 return Value::makeList(std::move(out));
             }
             if (v.isMap())
             {
                 const ValueMap &src = *v.asMap();
-                auto out = std::make_shared<ValueMap>();
+                auto out = makeRef<ValueMap>();
                 out->reserve(src.size());
                 for (size_t i = 0; i < src.size(); ++i)
                     out->set(src.keys()[i], src.values()[i]);
@@ -325,7 +337,7 @@ namespace cuff
             if (v.isObject())
             {
                 const ObjectData &src = *v.asObject();
-                auto out = std::make_shared<ObjectData>();
+                auto out = makeRef<ObjectData>();
                 out->cls = src.cls;
                 out->fields = src.fields;
                 out->origin = src.origin;

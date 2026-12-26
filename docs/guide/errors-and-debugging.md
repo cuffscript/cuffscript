@@ -91,7 +91,7 @@ ERROR: [E4-006] Runtime Error at line 2, column 14
 A method is shown as `Class.method`, a function from a module with its file, and a function that calls itself is one line with
 the number of times (`(999 times)` when it ran out of depth). After the first 30 calls only the last 10 are kept, with the number
 left out between them. An error at the top level has no backtrace: no call led to it. A task's error goes on from the `await` that
-received it, and an error raised again with `fail err` keeps the calls it first came out of and goes on from the `fail`.
+received it (each `await` of the same task has a backtrace of its own), and an error raised again with `fail err` keeps the calls it first came out of and goes on from the `fail`.
 
 A handler sees the same calls in `err.backtrace`, a list with one map per call, innermost first: `function` (empty at the top level),
 `file` (empty for the program itself), `line`, `column`, and `repeated`, how many times more the same call follows it.

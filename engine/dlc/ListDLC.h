@@ -109,11 +109,11 @@ namespace cuff
 
     inline void registerListDLC(std::unordered_map<std::string, NativeFn> &reg)
     {
-        reg["list_sort"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["list_sort"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("list_sort", args, 1, loc);
             const auto &src = expectList("list_sort", args, 0, loc).items;
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
             out->items = src;
 
             // Only homogeneous number or string lists are orderable.
@@ -140,7 +140,7 @@ namespace cuff
             return Value::makeList(std::move(out));
         };
 
-        reg["list_sort_by"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["list_sort_by"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("list_sort_by", args, 2, loc);
             const auto &src = expectList("list_sort_by", args, 0, loc).items;
@@ -170,23 +170,23 @@ namespace cuff
                           const int c = a.first->asStr().compare(b.first->asStr());
                           return c < 0 || (c == 0 && a.second < b.second);
                       });
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
             out->items.reserve(src.size());
             for (const auto &place : order)
                 out->items.push_back(src[place.second]);
             return Value::makeList(std::move(out));
         };
 
-        reg["list_reverse"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["list_reverse"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("list_reverse", args, 1, loc);
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
             out->items = expectList("list_reverse", args, 0, loc).items;
             std::reverse(out->items.begin(), out->items.end());
             return Value::makeList(std::move(out));
         };
 
-        reg["list_join"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["list_join"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("list_join", args, 2, loc);
             const auto &items = expectList("list_join", args, 0, loc).items;
@@ -214,11 +214,11 @@ namespace cuff
             return Value::makeStr(std::move(out));
         };
 
-        reg["list_unique"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["list_unique"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("list_unique", args, 1, loc);
             const auto &src = expectList("list_unique", args, 0, loc).items;
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
 
             // Values of two types are never equal, so each type is kept apart: numbers and strings in hash sets (a str's
             // hash is keyed per process, so text from outside cannot crowd one place), booleans and `empty` by a flag,
@@ -271,7 +271,7 @@ namespace cuff
             return Value::makeList(std::move(out));
         };
 
-        reg["list_sum"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["list_sum"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("list_sum", args, 1, loc);
             double total = 0;
@@ -284,7 +284,7 @@ namespace cuff
             return Value::makeNumber(checkedResult("list_sum", total, "result is too large to represent", loc));
         };
 
-        reg["list_average"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["list_average"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("list_average", args, 1, loc);
             const auto &items = expectList("list_average", args, 0, loc).items;
@@ -301,10 +301,10 @@ namespace cuff
         };
 
         // Flattens exactly one level; nested lists inside child lists are preserved.
-        reg["list_flatten"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["list_flatten"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("list_flatten", args, 1, loc);
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
             for (const auto &v : expectList("list_flatten", args, 0, loc).items)
             {
                 if (v.isList())
@@ -322,7 +322,7 @@ namespace cuff
         };
 
         // Inclusive range; defaults to ±1 based on the direction of start and end.
-        reg["list_range"] = [](std::vector<Value> &args, const SourceLocation &loc) -> Value
+        reg["list_range"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("list_range", args, 2, 3, loc);
             double start = expectNumber("list_range", args, 0, loc);
@@ -334,7 +334,7 @@ namespace cuff
                 if (step == 0.0)
                     throw ValueError("list_range()'s step must not be 0", loc);
             }
-            auto out = std::make_shared<ValueList>();
+            auto out = makeRef<ValueList>();
             if ((step > 0 && start > end) || (step < 0 && start < end))
                 return Value::makeList(std::move(out));
             // Decimal steps are rounded, so a whole number of them can miss the end by the rounding of the numbers that

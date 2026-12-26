@@ -5,6 +5,7 @@
 #include "../engine/common/ErrorFormat.h"
 #include "../engine/common/PathSandbox.h"
 #include "../engine/Version.h"
+#include "../engine/WindowsCommandLine.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -16,14 +17,8 @@
 
 #ifdef _WIN32
 #include <atomic>
-#include <climits>
-#include <cwchar>
 #include <fcntl.h>
 #include <io.h>
-#include <shellapi.h> // after the engine, which includes <windows.h> its own way (engine/common/Attributes.h)
-#ifdef _MSC_VER
-#pragma comment(lib, "shell32")
-#endif
 #else
 #include <sys/stat.h>
 #endif
@@ -87,19 +82,6 @@ namespace
         return h != INVALID_HANDLE_VALUE && h != nullptr && GetConsoleMode(h, &mode) != 0;
     }
 
-    std::string narrow(const wchar_t *w)
-    {
-        const size_t len = wcslen(w);
-        if (len == 0 || len > static_cast<size_t>(INT_MAX))
-            return std::string();
-        const int n = WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(len), nullptr, 0, nullptr, nullptr);
-        if (n <= 0)
-            return std::string();
-        std::string out(static_cast<size_t>(n), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(len), &out[0], n, nullptr, nullptr);
-        return out;
-    }
-
     FILE *openFile(const fs::path &p, bool write) { return _wfopen(p.c_str(), write ? L"wb" : L"rb"); }
 #else
     FILE *openFile(const fs::path &p, bool write) { return std::fopen(p.c_str(), write ? "wb" : "rb"); }
@@ -111,18 +93,14 @@ namespace
     {
         std::vector<std::pair<std::string, fs::path>> out;
 #ifdef _WIN32
-        int wargc = 0;
-        LPWSTR *wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
-        if (wargv)
-        {
-            for (int i = 1; i < wargc; ++i)
-                out.emplace_back(narrow(wargv[i]), fs::path(wargv[i]));
-            LocalFree(wargv);
-            return out;
-        }
-#endif
+        static_cast<void>(argc), static_cast<void>(argv);
+        const std::vector<std::wstring> line = cuff::wideCommandLine();
+        for (size_t i = 1; i < line.size(); ++i)
+            out.emplace_back(cuff::utf8OfWide(line[i]), fs::path(line[i]));
+#else
         for (int i = 1; i < argc; ++i)
             out.emplace_back(argv[i], fs::path(argv[i]));
+#endif
         return out;
     }
 

@@ -346,7 +346,10 @@ namespace
             check(!r.success && has(r.error, "[E4-042]") && has(r.error, "host_number() failed: it returned a number that is not finite"),
                   "a host function may not return a number that is not finite");
         }
-        check(engine.run("number n = 1\nfunc same(any v) do:\n    return v\nend\n").success, "the program is declared");
+        check(engine.run("number n = 1\nfunc same(any v) do:\n    return v\nend\n"
+                         "func steps(list xs) do:\n    number x = xs[5]\n    loop repeat number i = 1 ~ 3 do:\n        x = x - 1\n    end\n    return x\nend\n")
+                  .success,
+              "the program is declared");
         for (const double d : {inf, -inf, nan})
         {
             auto r = engine.set("n", Value::makeNumber(d));
@@ -362,11 +365,68 @@ namespace
             r = engine.run(std::string(use) + "\n");
             check(!r.success && has(r.error, "[E4-025]") && has(r.error, "cannot order"), "a list with a NaN has no order");
         }
+        for (const char *use : {"xs[3] + 1", "xs[3] - 1", "xs[2] % 3", "xs[5] / 2", "xs[5] * 2", "xs[5] + xs[1]", "5 % xs[2]"})
+        {
+            // In a loop too, where the machine knows that the variable is a number.
+            check(!engine.run(std::string("print(") + use + ")\n").success, std::string("a result that is not finite is an error: ") + use);
+            check(!engine.call("steps", {*engine.get("xs")}).success, "and so it is where a variable of the type number holds one");
+        }
         for (const char *use : {"list_sort(xs)", "list_sum(xs)", "list_unique(xs)", "math_max(xs)", "math_min(xs)", "xs[1] + 1", "xs[2] % 3", "5 % xs[2]",
                                 "xs[1] ** 2", "math_mod(1, xs[1])", "math_round(xs[2], 2)", "math_clamp(xs[1], 0, 1)", "list_range(0, xs[4])",
                                 "list_range(xs[1], 1, xs[2])", "math_floor(xs[4])", "to_str(xs)", "[1, 2][xs[1]]", "time_text(xs[4])"})
             engine.run(std::string("print(same(") + use + ") is empty)\n"); // an answer or an error, and never undefined behaviour
         check(engine.run("print(n)\n").success, "the engine goes on");
+    }
+
+    // A host makes a list or a map with std::make_shared, and the pointer it keeps and the values made from it are one list.
+    void sharedPointerTests()
+    {
+        const auto kept = std::make_shared<cuff::ValueList>();
+        kept->items.push_back(Value::makeNumber(1));
+        std::shared_ptr<cuff::ValueList> fromProgram;
+        std::shared_ptr<cuff::ValueMap> map = std::make_shared<cuff::ValueMap>();
+        Value survivor;
+        {
+            Engine engine;
+            check(engine.set("xs", Value::makeList(kept)).success && engine.set("again", Value::makeList(kept)).success, "a list of the host's is set");
+            check(engine.run("add 2 to xs\nif !(xs is again) do: fail \"two lists\" end\n").success, "two values made from one pointer are one list");
+            check(kept->items.size() == 2, "what the program adds is there for the host");
+            kept->items.push_back(Value::makeStr("three"));
+            check(printed([&] { engine.run("print(xs, again)\n"); }) == "[1, 2, \"three\"] [1, 2, \"three\"]\n", "what the host adds is there for the program");
+            check(kept.use_count() > 1, "the program's hold on the list shows in the host's count");
+            check(engine.run("xs = []\nagain = empty\n").success && kept.use_count() == 1, "and ends when the program lets go of the list");
+
+            check(engine.run("xs = [[7], {\"k\": 8}]\nxs = xs + [xs]\n").success, "the program makes a list");
+            fromProgram = engine.get("xs")->asList();
+            survivor = *engine.get("xs");
+            std::shared_ptr<cuff::ValueList> second = Value::makeList(fromProgram).asList();
+            check(second == fromProgram && second->items.size() == 3, "a pointer taken from a value makes that value again");
+
+            // A cycle through a list that the host holds: not freed while it does.
+            map->set("self", Value::makeMap(map));
+            map->set("n", Value::makeNumber(5));
+            check(engine.set("m", Value::makeMap(map)).success && engine.run("m = {}\n").success, "a map that holds itself goes in and out");
+            engine.collectCycles();
+            check(map->size() == 2 && map->get("n")->asNumber() == 5, "a cycle that the host holds is left alone");
+            map->remove("self");
+            check(map.use_count() == 1, "taken apart, it is the host's alone");
+        }
+        check(fromProgram->items.size() == 3 && fromProgram->items[0].asList()->items[0].asNumber() == 7, "a pointer outlives the engine");
+        fromProgram.reset();
+        check(survivor.asList()->items[1].asMap()->get("k")->asNumber() == 8, "and so does a value");
+        check(kept->items.size() == 3, "the host's own list was never let go");
+    }
+
+    // A library function written for a std::vector of its own still fits.
+    void vectorFunctionTests()
+    {
+        const cuff::NativeFn old = [](std::vector<Value> &args, const cuff::SourceLocation &) -> Value
+        {
+            args.push_back(Value::makeNumber(2));
+            return Value::makeNumber(args[0].asNumber() * args.back().asNumber());
+        };
+        std::vector<Value> args{Value::makeNumber(21)};
+        check(old(args, cuff::noLocation()).asNumber() == 42, "a function that takes a vector is called with one");
     }
 
     // A host can read the version of the engine it was built with, as text and as numbers that agree with it.
@@ -388,6 +448,8 @@ int main()
     oneShotAndNamesTests();
     exitAndArgumentsTests();
     finiteNumberTests();
+    sharedPointerTests();
+    vectorFunctionTests();
     std::cout << pass << " passed, " << fail << " failed\n";
     return fail == 0 ? 0 : 1;
 }
