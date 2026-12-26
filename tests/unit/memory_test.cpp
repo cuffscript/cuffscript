@@ -7,10 +7,12 @@
 
 namespace
 {
-    long allowed = -1; // allocations until one is refused; -1: none is
-    long refusals = 0; // how many more are refused after that one
-    long made = 0;
-    long held = 0;
+    // Volatile: an optimizer may assume that `new` and `delete` change no variable of the program. Built by Apple clang 21
+    // with -O2, plain variables counted wrong.
+    volatile long allowed = -1; // allocations until one is refused; -1: none is
+    volatile long refusals = 0; // how many more are refused after that one
+    volatile long made = 0;
+    volatile long held = 0;
 
     bool refused()
     {
