@@ -61,6 +61,14 @@ jobs:
                 shell: bash
                 run: python3 tests/regex_fuzz.py ./cuffc
             -
+                name: Compare the libraries with Python
+                shell: bash
+                run: python3 tests/library_fuzz.py ./cuffc
+            -
+                name: Nest everything very deep
+                shell: bash
+                run: python3 tests/depth.py ./cuffc
+            -
                 name: Check what the tests cover
                 if: matrix.os == 'ubuntu-latest'
                 shell: bash
@@ -126,6 +134,14 @@ jobs:
                 name: Compare patterns with Python
                 shell: pwsh
                 run: python tests/regex_fuzz.py ./cuffc.exe
+            -
+                name: Compare the libraries with Python
+                shell: pwsh
+                run: python tests/library_fuzz.py ./cuffc.exe
+            -
+                name: Nest everything very deep
+                shell: pwsh
+                run: python tests/depth.py ./cuffc.exe
             -
                 name: Build with MSVC, as a host may, and run the cases with it
                 shell: pwsh

@@ -144,6 +144,8 @@ A new part is a file with a class that `app.py` adds to the list. What it works 
 | `tests/macos/compile.py` | Compiles and links every program for macOS with Zig, on Windows or Linux; see [Testing](../contributing/testing.md#macos-without-a-mac). |
 | `tests/sandbox_fuzz.py` | Compares what `DLC:filesystem` reaches by random paths with `os.path.realpath`; see [Testing](../contributing/testing.md#the-sandbox-on-random-paths). |
 | `tests/regex_fuzz.py` | Compares the pattern engine with Python's `re` on random patterns and texts; see [Testing](../contributing/testing.md#patterns-against-python). |
+| `tests/library_fuzz.py` | Compares the libraries with Python's own on random values; see [Testing](../contributing/testing.md#the-libraries-against-python). |
+| `tests/depth.py` | Nests values and source text very deep and wants no crash; see [Testing](../contributing/testing.md#very-deep-nesting). |
 | `tests/fuzz.py` | Runs random programs on two builds of `cuffc` and reports where they differ; see [Testing](../contributing/testing.md#the-machines-other-routes). |
 | `cli/tests/` | The shell suites: `run_tests.sh`, `run_tests.ps1`, the Python harness and tests. |
 | `formatter/tests/` | The formatter suite: `run.py` and the expected results in `cases/`; see [Testing](../contributing/testing.md#the-formatter-suite). |

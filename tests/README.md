@@ -7,7 +7,7 @@ A folder called `fixtures/` holds files that a test loads (modules, for instance
 
 The runners also run the numbered programs in `examples/` (every one whose name starts with a digit), with their `.expected` output, and the programs in `examples/error_cases/`, with the codes in their `.expected_code` files.
 
-`sandbox_fuzz.py` is run by itself too: it checks on random paths that `DLC:filesystem` reaches what it may and nothing else ([Testing](../docs/contributing/testing.md#the-sandbox-on-random-paths)). So is `regex_fuzz.py`, which gives random patterns and texts to the engine and to Python's `re` and wants the same answers ([Testing](../docs/contributing/testing.md#patterns-against-python)).
+`sandbox_fuzz.py` is run by itself too: it checks on random paths that `DLC:filesystem` reaches what it may and nothing else ([Testing](../docs/contributing/testing.md#the-sandbox-on-random-paths)). So is `regex_fuzz.py`, which gives random patterns and texts to the engine and to Python's `re` and wants the same answers ([Testing](../docs/contributing/testing.md#patterns-against-python)), `library_fuzz.py`, which does the same for the libraries ([Testing](../docs/contributing/testing.md#the-libraries-against-python)), and `depth.py`, which nests everything very deep and wants no crash ([Testing](../docs/contributing/testing.md#very-deep-nesting)).
 
 `fuzz.py` is not part of a run of the suite: it compares two builds of `cuffc` on random programs ([Testing](../docs/contributing/testing.md#the-machines-other-routes)).
 

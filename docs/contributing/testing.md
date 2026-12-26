@@ -32,6 +32,8 @@ It builds `cuffc`, `cuffsh` and `cufffmt`, runs each suite of the table below in
 | `formatter` | [The formatter suite](#the-formatter-suite) |
 | `sandbox` | [The sandbox on random paths](#the-sandbox-on-random-paths) |
 | `patterns` | [Patterns against Python](#patterns-against-python) |
+| `libraries` | [The libraries against Python](#the-libraries-against-python) |
+| `depth` | [Very deep nesting](#very-deep-nesting) |
 | `docs` | [The documentation checks](#documentation-checks) |
 | `macos` | [The macOS compile check](#macos-without-a-mac) |
 
@@ -290,6 +292,32 @@ Python's `re` in the script; a change to the rule is made in both. It needs no p
 `--reference` also runs the programs on another build and wants its output too: run it against the build from before any change to
 `engine/regex/`. A case that differs is printed with both patterns, the text and the flags; `--keep` leaves the generated programs
 behind. `Build and Test` runs the default number on Linux, macOS and Windows, and `Sanitizers` half of it on the sanitizer build.
+
+## The libraries against Python
+
+```sh
+python3 tests/library_fuzz.py ./cuffc                          # the default number of rounds
+python3 tests/library_fuzz.py ./cuffc --count 5000 --seed 7    # more of them
+```
+
+`tests/library_fuzz.py` asks the libraries for things that Python's standard library answers too, with random values: JSON there and back, CSV, hashes and encodings, `DLC:pack` against `struct`, dates from the year 1 to 9999 in random
+zones, texts with characters of one to four bytes, numbers at the edges of what a `number` holds, lists and paths. Both have to give the same. Where CuffScript has a rule of its own (a letter whose capital form is two letters stays as it is, for example),
+the script states the rule. Random numbers, the clock, files and the network are not in it.
+
+What differs is printed with both answers and the seed of the run; the same `--seed` and `--count` make it again. Add a function here when Python has the like of it. `Build and Test` runs the default number on Linux, macOS and Windows, and `Sanitizers` a third of it on the sanitizer build.
+
+## Very deep nesting
+
+```sh
+python3 tests/depth.py ./cuffc                 # every program
+python3 tests/depth.py ./cuffc --only tasks    # those with this in their name
+```
+
+Code that walks a nested thing by calling itself overflows the machine's stack when the nesting is deep enough, and the process ends without a report. `tests/depth.py` looks for such code in two ways: with lists, maps, objects and tasks that hold one another a
+hundred thousand times over, which a program then shows, compares, copies, writes as JSON and lets go of, and with source text in which one construct stands inside another, or follows it, tens of thousands of times. Each program has to run to its end or stop with an error that
+says "too deep" or "too much" (`E2-008`, `E3-011`, `E4-017`, `E4-026`, or `E4-025` from JSON); any other error is a mistake in the test, since the program then never got deep.
+
+A new kind of value goes into `MAKERS`, something that walks values into `USES`, and a new construct of the language into `programs()`. `Build and Test` runs it on Linux, macOS and Windows. It is not for a sanitizer build, whose calls take many times the stack.
 
 ## A reduced build
 
