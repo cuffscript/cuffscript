@@ -6,7 +6,8 @@
 - **Faster: adding to a list or a text inside a map or a list.** `m["k"] = m["k"] + [x]` copied the whole list every time, so a long loop took time with the square of its length. It is added to where it is when nothing else holds it, at any depth (`report["a"]["b"]`), as variables and fields already were. Adding 40,000 items this way takes 0.02 seconds instead of 2.5. The same goes for a field of a global object written from a function.
 - **Tests.** A case for every kind of place and for values that something else holds, and a check that the time grows with the size and not its square.
 - **Documentation.** How it works and the bytecode page say which places are added to where they are. Design notes, item 98.
-- **Checked:** the whole suite (417 tests) on Windows, and on Linux with GCC, with Clang for processors with fused multiply-add, under AddressSanitizer and UndefinedBehaviorSanitizer, and on the machine's other routes. Random programs against a build that never adds in place, and against 6.13.0 for every other operator, `add`, `remove` and their errors: no difference. **Not checked:** running on macOS, Android and ARM, Visual C++, and the WebAssembly module.
+- **Checked:** the whole suite (417 tests) on Windows with GCC and Visual C++, on Linux with GCC, with Clang for processors with fused multiply-add, under AddressSanitizer and UndefinedBehaviorSanitizer, and on the machine's other routes, and on macOS in CI. The test programs and examples also ran on the WebAssembly module. Random programs against a build that never adds in place, and against 6.13.0 for every other operator, `add`, `remove` and their errors: no difference.
+- **Not checked:** running on Android and ARM Linux or Windows.
 
 ---
 
