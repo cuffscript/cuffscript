@@ -1,3 +1,24 @@
+## v6.14.0 - 2026-12-27
+
+## Description
+
+This version makes everyday ways of building texts and lists fast at any size, and adds the two things that a report printed as text was missing. Programs behave as they did in 6.13.1.
+
+- **New: `math_to_fixed(x, digits)`** in `DLC:math`, as a method `x.to_fixed(digits)`: a number as text with a fixed count of decimals, for amounts of money and columns that line up. `(2.5).to_fixed(2)` is `2.50`. It rounds as `math_round` does, and the decimal mark is a point in every locale.
+- **New: `list_sort_by` sorts a list of lists by a position:** `list_sort_by(rows, 2)`, or `-1` for the last. With `map_entries` that puts a map in the order of its values: `map_entries(counts).sort_by(2).reverse()` has the largest first. A position that a list does not have is `E4-008`, and position 0 is `E4-007`. A number was an error there before (`E4-005`).
+- **Faster: joining more than one thing in a statement.** `s = s + to_str(i) + ","` copied `s` on every pass, so a long loop took time with the square of its length. The parts are joined first and added to `s` where it is. The same goes for lists, for `s = f"{s}{i},"`, and for fields and items of any depth. 100,000 passes of the first take 0.02 seconds instead of 3.6. Every error is the same, at the same place, and leaves `s` as it was.
+- **Faster: taking items from the front of a list.** `remove at 1 from queue` moved all the other items up. It moves none, so a list works as a queue: 80,000 items are taken in 0.03 seconds instead of 3.1. Removing elsewhere moves the items on the shorter side.
+- **Faster: `loop each` over a map that stops early.** It copied every key before the first pass, and reads them from the map as it goes. The loop still visits the keys that the map had when it began.
+- **Faster: `split`, `replace`, `replace_all`, `find`, `find_all` and `count` with a pattern that is only characters,** such as `p","` or `p"\."`: from two to five times. Other patterns start faster on Windows.
+- **Changed for C++ hosts: `ValueList::items` is a `cuff::ItemVector<Value>`** and no longer a `std::vector<Value>`. It has the same members and turns into a `std::vector` and back, so `list->items.push_back(...)`, indexes and loops stay as they are. Code that names the type of a non-const reference to it has to change (`auto &items = list->items;`).
+- Programs that do none of this take the time they took in 6.13.1. Of a set of twenty, only the one that counts the words of a text changed: it takes a quarter less.
+- **Tests.** Cases for parts that share, change or fail while a text or a list is being added to, for queues, and for loops that change the map they walk. A unit test compares `ItemVector` with `std::vector`, and four more operations are checked for time that grows with the size and not its square. The build with `CUFF_VM_CHECK` takes the new ways at every size, so the whole suite goes through them. The expected outputs have the same line ends in every checkout (`.gitattributes`), so the suite for Linux runs on a checkout made on Windows.
+- **Documentation.** The library pages, the cookbook and the FAQ show fixed decimals and the largest entries of a map, and the word frequency example sorts them. How it works, the bytecode page and the limitations follow the changes. Design notes, item 99.
+- **Checked:** the whole suite (425 tests) on Windows with GCC and Visual C++, on Linux with GCC and Clang, under AddressSanitizer and UndefinedBehaviorSanitizer with `CUFF_VM_CHECK`, looking for cycles at nearly every step, on the machine's other routes, for processors with fused multiply-add, and on macOS in CI. The test programs and examples also ran on the WebAssembly module. Random programs aimed at the new ways, against a build that copies everything: no difference, on 32-bit Windows too. A C++ host that changes a map while the program walks it, and walks that end in every way there is, under AddressSanitizer and ThreadSanitizer. Every case, example and error file, and 2,500 random programs, against 6.13.1: the same output and errors, except for what is new. `math_to_fixed` against Python's `decimal` on 180,000 numbers.
+- **Not checked:** running on Android and ARM Linux or Windows.
+
+---
+
 ## v6.13.1 - 2026-12-26
 
 ## Description
