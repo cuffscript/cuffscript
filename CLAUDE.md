@@ -24,6 +24,7 @@
 - For changes beyond documentation, verify compatibility, stability, and performance.
 - Apply optimization and code-size reduction at an appropriate level using independent judgment.
 - Write code with enough think.
+- Keep `engine/` independent of the companion programs (the shell, the formatter, the IDE, and so on). The engine must never include them; they may, of course, include the engine.
 - Neither crowd everything into one file nor split files too finely. Files that have to be separate, such as `.expected` files, may be split. Judge flexibly.
 
 ## 3. Documentation
