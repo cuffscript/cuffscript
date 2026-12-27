@@ -90,3 +90,5 @@
 ---
 
 Although this should be very rare, if I provide incorrect information or direction, use your judgment to determine the appropriate course of action rather than following it blindly.
+
+Follow all of these guidelines well, but not unconditionally: be flexible.
