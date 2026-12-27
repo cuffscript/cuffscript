@@ -1,0 +1,116 @@
+name: Linux ARM64 Build and Test
+
+"on":
+    push:
+        branches:
+            - main
+        paths:
+            - "engine/**"
+            - "cli/**"
+            - "formatter/**"
+            - "tests/**"
+            - "examples/**"
+            - "main.cpp"
+            - "Makefile"
+            - ".github/workflows/arm64-test.yaml"
+    pull_request:
+        paths:
+            - "engine/**"
+            - "cli/**"
+            - "formatter/**"
+            - "tests/**"
+            - "examples/**"
+            - "main.cpp"
+            - "Makefile"
+            - ".github/workflows/arm64-test.yaml"
+
+permissions:
+    contents: read
+
+jobs:
+    ignore:
+        uses: ./.github/workflows/ignore-check.yaml
+        with:
+            workflow: arm64-test.yaml
+
+    linux-arm64:
+        needs: ignore
+        if: needs.ignore.outputs.skip != 'true'
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 45
+
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v7
+
+            -   name: Print the machine and the compiler
+                shell: bash
+                run: |
+                    uname -m
+                    g++ --version
+
+            -   name: Build cuffc and cufffmt
+                shell: bash
+                run: |
+                    make
+                    bash formatter/build.sh
+
+            -   name: Run test suite
+                shell: bash
+                run: bash tests/run.sh
+
+            -   name: Check the sandbox on random paths
+                shell: bash
+                run: python3 tests/sandbox_fuzz.py ./cuffc
+
+            -   name: Compare patterns with Python
+                shell: bash
+                run: python3 tests/regex_fuzz.py ./cuffc
+
+            -   name: Compare the libraries with Python
+                shell: bash
+                run: python3 tests/library_fuzz.py ./cuffc
+
+            -   name: Nest everything very deep
+                shell: bash
+                run: python3 tests/depth.py ./cuffc
+
+            -   name: Run the formatter suite
+                shell: bash
+                run: python3 formatter/tests/run.py formatter/cufffmt
+
+    linux-arm64-shell:
+        needs: ignore
+        if: needs.ignore.outputs.skip != 'true'
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 30
+
+        env:
+            # Stretches every wait in the terminal tests, as in repl-test.yaml.
+            CUFFSH_TEST_SCALE: "2"
+
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v7
+
+            -   name: Set up Python
+                uses: actions/setup-python@v7
+                with:
+                    python-version: "3.12"
+                    cache: pip
+                    cache-dependency-path: cli/tests/requirements.txt
+
+            -   name: Install test dependencies
+                run: python -m pip install -r cli/tests/requirements.txt
+
+            # The shell's output is compared with that of cuffc.
+            -   name: Build cuffc and cuffsh
+                shell: bash
+                run: |
+                    make
+                    bash cli/build.sh
+
+            -   name: Test cuffsh
+                shell: bash
+                timeout-minutes: 25
+                run: PYTHON=python bash cli/tests/run_tests.sh

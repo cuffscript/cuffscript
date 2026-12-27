@@ -7,9 +7,10 @@ name: Build and Test
         paths-ignore:
             - "docs/CHANGELOG.md"
             - ".workflowignore"
-            # The formatter and the IDE have workflows of their own, and nothing here builds them.
+            # The formatter, the IDE and Linux on ARM64 have workflows of their own, and nothing here builds them.
             - "formatter/**"
             - "ide/**"
+            - ".github/workflows/arm64-test.yaml"
             - ".github/workflows/formatter-test.yaml"
             - ".github/workflows/ide-build.yaml"
             - ".github/workflows/repl-test.yaml"

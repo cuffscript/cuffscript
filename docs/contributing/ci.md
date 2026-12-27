@@ -1,11 +1,12 @@
 # Continuous integration
 
-Eight GitHub Actions workflows live in `.github/workflows/`, beside a ninth file, `ignore-check.yaml`, that six of them call. Six of them check a change before it is merged, one starts jobs again that GitHub had no machine for, and one writes the changelog after a release. Each program has its own: Build and Test and Sanitizers for the engine and `cuffc`, REPL Build and Test for `cuffsh`, Formatter Build and Test for `cufffmt`, and IDE Build for the IDE; Documentation Check builds the three command-line programs, whose help the documentation embeds. This page says what each one does and
+Nine GitHub Actions workflows live in `.github/workflows/`, beside a tenth file, `ignore-check.yaml`, that seven of them call. Seven of them check a change before it is merged, one starts jobs again that GitHub had no machine for, and one writes the changelog after a release. Each program has its own: Build and Test and Sanitizers for the engine and `cuffc`, REPL Build and Test for `cuffsh`, Formatter Build and Test for `cufffmt`, and IDE Build for the IDE; Linux ARM64 Build and Test builds the three command-line programs on another processor; Documentation Check builds the three command-line programs, whose help the documentation embeds. This page says what each one does and
 how to reproduce a failure on your own machine.
 
 | Workflow | File | Runs on | What it checks |
 | :--- | :--- | :--- | :--- |
 | Build and Test | `build-and-test.yaml` | Every pull request, and every push to `main` that changes more than `docs/CHANGELOG.md`, `.workflowignore`, `formatter/`, `ide/` and the other programs' workflows | Builds `cuffc` and runs the engine and language suite on Linux and macOS; builds with MinGW-w64 and runs it on Windows; builds without the libraries that can be left out; builds for Android |
+| Linux ARM64 Build and Test | `arm64-test.yaml` | Changes under `engine/`, `cli/`, `formatter/`, `tests/`, `examples/`, `main.cpp`, `Makefile` | Builds `cuffc`, `cuffsh` and `cufffmt` on Linux on ARM64 (AArch64), and runs the engine, shell and formatter suites |
 | Formatter Build and Test | `formatter-test.yaml` | Changes under `formatter/`, `engine/`, `examples/` and `tests/` | Builds `cufffmt` and runs the formatter suite on Linux, macOS and Windows, under the sanitizers, and compiles it as C++17, C++20 and C++23 |
 | REPL Build and Test | `repl-test.yaml` | Changes under `cli/`, `engine/`, `main.cpp`, `Makefile`, `Makefile.win` | Builds `cuffsh` and runs the shell suites, and builds it without some libraries |
 | IDE Build | `ide-build.yaml` | Changes under `ide/`, `assets/` and `VERSION.txt` | Compiles its sources, runs the IDE test and builds the IDE with PyInstaller on Linux and Windows |
@@ -24,11 +25,24 @@ All of them take their permissions from the workflow file: the checks only read 
 - **Reduced builds**: on Linux, `cuffc` without every library that can be left out, with the suite run on it in its `EXCLUDED_DLC` mode (see [Testing](testing.md#a-reduced-build)); on Windows, `cuffc.exe` without `network` and `hardware`, checked to have dropped `--hardware` from its help.
 - **Android** (`ubuntu-latest`): `android/build.sh` with the NDK that the runner has, for the four ABIs, and once more for arm64-v8a without `network` and `hardware`. A runner with no NDK (a local `act` image) skips the job with a note.
 
-A push to `main` that changes nothing but `docs/CHANGELOG.md` and `.workflowignore`, as merging the changelog pull request after a release does, does not start the workflow: neither file can change a build or a test. Nor does one that changes only `formatter/`, `ide/` or the workflows of those programs and of the shell, which nothing here builds; `cli/` does start it, because the Android build makes `cuffsh`. Other documents do start it, because `tests/coverage.py` reads some of them. A pull request always starts it, whatever it changes, because the rules of `main` require its jobs and a pull request would wait forever for a job that never starts.
+A push to `main` that changes nothing but `docs/CHANGELOG.md` and `.workflowignore`, as merging the changelog pull request after a release does, does not start the workflow: neither file can change a build or a test. Nor does one that changes only `formatter/`, `ide/` or the workflows of those programs, of the shell and of Linux on ARM64, which nothing here uses; `cli/` does start it, because the Android build makes `cuffsh`. Other documents do start it, because `tests/coverage.py` reads some of them. A pull request always starts it, whatever it changes, because the rules of `main` require its jobs and a pull request would wait forever for a job that never starts.
 
 A job that failed with no steps never ran: see [Retry Unassigned Jobs](#retry-unassigned-jobs).
 
 To reproduce locally: `make && bash tests/run.sh` (Windows: `mingw32-make -f Makefile.win` and `powershell -File tests\run.ps1`). [Testing](testing.md) lists every section of the suite.
+
+## Linux ARM64 Build and Test
+
+Two jobs run side by side on `ubuntu-24.04-arm`, a machine with a 64-bit ARM processor (AArch64). `linux-arm64` builds `cuffc`
+and `cufffmt` with GCC, then runs `bash tests/run.sh`, the [sandbox on random paths](testing.md#the-sandbox-on-random-paths), the
+[patterns](testing.md#patterns-against-python) and the [libraries](testing.md#the-libraries-against-python) against Python,
+[very deep nesting](testing.md#very-deep-nesting) and [the formatter suite](testing.md#the-formatter-suite). `linux-arm64-shell`
+builds `cuffc` and `cuffsh` and runs `cli/tests/run_tests.sh`, as [REPL Build and Test](#repl-build-and-test) does.
+
+The commands are those of an x86-64 machine, so a failure here alone points at something that depends on the processor. The usual
+ones are `char`, which is unsigned on Linux on ARM64, and the last digit of a decimal number, because GCC fuses a multiplication
+and an addition into one instruction there. Without such a machine, a static build runs
+[under QEMU](testing.md#android-without-a-device).
 
 ## Formatter Build and Test
 
@@ -92,7 +106,7 @@ The rules of the `main` branch let a pull request in when:
 
 - `docs-check`, `build-and-test (ubuntu-latest)`, `build-and-test (macos-latest)`, `build-and-test-windows` and `build-android` have
   passed. A rule names a job as the list of checks shows it, so renaming one of these jobs, or listing `build-and-test.yaml` in
-  `.workflowignore`, leaves every pull request waiting for a check that never comes. So does requiring a job of the Formatter,
+  `.workflowignore`, leaves every pull request waiting for a check that never comes. So does requiring a job of the Linux ARM64, Formatter,
   REPL, IDE or Sanitizers workflow: a rule does not start a job, and those start only for the files they are about.
 - Somebody with write access other than its author has approved it. A maintainer who works alone has to bypass this rule for
   their own pull requests.
@@ -111,7 +125,7 @@ script as environment variables, never as part of the script text, because a tag
 
 ## Skipping a workflow for one commit
 
-The six workflows that check a change first call `ignore-check.yaml`, which reads `.workflowignore` as it
+The seven workflows that check a change first call `ignore-check.yaml`, which reads `.workflowignore` as it
 is in the commit being checked. The file lists workflow files, one per line (`docs-check.yaml`; a `*` matches any characters, and a
 line that starts with `#` is a comment), and a workflow whose file is listed skips its jobs. It is for a commit that is known to fail a
 check for a reason that the next commit removes, as a release does: see [Releasing](releasing.md#before-you-tag). Leave the file with

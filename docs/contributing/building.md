@@ -161,7 +161,7 @@ stray `\r` in its error message, the file was checked out without these rules.
 
 | Platform | Toolchain verified | Notes |
 | :--- | :--- | :--- |
-| Linux | GCC, Clang | |
+| Linux | GCC, Clang | CI runs the suite on x86-64 and on ARM64 (AArch64); see [Continuous integration](ci.md#linux-arm64-build-and-test). |
 | macOS | Apple Clang, libc++ | The Command Line Tools are enough. |
 | Windows | MinGW-w64 (GCC), MSVC | Source is read as bytes, so CRLF files and non-ASCII paths behave the same as elsewhere. MSVC: see [Building with MSVC](#building-with-msvc). |
 | WebAssembly | Emscripten | Has its own default stack budget; see [Resource limits](../internals/resource-limits.md). |
