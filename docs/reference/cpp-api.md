@@ -118,7 +118,7 @@ cuff::Engine::Outcome r = engine.call("twice", {cuff::Value::makeNumber(21)});
 `cuff::Value` is what a variable holds. Make one with `Value::makeNumber(double)`, `makeStr(std::string)`, `makeBool(bool)`, `Value()` for `empty`,
 `makeList(std::make_shared<ValueList>())` or `makeMap(std::make_shared<ValueMap>())`; ask it with `type()`, `isNumber()`, `isStr()`, `isBool()`,
 `isList()`, `isMap()`, `isObject()` and `isEmpty()`; read it with `asNumber()`, `asStr()`, `asBool()`, `asList()` (a `Ref<ValueList>`, whose
-`items` is a `std::vector<Value>`) and `asMap()` (a `Ref<ValueMap>` with `get`, `set`, `has`, `remove`, `size`, `keys` and `values`).
+`items` is a `cuff::ItemVector<Value>`: used as a `std::vector` is, made from one and turned into one) and `asMap()` (a `Ref<ValueMap>` with `get`, `set`, `has`, `remove`, `size`, `keys` and `values`).
 A `Ref` is used as a smart pointer is (`->`, `*`, `get()`), and becomes a `std::shared_ptr` where one is asked for: `std::shared_ptr<ValueList> kept = value.asList();`
 holds the list for as long as `kept` lives, also beyond the engine.
 Reading a value as a type it is not is a programming error, which a build without `NDEBUG` stops with an assertion. `toDisplayString()` is the text `print` writes.

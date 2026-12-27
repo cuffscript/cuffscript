@@ -14,6 +14,9 @@ map
 Dog
 [] [{"x": empty, "y": 1}]
 [{"x": -1, "k": 3}, {"x": 0, "k": 1}, {"x": 0, "k": 2}]
+[["fox", 1], ["lazy", 1], ["dog", 2], ["the", 4], ["a", 4]]
+[["the", 4], ["a", 4], ["dog", 2], ["fox", 1], ["lazy", 1]]
+[[1, "b", "a"], [2, "b"], [3, "c"]] [[1], [2]] []
 1
 E4-005 list_sort_by() sorts a list of maps or objects, and item 1 is a number
 E4-009 list_sort_by(): item 2 has no key "x"
@@ -22,5 +25,14 @@ E4-005 list_sort_by() needs all numbers or all strings to sort by; the type of "
 E4-005 list_sort_by() needs all numbers or all strings to sort by; the type of "x" is empty in item 2 and number in item 1
 E4-033 list_sort_by(): item 2: class 'Animal' has no field 'weight'
 E4-034 list_sort_by(): item 1: 'secret' is a private field of 'Animal'
-E4-005 list_sort_by() expects argument 2 to be a str, got number
+E4-005 list_sort_by() sorts by a position in a list of lists, and item 1 is a map
 E4-005 list_sort_by() expects argument 1 to be a list, got str
+E4-005 list_sort_by() sorts a list of maps or objects, and item 1 is a list
+E4-005 list_sort_by() sorts by a position in a list of lists, and item 2 is a number
+E4-008 list_sort_by(): item 2 has no position 2 (length 1)
+E4-008 list_sort_by(): item 2 has no position -2 (length 1)
+E4-007 list_sort_by(): position 0 does not exist — CuffScript indexing starts at 1
+E4-025 list_sort_by() expects argument 2 to be a whole number, got 1.5
+E4-005 list_sort_by() expects argument 2 to be a str (a key or a field) or a number (a position), got boolean
+E4-005 list_sort_by() needs all numbers or all strings to sort by; the type of position 1 is str in item 2 and number in item 1
+E4-005 list_sort_by() needs all numbers or all strings to sort by; the type of position 1 is list in item 1

@@ -116,6 +116,7 @@ namespace cuff
             {"abs", "math_abs", RecvNumber, "math"},
             {"pow", "math_pow", RecvNumber, "math"},
             {"round", "math_round", RecvNumber, "math"},
+            {"to_fixed", "math_to_fixed", RecvNumber, "math"},
             {"floor", "math_floor", RecvNumber, "math"},
             {"ceil", "math_ceil", RecvNumber, "math"},
             {"trunc", "math_trunc", RecvNumber, "math"},

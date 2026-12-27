@@ -24,6 +24,7 @@ namespace cuff::regex
         RNodePtr root;
         int groupCount = 0;
         std::string source;
+        std::string literal; // the text of a pattern that is nothing but characters, each standing for itself
         // The bytes a match can begin with, exactly and with case ignored; meaningless when `canBeEmpty`.
         RNode::ByteSet first[2];
         bool canBeEmpty = true;
@@ -57,7 +58,7 @@ namespace cuff::regex
     public:
         RegexMatcher(const CompiledPattern &pattern, bool caseInsensitive, bool multiline, cuff::SourceLocation loc,
                      RegexLimits limits = RegexLimits())
-            : root_(pattern.root), groupCount_(pattern.groupCount), names_(pattern.names), memoSlots_(pattern.memoSlots),
+            : root_(*pattern.root), groupCount_(pattern.groupCount), names_(pattern.names), memoSlots_(pattern.memoSlots),
               ci_(caseInsensitive), multiline_(multiline), loc_(loc), limits_(limits)
         {
         }
@@ -94,7 +95,7 @@ namespace cuff::regex
         }
 
     private:
-        RNodePtr root_;
+        RNode &root_; // of the pattern, which outlives the search
         int groupCount_;
         const std::vector<std::string> &names_;
         const int memoSlots_;
@@ -190,7 +191,7 @@ namespace cuff::regex
             };
             Cont finish(finishFn);
 
-            bool ok = matchSequence(*root_, startPos, finish);
+            bool ok = matchSequence(root_, startPos, finish);
             if (!ok)
                 return false;
 

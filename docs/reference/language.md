@@ -566,7 +566,7 @@ end
   ```
 
 - `loop while` re-tests its condition before every pass.
-- `loop each [type] [var] in [collection]` runs the body once for each element of a list, each key of a map (in the order the keys were added, so `str` or `any`) or each character of a string (a code point, so `str` or `any`). The type is checked against every element as it is taken (`E4-020`). Anything else than a list, a map or a string is an error (`E4-005`). An empty collection runs the body no times. The loop works from a snapshot taken when it starts, so adding to the list inside the body does not make the loop longer.
+- `loop each [type] [var] in [collection]` runs the body once for each element of a list, each key of a map (in the order the keys were added, so `str` or `any`) or each character of a string (a code point, so `str` or `any`). The type is checked against every element as it is taken (`E4-020`). Anything else than a list, a map or a string is an error (`E4-005`). An empty collection runs the body no times. The loop visits what the collection held when it started, so adding to the list inside the body does not make the loop longer.
 - `stop` ends the **nearest enclosing** loop only, and `skip` ends the current pass of the nearest enclosing loop and goes on with the next one. Outside a loop either is an error (`E4-023`).
 - A loop does not open a scope: `[var]` and anything declared in the body remain visible after the
   loop, holding their last values.
@@ -1099,17 +1099,10 @@ loop each str word in words do:
     end
 end
 
-note: Pick the most frequent word three times, taking it out each time. Ties go to the earlier word.
-list remaining = list_sort(map_keys(counts))
+note: Sort the [word, count] pairs by the count, the most frequent first. Words that are as frequent stay in alphabetical order.
+list ranking = map_entries(counts).sort_by(1).reverse().sort_by(2).reverse()
 loop repeat number rank = 1 ~ 3 do:
-    str best = remaining[1]
-    loop each str word in remaining do:
-        if counts[word] > counts[best] do:
-            best = word
-        end
-    end
-    print(f"{rank}. {best} ({counts[best]})")
-    remove best from remaining
+    print(f"{rank}. {ranking[rank][1]} ({ranking[rank][2]})")
 end
 ```
 

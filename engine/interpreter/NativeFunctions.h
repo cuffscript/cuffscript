@@ -40,12 +40,12 @@ namespace cuff
             return *args[i].asPattern();
         }
 
-        inline Value makeStrList(const std::vector<std::string> &parts)
+        inline Value makeStrList(std::vector<std::string> parts)
         {
             auto list = makeRef<ValueList>();
             list->items.reserve(parts.size());
-            for (const auto &p : parts)
-                list->items.push_back(Value::makeStr(p));
+            for (std::string &p : parts)
+                list->items.push_back(Value::makeStr(std::move(p)));
             return Value::makeList(std::move(list));
         }
 

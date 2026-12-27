@@ -1,0 +1,74 @@
+note: a list as a queue: items are taken from the front and added at the end. What is left keeps its order and its positions,
+note: whoever looks at it, and however the two are mixed.
+use DLC:list
+
+note: the shortest way through a maze
+list maze = [
+    "S.#.....",
+    ".##.###.",
+    "....#...",
+    "##.##.#.",
+    "......#E",
+]
+func neighbours(number row, number column) do:
+    return [[row - 1, column], [row + 1, column], [row, column - 1], [row, column + 1]]
+end
+func shortest(list maze) do:
+    list waiting = [[1, 1, 0]]
+    map seen = {"1,1": true}
+    loop while length(waiting) > 0 do:
+        list here = waiting[1]
+        remove at 1 from waiting
+        if maze[here[1]][here[2]] is "E" do: return here[3] end
+        loop each list next in neighbours(here[1], here[2]) do:
+            str key = f"{next[1]},{next[2]}"
+            if next[1] >= 1 and next[1] <= length(maze) and next[2] >= 1 and next[2] <= length(maze[1]) and !contains(seen, key) do:
+                if maze[next[1]][next[2]] is not "#" do:
+                    seen[key] = true
+                    add [next[1], next[2], here[3] + 1] to waiting
+                end
+            end
+        end
+    end
+    return empty
+end
+print(shortest(maze))
+
+note: emptied and filled again, many times over
+list line = []
+number next_ticket = 0
+number served = 0
+loop repeat number round = 1 ~ 200 do:
+    loop repeat number i = 1 ~ round % 13 + 1 do:
+        next_ticket = next_ticket + 1
+        add next_ticket to line
+    end
+    loop while length(line) > round % 7 do:
+        served = served + 1
+        assert(line[1] is served, "first come, first served")
+        remove at 1 from line
+    end
+end
+print(served, next_ticket, line)
+
+note: removing at the front, at the end, in the middle and by value, with a copy that keeps everything
+list items = list_range(1, 12)
+list before = copy(items)
+remove at 1 from items
+remove at 2 from items
+remove at -1 from items
+remove at -2 from items
+remove at 5 from items
+remove 6 from items
+print(items, length(items), items[1], items[-1], items[2~4])
+add 13 to items
+items[1] = "first"
+print(items + ["end"], contains(items, 8), index_of(items, 13), list_reverse(items))
+loop each any item in items do:
+    remove item from items
+    if length(items) > 3 do: add item to items end
+end
+print(items, before)
+loop while length(items) > 0 do: remove at 1 from items end
+add 1 to items
+print(items, items is [1])

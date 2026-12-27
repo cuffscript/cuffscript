@@ -97,8 +97,10 @@ measurements and the alternatives that were tried.
   asked a second time, and the result has no such link. Random trees and paths compared with Python's `realpath` found this one.
 - **On Windows the system says where a path leads, not `std::filesystem`.** GCC's library takes a junction for a plain folder, so a path through one passed for a path inside. An absolute path on a drive or a server that nothing allowed
   is on is refused before it is looked at, because looking at `\\server\share` signs in to it.
-- **`list_sort_by` takes the name of a key, since a function cannot be handed over.** There is no option for descending order: `reverse` says it, and a `true` in a call would not. Equal items keep their order, which is what
-  makes sorting by two keys possible without a second form.
+- **`list_sort_by` takes the name of a key or a position, since a function cannot be handed over.** A position is for lists in a list, such as what `map_entries` gives. There is no option for descending order: `reverse` says it, and a `true` in a call would not. Equal items keep their order, which is what
+  makes sorting by two keys possible without a second form. [99]
+- **A number with a fixed count of decimals is text, from `math_to_fixed`,** beside `math_to_base`: a number has no zeros at its end to keep. f-strings have no
+  format specifiers for it, which would be a second language inside the first. [99]
 - **The network is on by default, and private addresses are not reachable.** See [Running untrusted scripts](../guide/untrusted-scripts.md#network). [25]
 - **A response is whole or it is an error.** A body shorter than its `Content-Length`, or in a transfer coding the client does not
   read, is refused; handing over a part as if it were all would hide the fault from the script. [92]
@@ -126,13 +128,16 @@ measurements and the alternatives that were tried.
   replacement) is stopped as it reaches the limit, not measured once it is whole. `print` cuts a display short where `to_str` raises,
   since what `print` writes is no value of the program. A message quotes 100 characters of a value, so it does not grow with the data. [90]
 - **`x = x + more` adds in place when nothing else holds the value,** a `str` or a list, whatever place `x` is. No other holder can see it, and a loop that
-  builds one costs its pieces and not their copies. A variable on the left that is not itself overwritten is such a holder. [80, 82, 90, 98]
+  builds one costs its pieces and not their copies. A variable on the left that is not itself overwritten is such a holder. In `x = x + a + b` the parts are joined first, and checked as they come. [80, 82, 90, 98, 99]
 - **An error from a library function is offered to the handlers where the function was called,** not in the loop of the machine:
   unwinding a frame as large as the loop's is most of what an error costs. [90]
 - **Text from outside is hashed with a key** drawn once per process, so that a file cannot carry keys that all collide. [85]
 - **A `str` is shared, immutable to the program, and remembers where it was last read.** Text that is not ASCII gets an index the first time a
   program goes back in it. Walking back byte by byte would need none, but finds other characters in damaged UTF-8 than the walk forward. [24, 89]
-- **A list is an array.** Removing the first item moves the rest; a structure that avoids it would slow down everything else. [89]
+- **A list is an array with room at both ends.** Removing an item moves the shorter side, so the first goes for nothing and an index is still one addition. A structure of blocks would slow
+  down everything else. [89, 99]
+- **`loop each` over a map reads the map, not a copy of its keys,** until a key is about to be added or removed. A list is copied, since its items are open to a host and nothing could tell the loop. [99]
+- **A pattern that is only characters is searched for as text.** The matcher itself is as it was, since the number of its steps is a limit that programs can see. [97, 99]
 - **Reading a program takes time in proportion to its length.** It happens before the clock of `--timeout` starts, so nothing else
   bounds it. A list of names is looked through while it is short and has a table beside it once it is long. [93]
 - **Line ends are not part of a program.** A line break inside a literal is one line feed however the file ends its lines, or the

@@ -167,7 +167,7 @@ namespace cuff
             out += '"';
         }
 
-        CUFF_NOINLINE inline void writeRow(const char *fn, std::string &out, const std::vector<Value> &fields, char sep, const SourceLocation &loc)
+        CUFF_NOINLINE inline void writeRow(const char *fn, std::string &out, const ItemVector<Value> &fields, char sep, const SourceLocation &loc)
         {
             for (size_t k = 0; k < fields.size(); ++k)
             {
@@ -295,7 +295,7 @@ namespace cuff
             std::string out;
             if (header.empty())
                 return Value::makeStr(std::move(out));
-            std::vector<Value> row;
+            ItemVector<Value> row;
             for (const std::string &key : header)
                 row.push_back(Value::makeStr(key));
             csv::writeRow("csv_write_records", out, row, sep, loc);

@@ -1,0 +1,36 @@
+note: numbers as text with a fixed number of decimal places
+use DLC:math
+use DLC:string
+use DLC:list
+
+note: a bill, whose columns line up
+list bill = [["Notebook", 3, 2.5], ["Pen", 12, 0.4], ["Desk lamp", 1, 1249.99]]
+number total = 0
+loop each list line in bill do:
+    number sum = line[2] * line[3]
+    total = total + sum
+    print(str_pad_right(line[1], 10) + str_pad_left(to_str(line[2]), 3) + str_pad_left(sum.to_fixed(2), 10))
+end
+print(str_pad_left(total.to_fixed(2), 23))
+
+note: it rounds as math_round does: the number as it is stored, halves away from zero
+print(math_to_fixed(2.5, 0), math_to_fixed(-2.5, 0), math_to_fixed(0.125, 2), math_to_fixed(2.675, 2), math_to_fixed(1.005, 2))
+print(math_to_fixed(9.995, 1), math_to_fixed(99.96, 1), math_to_fixed(-0.96, 1), math_to_fixed(0.05, 1))
+loop each number x in [1 / 3, 2 / 3, 1234.5678, 0.000123, 1e6 / 7] do:
+    loop repeat number digits = 0 ~ 15 do:
+        assert(to_number(math_to_fixed(x, digits)) is math_round(x, digits), "the same number as math_round")
+    end
+end
+
+note: nothing is left of a small number, not its sign either
+print(math_to_fixed(0, 2), math_to_fixed(-0, 2), math_to_fixed(-0.004, 2), math_to_fixed(1e-300, 3), math_to_fixed(-0.006, 2))
+
+note: every digit of a large one, no exponent
+print(math_to_fixed(1e15, 1), math_to_fixed(1e21, 0), 1e21)
+print(math_to_fixed(2 ** 70, 2), math_to_fixed(-(2 ** 53), 0))
+print(math_to_fixed(900719925474099.25, 1), math_to_fixed(123456789012.345, 15), math_to_fixed(99999999999.99999, 4))
+print(length(math_to_fixed(1.7e308, 15)))
+
+loop each list call in [["1", 2], [1, "2"], [1, 2.5], [1, -1], [1, 16]] do:
+    print(math_to_fixed(call[1], call[2])) or_else as Error e do: print(e.code, e.message) end
+end

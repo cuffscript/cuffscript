@@ -102,7 +102,8 @@ checker before sending a change. `--list` also prints the first tests that cover
 | `threads_test.cpp` | One `Engine` on each of several threads; build it with `-fsanitize=thread`. |
 | `embedding_test.cpp` | What a host does with an `Engine`. |
 | `network_test.cpp` | `DLC:network` against a server in the test, one that answers before it has read the request included. |
-| `text_test.cpp` | Finding and counting characters, `list_unique`, adding to a list in a map, and that their time grows with the size and not its square; and that a number of up to 768 digits and more is read as the nearest double, at the places halfway between two. |
+| `text_test.cpp` | Finding and counting characters, `list_unique`, adding to texts and lists wherever they are, a list used as a queue, the first key of a map, and that their time grows with the size and not its square; and that a number of up to 768 digits and more is read as the nearest double, at the places halfway between two. |
+| `item_vector_test.cpp` | What a list keeps its items in, against a `std::vector`, and as a host uses it. |
 | `tasks_test.cpp` | Budgets, failures and host calls while tasks wait, and requests that overlap. |
 | `hardware_test.cpp` | `DLC:hardware` from the host's side. |
 
@@ -228,7 +229,7 @@ Build switches turn another one on everywhere, so that the whole suite runs thro
 | `-DCUFF_DYNAMIC_NAMES` | The compiler proves nothing about names: every variable is looked up at run time and its declared type is read from the register's meta. | In a normal build that route is only taken by a name the compiler cannot settle, such as a variable that one branch of an `if` declares. A mistake in it would otherwise show only in unusual programs. |
 | `-DCUFF_VM_SWITCH` | The machine jumps between instructions through a `switch` and not through the addresses of labels. | It is the form a compiler other than GCC and Clang gets. |
 | `-DCUFF_FAR_GLOBALS` | A statement of the top level reads and writes the program's variables with instructions of their own, and never takes one as an operand. | In a normal build that happens only when a variable's place in memory is more than 2 GB from the statement's registers. |
-| `-DCUFF_VM_CHECK` | The machine checks at every instruction and every call what its fast paths take for granted ([the rules](../internals/bytecode.md#rules-for-changing-the-machine)). | A broken assumption would otherwise show as memory that is not freed, or as an error reported at the wrong place. |
+| `-DCUFF_VM_CHECK` | The machine checks at every instruction and every call what its fast paths take for granted ([the rules](../internals/bytecode.md#rules-for-changing-the-machine)). It also joins texts and lists, and walks the keys of maps, in the way that is otherwise kept for large ones. | A broken assumption would otherwise show as memory that is not freed, or as an error reported at the wrong place. |
 
 ```sh
 g++ -std=c++17 -O2 -DNDEBUG -DCUFF_DYNAMIC_NAMES -o cuffc-dynamic main.cpp

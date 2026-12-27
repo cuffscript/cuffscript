@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../common/Attributes.h"
+#include "../common/ItemVector.h"
 #include "../common/Limits.h"
 #include "../common/Ref.h"
 #include "../common/Text.h"
@@ -366,7 +367,7 @@ namespace cuff
 
     struct ValueList : Counted
     {
-        std::vector<Value> items;
+        ItemVector<Value> items;
         CycleLink cycles;
         // Set once, when a `constant list` declaration freezes its fresh copy.
         bool isConstant = false;
@@ -390,6 +391,11 @@ namespace cuff
     // its value is let go, and its position is noted. The arrays are closed up when the gaps reach half of them, and
     // before anything reads the arrays themselves (keys(), values(), a copy), so whoever reads them sees no gap. A
     // loop that removes every key is then linear, where closing up at each removal made it quadratic.
+    //
+    // A `loop each` over a map visits the keys that the map had when the loop began. It reads them from the map (KeyWalk) and
+    // not from a copy, so that a loop that stops early does not pay for the keys it never reached; the map hands its keys to
+    // the loops over it just before the first change to them.
+    class KeyWalk;
     class ValueMap : public Counted
     {
     public:
@@ -404,6 +410,7 @@ namespace cuff
             if (this != &o)
             {
                 ValueMap copy(o);
+                keysChange();
                 order_.swap(copy.order_);
                 values_.swap(copy.values_);
                 hashes_.swap(copy.hashes_);
@@ -432,6 +439,7 @@ namespace cuff
                 values_[at] = std::move(v);
                 return;
             }
+            keysChange();
             // A table that would have to grow is first rid of its gaps, which may make growing unnecessary.
             if (!gaps_.empty() && (order_.size() + 1) * 4 > slots_.size() * 3)
                 compact();
@@ -485,6 +493,7 @@ namespace cuff
                 const size_t at = findInOrder(key);
                 if (at == kNone)
                     return false;
+                keysChange();
                 order_.erase(order_.begin() + static_cast<std::ptrdiff_t>(at));
                 values_.erase(values_.begin() + static_cast<std::ptrdiff_t>(at));
                 return true;
@@ -492,6 +501,7 @@ namespace cuff
             const size_t slot = findSlot(key, known ? known->hash() : hashOf(key));
             if (slot == kNone)
                 return false;
+            keysChange();
             const size_t at = slots_[slot] - 1;
             gaps_.push_back(static_cast<uint32_t>(at)); // the one step that can fail, before anything has changed
             slots_[slot] = kGone;
@@ -552,6 +562,17 @@ namespace cuff
         }
 
     private:
+        friend class KeyWalk;
+
+        void keysChange()
+        {
+            if (CUFF_UNLIKELY(walks_ != nullptr))
+                handOverKeys();
+        }
+        void handOverKeys();
+
+        KeyWalk *walks_ = nullptr; // the loops that read their keys here
+
         static constexpr size_t kNone = static_cast<uint32_t>(-1);
         static constexpr uint32_t kGone = static_cast<uint32_t>(-1); // a place in the table whose key was removed
         static constexpr size_t kLookedThrough = 8;
@@ -660,6 +681,46 @@ namespace cuff
         mutable std::vector<uint32_t> slots_;  // 0 for a free place, kGone for a removed key's, otherwise a position plus one
         mutable std::vector<uint32_t> gaps_;   // the positions of removed keys not yet closed up (only with a table)
     };
+
+    // The keys of a map as they were when a `loop each` over it began.
+    class KeyWalk
+    {
+    public:
+        explicit KeyWalk(Ref<ValueMap> map) : map_(std::move(map)), next_(map_->walks_)
+        {
+            map_->compact();
+            map_->walks_ = this;
+        }
+        KeyWalk(const KeyWalk &) = delete;
+        KeyWalk &operator=(const KeyWalk &) = delete;
+        ~KeyWalk()
+        {
+            for (KeyWalk **at = &map_->walks_; *at; at = &(*at)->next_)
+                if (*at == this)
+                {
+                    *at = next_;
+                    break;
+                }
+        }
+
+        const std::vector<std::string> &keys() const { return kept_ ? *kept_ : map_->order_; }
+
+    private:
+        friend class ValueMap;
+        Ref<ValueMap> map_;
+        KeyWalk *next_;
+        std::shared_ptr<const std::vector<std::string>> kept_; // once the keys of the map have changed
+    };
+
+    inline void ValueMap::handOverKeys()
+    {
+        const auto keys = std::make_shared<const std::vector<std::string>>(order_); // can fail, and nothing has changed yet
+        while (walks_)
+        {
+            walks_->kept_ = keys;
+            walks_ = std::exchange(walks_->next_, nullptr);
+        }
+    }
 
     // An instance of a class. The fields are in the order of ClassInfo::fields. `origin` is what the engine keeps
     // behind an object of one of its own classes: on an Error that stands for an error the engine raised, that
@@ -796,39 +857,48 @@ namespace cuff
         return v.isObject() && v.asObject().use_count() == 1;
     }
 
-    inline std::vector<Value> &heldValues(const Value &v)
+    // The values of a list, or those of a map or an object, taken from the end.
+    class HeldValues
+    {
+    public:
+        explicit HeldValues(ItemVector<Value> &items) : items_(&items) {}
+        explicit HeldValues(std::vector<Value> &values) : values_(&values) {}
+
+        bool empty() const { return items_ ? items_->empty() : values_->empty(); }
+        Value &back() const { return items_ ? items_->back() : values_->back(); }
+        void pop_back() const { items_ ? items_->pop_back() : values_->pop_back(); }
+
+    private:
+        ItemVector<Value> *items_ = nullptr;
+        std::vector<Value> *values_ = nullptr;
+    };
+
+    inline HeldValues heldValues(const Value &v)
     {
         if (v.isList())
-            return v.asList()->items;
+            return HeldValues(v.asList()->items);
         if (v.isMap())
-            return v.asMap()->valuesForTeardown();
-        return v.asObject()->ownValues();
+            return HeldValues(v.asMap()->valuesForTeardown());
+        return HeldValues(v.asObject()->ownValues());
     }
 
-    inline void dismantleValues(std::vector<Value> &items) noexcept
+    inline void dismantleHeld(const HeldValues items) noexcept
     {
-        size_t first = 0;
-        for (; first < items.size(); ++first)
-            if (solelyHeld(items[first]))
-                break;
-        if (first == items.size())
-            return;
-
-        std::vector<Value> *cur = &items;
+        HeldValues cur = items;
         Value owner; // the container `cur` belongs to; empty while that is the one being destroyed
         Value above; // the container `owner` was found in; empty when that is the one being destroyed
         for (;;)
         {
-            while (!cur->empty() && !solelyHeld(cur->back()))
-                cur->pop_back();
-            if (!cur->empty())
+            while (!cur.empty() && !solelyHeld(cur.back()))
+                cur.pop_back();
+            if (!cur.empty())
             {
                 // Down into the last value.
-                Value child = cur->back().takeOut();
-                cur->back() = std::move(above);
+                Value child = cur.back().takeOut();
+                cur.back() = std::move(above);
                 above = std::move(owner);
                 owner = std::move(child);
-                cur = &heldValues(owner);
+                cur = heldValues(owner);
             }
             else if (owner.isEmpty())
             {
@@ -838,19 +908,26 @@ namespace cuff
             {
                 // Up to where this began. `owner` holds nothing now, so letting it go nests no further.
                 owner = Value();
-                cur = &items;
-                cur->pop_back();
+                cur = items;
+                cur.pop_back();
             }
             else
             {
                 Value parent = std::move(above);
-                std::vector<Value> &held = heldValues(parent);
-                above = held.back().takeOut();
-                held.pop_back();
+                cur = heldValues(parent);
+                above = cur.back().takeOut();
+                cur.pop_back();
                 owner = std::move(parent);
-                cur = &held;
             }
         }
+    }
+
+    template <typename Values>
+    inline void dismantleValues(Values &values) noexcept
+    {
+        for (const Value &v : values)
+            if (solelyHeld(v))
+                return dismantleHeld(HeldValues(values));
     }
 
     inline ValueList::~ValueList()
@@ -1096,26 +1173,29 @@ namespace cuff
         template <typename Visit>
         static void forEachHeld(uintptr_t entry, Visit &&visit)
         {
-            for (const Value &v : valuesOf(entry))
-                visit(v);
-            if ((entry & kKindMask) == CycleLink::Object)
-                if (const std::vector<Value> *held = static_cast<ObjectData *>(reinterpret_cast<void *>(entry & ~kKindMask))->held)
-                    for (const Value &v : *held)
-                        visit(v);
-        }
-
-        static std::vector<Value> &valuesOf(uintptr_t entry)
-        {
             void *at = reinterpret_cast<void *>(entry & ~kKindMask);
-            switch (entry & kKindMask)
+            const std::vector<Value> *held = nullptr;
+            const Value *first;
+            size_t count;
+            if ((entry & kKindMask) == CycleLink::List)
             {
-            case CycleLink::List:
-                return static_cast<ValueList *>(at)->items;
-            case CycleLink::Map:
-                return static_cast<ValueMap *>(at)->valuesForTeardown();
-            default:
-                return static_cast<ObjectData *>(at)->fields;
+                const ItemVector<Value> &items = static_cast<ValueList *>(at)->items;
+                first = items.data();
+                count = items.size();
             }
+            else
+            {
+                const bool map = (entry & kKindMask) == CycleLink::Map;
+                const std::vector<Value> &values = map ? static_cast<ValueMap *>(at)->valuesForTeardown() : static_cast<ObjectData *>(at)->fields;
+                first = values.data();
+                count = values.size();
+                held = map ? nullptr : static_cast<ObjectData *>(at)->held;
+            }
+            for (const Value *v = first; v != first + count; ++v)
+                visit(*v);
+            if (held)
+                for (const Value &v : *held)
+                    visit(v);
         }
 
         // The place in these books of what `v` refers to, plus one; 0 when it is not in them. `count` is set to the
@@ -1198,7 +1278,7 @@ namespace cuff
             for (size_t s = 0; s < n; ++s)
                 if ((slots_[s] & kKindMask) != kFree && !inUse[s])
                 {
-                    values += valuesOf(slots_[s]).size() + 1;
+                    forEachHeld(slots_[s], [&values](const Value &) { ++values; });
                     ++freed;
                 }
             if (freed == 0)
@@ -1215,7 +1295,7 @@ namespace cuff
                 {
                 case CycleLink::List:
                 {
-                    std::vector<Value> &items = static_cast<ValueList *>(at)->items;
+                    ItemVector<Value> &items = static_cast<ValueList *>(at)->items;
                     for (Value &v : items)
                         doomed.push_back(std::move(v));
                     items.clear();

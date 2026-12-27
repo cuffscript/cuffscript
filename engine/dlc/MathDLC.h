@@ -137,6 +137,126 @@ namespace cuff
         }
     }
 
+    // Rounding to a number of decimal places, for math_round and math_to_fixed: the number as it is stored, exactly, and
+    // halves away from zero.
+    namespace decimals
+    {
+        constexpr double kPowers[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
+
+        inline int count(const char *fn, Arguments &args, const SourceLocation &loc)
+        {
+            const long long digits = expectWhole(fn, args, 1, loc);
+            if (digits < 0 || digits > 15)
+                throw ValueError(std::string(fn) + "()'s digits must be a whole number from 0 to 15", loc);
+            return static_cast<int>(digits);
+        }
+
+        // x times 10^digits, rounded to a whole number; false when that is 2^53 or more, where not every one is a double.
+        CUFF_NOINLINE inline bool scaleAndRound(double x, int digits, double &rounded)
+        {
+            const double scale = kPowers[digits];
+            // x times 10^digits is rounded to a double, so it can sit on the other side of a half from the exact product
+            // (391759.450851423 times 10^10 is ...230.5 as a double, and exactly a little less). fma gives the exact
+            // product's distance from the rounded one, which is all that is needed: the rounded product can be on the
+            // wrong side only by landing on the half itself, or, from 2^52 on, where it has no fraction left, by half.
+            const double scaled = x * scale;
+            const double size = std::fabs(scaled);
+            if (!(size < 9007199254740992.0))
+                return false;
+            const double error = std::fma(x, scale, -scaled);
+            if (size < 4503599627370496.0)
+            {
+                rounded = std::round(scaled);
+                if (size - std::floor(size) == 0.5 && error != 0 && (error < 0) == (scaled > 0))
+                    rounded = std::trunc(scaled);
+            }
+            else
+                rounded = std::fabs(error) == 0.5 && (error > 0) == (scaled > 0) ? scaled + (scaled > 0 ? 1 : -1) : scaled;
+            return true;
+        }
+
+        // The digits of the whole number m * 2^shift.
+        inline std::string wholeText(uint64_t m, int shift)
+        {
+            std::vector<uint32_t> parts; // of nine digits, the lowest first
+            for (; m; m /= 1000000000)
+                parts.push_back(static_cast<uint32_t>(m % 1000000000));
+            while (shift > 0)
+            {
+                const int step = std::min(shift, 32);
+                uint64_t carry = 0;
+                for (uint32_t &part : parts)
+                {
+                    carry += static_cast<uint64_t>(part) << step;
+                    part = static_cast<uint32_t>(carry % 1000000000);
+                    carry /= 1000000000;
+                }
+                for (; carry; carry /= 1000000000)
+                    parts.push_back(static_cast<uint32_t>(carry % 1000000000));
+                shift -= step;
+            }
+            std::string text = parts.empty() ? "0" : std::to_string(parts.back());
+            for (size_t k = parts.size(); k-- > 1;)
+            {
+                const std::string next = std::to_string(parts[k - 1]);
+                text.append(9 - next.size(), '0').append(next);
+            }
+            return text;
+        }
+
+        // The text of x with `digits` decimal places. It is put together from whole numbers: printf writes the decimal
+        // point of the machine's language, and not every C library rounds the exact value.
+        CUFF_NOINLINE inline std::string fixedText(double x, int digits)
+        {
+            std::string text;
+            double rounded;
+            if (scaleAndRound(x, digits, rounded))
+            {
+                text = wholeText(static_cast<uint64_t>(std::fabs(rounded)), 0);
+                if (text.size() <= static_cast<size_t>(digits))
+                    text.insert(0, static_cast<size_t>(digits) + 1 - text.size(), '0');
+            }
+            else
+            {
+                int exponent;
+                uint64_t m = static_cast<uint64_t>(std::ldexp(std::frexp(std::fabs(x), &exponent), 53));
+                exponent -= 53;
+                if (exponent >= 0)
+                    text = wholeText(m, exponent) + std::string(static_cast<size_t>(digits), '0');
+                else
+                {
+                    // x is at least 2^53 / 10^15, so fewer than 50 bits are behind the point, and ten times them fits.
+                    const int behind = -exponent;
+                    const uint64_t one = uint64_t{1} << behind;
+                    text = wholeText(m >> behind, 0);
+                    uint64_t rest = m & (one - 1);
+                    for (int k = 0; k < digits; ++k)
+                    {
+                        rest *= 10;
+                        text += static_cast<char>('0' + (rest >> behind));
+                        rest &= one - 1;
+                    }
+                    if (rest * 2 >= one)
+                    {
+                        size_t at = text.size();
+                        while (at > 0 && text[at - 1] == '9')
+                            text[--at] = '0';
+                        if (at > 0)
+                            ++text[at - 1];
+                        else
+                            text.insert(text.begin(), '1');
+                    }
+                }
+            }
+            if (digits > 0)
+                text.insert(text.size() - static_cast<size_t>(digits), 1, '.');
+            // -0.001 to two places is 0.00, as -0 is shown as 0.
+            if (x < 0 && text.find_first_not_of("0.") != std::string::npos)
+                text.insert(text.begin(), '-');
+            return text;
+        }
+    }
+
     inline void registerMathDLC(std::unordered_map<std::string, NativeFn> &reg)
     {
         // One std::function type for all of them: a lambda each would add its own copy of the call machinery.
@@ -203,31 +323,16 @@ namespace cuff
             double x = expectNumber("math_round", args, 0, loc);
             if (args.size() == 1)
                 return Value::makeNumber(std::round(x));
-            long long digits = expectWhole("math_round", args, 1, loc);
-            if (digits < 0 || digits > 15)
-                throw ValueError("math_round()'s digits must be a whole number from 0 to 15", loc);
-            static constexpr double kPowers[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
-            const double scale = kPowers[digits];
-            // x times 10^digits is rounded to a double, so it can sit on the other side of a half from the exact product
-            // (391759.450851423 times 10^10 is ...230.5 as a double, and exactly a little less). fma gives the exact
-            // product's distance from the rounded one, which is all that is needed: the rounded product can be on the
-            // wrong side only by landing on the half itself, or, from 2^52 on, where it has no fraction left, by half.
-            const double scaled = x * scale;
-            const double size = std::fabs(scaled);
-            // From 2^53 on, x is nearer the rounded decimal than any other double is.
-            if (!(size < 9007199254740992.0))
-                return Value::makeNumber(x);
-            const double error = std::fma(x, scale, -scaled);
+            const int digits = decimals::count("math_round", args, loc);
             double rounded;
-            if (size < 4503599627370496.0)
-            {
-                rounded = std::round(scaled);
-                if (size - std::floor(size) == 0.5 && error != 0 && (error < 0) == (scaled > 0))
-                    rounded = std::trunc(scaled);
-            }
-            else
-                rounded = std::fabs(error) == 0.5 && (error > 0) == (scaled > 0) ? scaled + (scaled > 0 ? 1 : -1) : scaled;
-            return Value::makeNumber(rounded / scale);
+            // From 2^53 on, x is nearer the rounded decimal than any other double is.
+            return Value::makeNumber(decimals::scaleAndRound(x, digits, rounded) ? rounded / decimals::kPowers[digits] : x);
+        };
+        reg["math_to_fixed"] = [](Arguments &args, const SourceLocation &loc) -> Value
+        {
+            expectArgCount("math_to_fixed", args, 2, loc);
+            const double x = expectNumber("math_to_fixed", args, 0, loc);
+            return Value::makeStr(decimals::fixedText(x, decimals::count("math_to_fixed", args, loc)));
         };
         reg["math_floor"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {

@@ -167,7 +167,7 @@ namespace cuff
         return 0;
     }
 
-    inline size_t appendByteItems(const std::vector<Value> &items, std::string &out) { return appendByteItems(items.data(), items.size(), out); }
+    inline size_t appendByteItems(const ItemVector<Value> &items, std::string &out) { return appendByteItems(items.data(), items.size(), out); }
 
     [[noreturn]] CUFF_COLD inline void throwNotBytes(const char *fn, size_t argument, size_t item, const Value &value, const SourceLocation &loc)
     {
@@ -191,7 +191,7 @@ namespace cuff
             if (!v.isList())
                 throw TypeError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a str or a list of bytes, got " +
                                     typeNameOf(v), loc, i + 1);
-            const std::vector<Value> &items = v.asList()->items;
+            const auto &items = v.asList()->items;
             if (const size_t bad = appendByteItems(items, own_))
                 throwNotBytes(fn, i + 1, bad, items[bad - 1], loc);
         }

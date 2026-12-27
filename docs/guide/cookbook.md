@@ -214,21 +214,38 @@ print(seen)
 {"to": 2, "be": 2, "or": 1, "not": 1}
 ```
 
-**Pad columns into a table**
+**The entries of a map with the largest values**, equal ones in the order of the map:
 
 ```cuff
-use DLC:string
-list names = ["tea", "milk", "bread"]
-list prices = [3, 2.5, 4]
-loop repeat number i = 1 ~ length(names) do:
-    print(str_pad_right(names[i], 8, ".") + str_pad_left(to_str(prices[i]), 5))
+use DLC:list, DLC:map
+map seen = {"to": 2, "be": 5, "or": 1, "not": 2}
+list ranking = map_entries(seen).reverse().sort_by(2).reverse()
+loop each list entry in ranking[1~3] do:
+    print(entry[1], entry[2])
 end
 ```
 
 ```output
-tea.....    3
-milk....  2.5
-bread...    4
+be 5
+to 2
+not 2
+```
+
+**Pad columns into a table**, with amounts of money
+
+```cuff
+use DLC:string, DLC:math
+list names = ["tea", "milk", "bread"]
+list prices = [3, 2.5, 14]
+loop repeat number i = 1 ~ length(names) do:
+    print(str_pad_right(names[i], 8, ".") + str_pad_left(math_to_fixed(prices[i], 2), 6))
+end
+```
+
+```output
+tea.....  3.00
+milk....  2.50
+bread... 14.00
 ```
 
 ## Validating and extracting with patterns

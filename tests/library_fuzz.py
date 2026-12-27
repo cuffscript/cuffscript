@@ -16,6 +16,7 @@ import base64
 import calendar
 import csv
 import datetime
+import decimal
 import hashlib
 import hmac
 import io
@@ -186,6 +187,13 @@ class Questions:
         for name, function in (('floor', math.floor), ('ceil', math.ceil), ('trunc', math.trunc)):
             self.ask('number', 'math_%s(%s)' % (name, value(x)), float(function(x)))
         self.ask('number', 'to_number(%s)' % value(repr(x)), x)
+        z = self.rnd.choice([x, self.rnd.randint(-10**7, 10**7) / self.rnd.choice([8, 64, 200, 1000])])
+        digits = self.rnd.randint(0, 15)
+        with decimal.localcontext() as context:
+            context.prec = 400
+            rounded = decimal.Decimal(z).quantize(decimal.Decimal(1).scaleb(-digits), decimal.ROUND_HALF_UP)
+        written = format(rounded, 'f')
+        self.ask('number', 'math_to_fixed(%s, %d)' % (value(z), digits), written if written.strip('-0.') else written.lstrip('-'))
         a, b = self.rnd.randint(-10**9, 10**9), self.rnd.randint(-10**6, 10**6) or 7
         self.ask('number', '%s %% %s' % (value(a), value(b)), a % b)  # the sign of the divisor, as in Python
         a, b = self.rnd.getrandbits(32), self.rnd.getrandbits(32)
@@ -208,6 +216,10 @@ class Questions:
         self.ask('list', 'list_reverse(%s)' % value(words), words[::-1])
         self.ask('list', 'list_unique(%s)' % value(words), list(dict.fromkeys(words)))
         self.ask('list', 'list_join(%s, %s)' % (value(words), value(glue)), glue.join(words))
+        rows = [[self.rnd.randint(0, 3), self.rnd.choice(words)] for _ in range(self.rnd.randint(1, 7))]
+        at = self.rnd.choice([1, 2, -1, -2])
+        self.ask('list', 'list_sort_by(%s, %d)' % (value(rows), at),
+                 sorted(rows, key=lambda row: str(row[at % 2 - 1 if at > 0 else at]).encode()))
         path = '/'.join(self.rnd.choice(['a', '..', '.', 'b.txt', '', 'c.d']) for _ in range(self.rnd.randint(1, 5)))
         # Python keeps two slashes at the start apart from one, as POSIX lets a system do. CuffScript has one root.
         self.ask('path', 'path_normalize("%s")' % path, posixpath.normpath(path).replace('//', '/'))

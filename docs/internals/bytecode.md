@@ -154,6 +154,7 @@ whose work is described by the node itself.
 | Instruction | Does |
 | :--- | :--- |
 | `Add` `Sub` `Mul` `Div` `Mod` `Pow` | `a = b op c` on registers. Two numbers are handled in place; anything else (text joined with `+`, a type error) goes to the general routine. A flag on `Add` says that the left operand is a temporary, whose text or list may be added to where it is: when nothing else holds it, or only the global, field or item that the instruction after the `Add` overwrites with the result (`placeOverwritten`). |
+| `JoinPart r r r`, `JoinEnd r r r` | `x = x + a + b`, unless the compiler knows that it is about numbers. `JoinPart` checks a part against `x` and adds it to the parts already in register `a`; `JoinEnd` adds them all to `x`, where it is if `Add` might. For an `x` that is short, or neither a text nor a list, they add in turn as `Add` does. Lists wait only when no later part can run code, which could change them. |
 | `AddK` ... `PowK` | The same with a number constant on the right, as in `n - 1`. |
 | `AddN` ... `ModN`, `AddNK` ... `ModNK` | The same for operands that can only be numbers (see [Numbers](#numbers)). |
 | `Neg` `Not` `ToBool` | `-x`, `!x`, and the truth of a value as a boolean. |
@@ -174,7 +175,7 @@ A jump that goes back to the start of a loop carries a flag that counts one pass
 | `NewMap r i`, `MapSet r r r`, `ChkKey r` | Makes a map and fills it; checks that a key is a str. |
 | `Index r r r`, `IndexK r r k`, `Slice r r r` | `x[i]`, the same with a literal, and `x[a ~ b]`. |
 | `Index2 r r r r` | `rows[i][j]` where `j` is a variable: both steps, without a copy of the row in between. |
-| `ToStr r`, `Concat r r` | An f-string: each embedded value becomes its text, then the pieces are joined once. |
+| `ToStr r`, `Concat r r` | An f-string: each embedded value becomes its text, then the pieces are joined once. When the first piece is a text that `Add` might add to where it is (`t = f"{t}..."`), `Concat` adds the others to it. |
 | `GetField r r c`, `SetField r r c` | Reads or assigns a field. `c` is an inline cache (see [Caches](#caches)). |
 | `With r r` | Checks that the value of `with` is an object and keeps it for the block. |
 | `PlaceChk o`, `PlaceSet r r o`, `CollOp r r o` | The general form of an assignment, and of `add`/`remove`, to a place such as `a.items[2].name`: the checks made before the value is worked out, then the walk down the place and the store. A walk over items that are there and fields met before copies nothing on the way (`followPlace`). |
@@ -301,7 +302,7 @@ runs the other tasks from where it is until the wait is over ([tasks](how-it-wor
 `loop repeat` keeps three hidden registers: the current number, the last one, and the direction. `ForPrep` fills them
 from the two ends, and `ForNext` steps, writes the loop variable and jumps back. `loop each` keeps what it walks (the
 list's items, the map's keys or the text) in hidden registers too, taken once by `EachPrep`, which is why changing the
-list inside the loop does not change what the loop visits. A loop variable of the top level is declared by `BindG` on the first pass, and written
+list inside the loop does not change what the loop visits. For a map of more than a few keys that is a `KeyWalk`, which reads the keys from the map until they are about to change. A loop variable of the top level is declared by `BindG` on the first pass, and written
 by the loop instruction on the others, unless the statement declares the name as something else too.
 
 `loop while` is compiled with its condition at the bottom, so one pass is the body and one compare-and-jump. `stop` and

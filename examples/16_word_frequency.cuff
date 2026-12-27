@@ -18,15 +18,8 @@ loop each str word in words do:
     end
 end
 
-note: Pick the most frequent word three times, taking it out each time. Ties go to the earlier word.
-list remaining = list_sort(map_keys(counts))
+note: Sort the [word, count] pairs by the count, the most frequent first. Words that are as frequent stay in alphabetical order.
+list ranking = map_entries(counts).sort_by(1).reverse().sort_by(2).reverse()
 loop repeat number rank = 1 ~ 3 do:
-    str best = remaining[1]
-    loop each str word in remaining do:
-        if counts[word] > counts[best] do:
-            best = word
-        end
-    end
-    print(f"{rank}. {best} ({counts[best]})")
-    remove best from remaining
+    print(f"{rank}. {ranking[rank][1]} ({ranking[rank][2]})")
 end

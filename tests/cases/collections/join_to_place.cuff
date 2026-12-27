@@ -1,0 +1,109 @@
+note: `place = place + a + b` and `place = f"{place}..."` add in place too. The parts are put together before the place is
+note: touched, so what they look at, what they change and where they fail must be as if each `+` had been worked out in turn.
+use DLC:string
+use DLC:list
+
+note: long enough that a copy would cost something
+str text = str_repeat("-", 300)
+list rows = list_range(1, 20)
+
+func tail(str s) do:
+    return f"{length(s)}:{s[-12~-1]}"
+end
+
+note: a report built line by line, in a variable, a map and an object
+class Report do:
+    str body = str_repeat("=", 300)
+    list sizes = list_range(1, 20)
+
+    func line(str name, number amount) do:
+        self.body = self.body + name + ": " + to_str(amount) + "\n"
+        self.sizes = self.sizes + [length(name)] + [amount]
+    end
+end
+Report report = Report()
+map page = {"text": text, "rows": rows, "deep": [{"text": text}]}
+loop repeat number i = 1 ~ 3 do:
+    text = text + "<" + to_str(i) + ">"
+    rows = rows + [i] + [i * 10, i * 100]
+    page["text"] = f"{page['text']}{i};"
+    page["rows"] = page["rows"] + [i] + ["r"]
+    page["deep"][1]["text"] = page["deep"][1]["text"] + "d" + to_str(i)
+    report.line("item", i)
+end
+print(tail(text), rows[21~-1])
+print(tail(page["text"]), page["rows"][21~-1], tail(page["deep"][1]["text"]))
+print(tail(report.body), report.sizes[21~-1])
+
+note: whoever else holds the value keeps what it had
+str held = text
+list held_rows = rows
+text = text + "a" + "b"
+text = f"{text}c{1 + 1}"
+rows = rows + ["x"] + ["y"]
+print(tail(held), length(held_rows), tail(text), length(rows))
+
+note: a part that is a variable stays as it is, and so does one that is the place itself
+str part = str_repeat("p", 300)
+list more = list_range(1, 20)
+text = text + part + "!"
+rows = rows + more + [0]
+print(length(part), length(more), length(text), length(rows))
+text = text + text + "."
+rows = rows + rows + rows
+text = f"{text}{text}"
+print(length(text), length(rows), tail(text))
+
+note: a part that changes the place while it is worked out: the place was read before
+func change() do:
+    global text, rows
+    text = "changed"
+    rows = ["changed"]
+    return "+"
+end
+func change_rows() do:
+    global rows
+    add "late" to rows
+    return ["+"]
+end
+text = str_repeat("t", 300)
+text = text + "1" + change() + "2"
+print(length(text), text[-3~-1], rows)
+rows = list_range(1, 20)
+rows = rows + [1] + change_rows()
+print(length(rows), rows[-2~-1])
+rows = list_range(1, 20)
+rows = rows + change_rows() + [2]
+print(length(rows), rows[-3~-1])
+
+note: an error in the middle leaves the place alone, and is about the part that cannot be added
+func fails() do:
+    fail "no part"
+end
+text = str_repeat("t", 300)
+rows = list_range(1, 20)
+text = text + "a" + 5 + "b" or_else as Error e do: print(e.message, e.column) end
+text = text + "a" + "b" + fails() or_else as Error e do: print(e.message, e.column) end
+text = f"{text}a{fails()}" or_else as Error e do: print(e.message) end
+rows = rows + [1] + "b" or_else as Error e do: print(e.message, e.column) end
+rows = rows + [1] + [fails()] or_else as Error e do: print(e.message) end
+print(length(text), length(rows))
+
+note: numbers in the same shape, where one part is not known to be a number
+any total = 1
+any step = 2
+total = total + step + step
+print(total)
+total = total + step + "x" or_else as Error e do: print(e.message, total) end
+
+note: from a function, through `global` and in its own variables
+func build(str mine, any thing) do:
+    global text
+    str own = mine
+    own = own + "(" + thing + ")"
+    text = text + mine[1] + own[-1]
+    mine = f"{mine}{own}"
+    return f"{length(own)} {length(mine)}"
+end
+str start = str_repeat("s", 300)
+print(build(start, "in"), length(start), tail(text))

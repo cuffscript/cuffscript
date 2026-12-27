@@ -2505,14 +2505,19 @@ namespace cuff
                 items->items = collection.asList()->items;
                 base[0].v = Value::makeList(std::move(items));
             }
-            else if (collection.isMap())
+            else if (collection.isMap() && collection.asMap()->size() <= kFewKeys)
             {
                 auto keys = makeRef<ValueList>();
-                std::vector<std::string> names = collection.asMap()->keys();
-                keys->items.reserve(names.size());
-                for (std::string &name : names)
-                    keys->items.push_back(Value::makeStr(std::move(name)));
+                keys->items.reserve(collection.asMap()->size());
+                for (const std::string &name : collection.asMap()->keys())
+                    keys->items.push_back(Value::makeStr(name));
                 base[0].v = Value::makeList(std::move(keys));
+            }
+            else if (collection.isMap())
+            {
+                auto holder = makeRef<ObjectData>(); // of no class: a register is the only place it is ever in
+                holder->origin = std::make_shared<KeyWalk>(collection.asMap());
+                base[0].v = Value::makeObject(std::move(holder));
             }
             else if (collection.isStr())
             {
@@ -2526,10 +2531,19 @@ namespace cuff
             base[1].v.setNumber(0);
         }
 
-        // The next character of a `loop each` over a text into `out`; false when there is none.
-        CUFF_NOINLINE bool eachCharacter(Reg *base, Value &out)
+        // The next character of a `loop each` over a text, or the next key of one over a map, into `out`; false when there is none.
+        CUFF_NOINLINE bool eachOther(Reg *base, Value &out)
         {
             const size_t at = static_cast<size_t>(base[1].v.asNumber());
+            if (base[0].v.isObject())
+            {
+                const std::vector<std::string> &keys = static_cast<const KeyWalk *>(base[0].v.asObject()->origin.get())->keys();
+                if (at >= keys.size())
+                    return false;
+                out = Value::makeStr(keys[at]);
+                base[1].v.setNumber(static_cast<double>(at + 1));
+                return true;
+            }
             const StrData &sd = base[0].v.asStrData();
             if (at >= sd.codepoints())
                 return false;
@@ -4521,8 +4535,8 @@ namespace cuff
                 if (l.isList() && r.isList() && l.asList() != r.asList() && !l.asList()->isConstant &&
                     soleHolder(l.asList().use_count(), out, l, r, at))
                 {
-                    std::vector<Value> &items = l.asList()->items;
-                    const std::vector<Value> &more = r.asList()->items;
+                    ItemVector<Value> &items = l.asList()->items;
+                    const ItemVector<Value> &more = r.asList()->items;
                     checkCollectionSize(items.size() + more.size(), b.loc);
                     items.insert(items.end(), more.begin(), more.end());
                     if (&out != &l)
@@ -4532,6 +4546,68 @@ namespace cuff
             }
             Value v = evalBinaryOpSlow(b, l, r);
             out = std::move(v);
+        }
+
+        // Below these sizes a copy is as quick as what saves it. The checking build has none, so that every test goes the way
+        // of the large ones.
+#ifdef CUFF_VM_CHECK
+        static constexpr size_t kShortText = 0, kShortList = 0, kFewKeys = 0;
+#else
+        static constexpr size_t kShortText = 256, kShortList = 16, kFewKeys = 16;
+#endif
+
+        // Whether JoinPart puts the parts of `x + a + b` together before `x` is added to: when `x` is a text, or a list and
+        // the instruction says that lists can wait. A short `x` is copied sooner than the parts are put together. The answer
+        // is the same until JoinEnd, since `x` is.
+        CUFF_ALWAYS_INLINE static bool joinsParts(const Value &x, const Instr &ins)
+        {
+            if (x.isStr())
+                return x.asStr().size() >= kShortText;
+            return x.isList() && (ins.x & bc::kJoinLists) && x.asList()->items.size() >= kShortList;
+        }
+
+        // Adds `part` to those already in `joined`. It fails where, and as, `x + ... + part` would.
+        CUFF_NOINLINE void joinPart(Value &joined, const BinaryOp &b, const Value &x, Value &part, const Instr &ins)
+        {
+            if (part.type() != x.type())
+                evalBinaryOpSlow(b, x, part); // an error
+            const bool first = (ins.x & bc::kJoinFirst) != 0;
+            if (x.isStr())
+            {
+                const std::string &more = part.asStr();
+                checkStringSize(x.asStr().size() + (first ? 0 : joined.asStr().size()) + more.size(), b.loc);
+                if (!first)
+                {
+                    if (joined.asStrPtr().use_count() == 1)
+                    {
+                        const_cast<StrData &>(joined.asStrData()).append(more);
+                        return;
+                    }
+                    std::string text;
+                    text.reserve(joined.asStr().size() + more.size());
+                    text.append(joined.asStr()).append(more);
+                    joined = Value::makeStr(std::move(text));
+                    return;
+                }
+            }
+            else
+            {
+                const ItemVector<Value> &more = part.asList()->items;
+                checkCollectionSize(x.asList()->items.size() + (first ? 0 : joined.asList()->items.size()) + more.size(), b.loc);
+                if (!first)
+                {
+                    if (joined.asList().use_count() != 1)
+                    {
+                        auto own = makeRef<ValueList>();
+                        own->items = joined.asList()->items;
+                        joined = Value::makeList(std::move(own));
+                    }
+                    ItemVector<Value> &items = joined.asList()->items;
+                    items.insert(items.end(), more.begin(), more.end());
+                    return;
+                }
+            }
+            CUFF_TAKE(joined, part, ins.x & bc::kJoinTake);
         }
 
         CUFF_NOINLINE static bool orderedSlow(const BinaryOp &b, const Value &l, const Value &r)
@@ -4552,7 +4628,7 @@ namespace cuff
 
         // An f-string, once each of its expressions is a str or a number, boolean or empty in consecutive registers
         // (ToStr leaves those three as they are: their text is written here, with no str made for each).
-        CUFF_NOINLINE void concat(Value &out, const Reg *parts, const FStringExpr &fs)
+        CUFF_NOINLINE void concat(Value &out, Reg *parts, const FStringExpr &fs, const Instr *ins)
         {
             // The pieces whose size is known, checked after each: a sum of many large pieces could wrap around a 32-bit
             // size_t. A number, boolean or empty is at most 24 characters.
@@ -4575,7 +4651,7 @@ namespace cuff
             k = 0;
             // Most are short, and are put together in place.
             char small[256];
-            if (known + plain * 24 <= sizeof small - 16)
+            if (kShortText != 0 && known + plain * 24 <= sizeof small - 16)
             {
                 char *at = small;
                 for (const auto &seg : fs.segments)
@@ -4592,11 +4668,22 @@ namespace cuff
                 out = Value::makeStr(std::string(small, static_cast<size_t>(at - small)));
                 return;
             }
+            // `t = f"{t}..."` adds to the text of `t` where it is, as `t = t + ...` does (binarySlow).
+            const size_t start = fs.segments[0].isExpression || !fs.segments[0].text.empty() ? 0 : 1;
+            Value &front = parts[0].v;
+            const bool grows = fs.segments[start].isExpression && front.isStr() && plain * 24 <= limits::kMaxStringBytes - known &&
+                               soleHolder(front.asStrPtr().use_count(), out, front, front, ins);
+            if (grows)
+            {
+                known -= front.asStr().size();
+                ++k;
+            }
             std::string text;
             text.reserve(known + std::min(plain * 24, limits::kMaxStringBytes - known));
             char buf[40];
-            for (const auto &seg : fs.segments)
+            for (size_t s = start + (grows ? 1 : 0); s < fs.segments.size(); ++s)
             {
+                const auto &seg = fs.segments[s];
                 if (!seg.isExpression)
                 {
                     text += seg.text;
@@ -4611,6 +4698,13 @@ namespace cuff
                 const size_t n = plainText(v, buf);
                 checkStringSize(text.size() + n, fs.loc);
                 text.append(buf, n);
+            }
+            if (grows)
+            {
+                const_cast<StrData &>(front.asStrData()).append(text);
+                if (&out != &front)
+                    out.take(front);
+                return;
             }
             out = Value::makeStr(std::move(text));
         }
@@ -4914,7 +5008,7 @@ namespace cuff
                 CUFF_VM_NEXT();                                                                                        \
             }                                                                                                          \
         }                                                                                                              \
-        else if (CUFF_SAVE(), eachCharacter(base, base[2].v))                                                          \
+        else if (CUFF_SAVE(), eachOther(base, base[2].v))                                                              \
         {                                                                                                              \
             CUFF_TICK(CUFF_NODE(LoopStmt)->loc);                                                                       \
             if (i->x != 0 && CUFF_UNLIKELY(!isKind(base[2].v, i->x)))                                                  \
@@ -5346,7 +5440,41 @@ namespace cuff
                     }
                     CUFF_VM_CASE(Concat)
                     {
-                        concat(CUFF_RA.v, &CUFF_RB, *CUFF_NODE(FStringExpr));
+                        concat(CUFF_RA.v, &CUFF_RB, *CUFF_NODE(FStringExpr), i);
+                        CUFF_VM_NEXT();
+                    }
+                    CUFF_VM_FAST(JoinPart)
+                    {
+                        const Value &x = CUFF_RB.v;
+                        const Value &l = i->x & bc::kJoinFirst ? x : CUFF_RA.v;
+                        const Value &r = CUFF_RC.v;
+                        if (l.isNumber() && r.isNumber())
+                        {
+                            const double sum = l.asNumber() + r.asNumber();
+                            if (CUFF_UNLIKELY(arith::notFinite(sum)))
+                            {
+                                CUFF_SAVE();
+                                throwNotFinite(*CUFF_NODE(BinaryOp), r);
+                            }
+                            CUFF_RA.v.setNumber(sum);
+                            CUFF_VM_NEXT();
+                        }
+                        CUFF_SAVE();
+                        if (joinsParts(x, *i))
+                            joinPart(CUFF_RA.v, *CUFF_NODE(BinaryOp), x, CUFF_RC.v, *i);
+                        else
+                            binarySlow(CUFF_RA.v, *CUFF_NODE(BinaryOp), l, r, i);
+                        CUFF_VM_NEXT();
+                    }
+                    CUFF_VM_FAST(JoinEnd)
+                    {
+                        if (joinsParts(CUFF_RB.v, *i))
+                        {
+                            CUFF_SAVE();
+                            binarySlow(CUFF_RA.v, *CUFF_NODE(BinaryOp), CUFF_RB.v, CUFF_RC.v, i);
+                        }
+                        else if (&CUFF_RA != &CUFF_RC)
+                            CUFF_RA.v.take(CUFF_RC.v);
                         CUFF_VM_NEXT();
                     }
 

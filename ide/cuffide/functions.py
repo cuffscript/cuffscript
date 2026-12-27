@@ -115,6 +115,7 @@ FUNCTIONS = {
     "math_sqrt": ("math", "(x)", "sqrt", "The square root."),
     "math_tan": ("math", "(x)", "tan", "Trigonometry, in radians."),
     "math_to_base": ("math", "(x, base [, width])", "to_base", "The digits of x in base, from 2 to 36, as a str: 0-9 then lowercase a-z."),
+    "math_to_fixed": ("math", "(x, digits)", "to_fixed", "x as a str with exactly digits decimal places, from 0 to 15 (E4-025), rounded as math_round rounds."),
     "math_trunc": ("math", "(x)", "trunc", "Rounds toward zero."),
     "network_get": ("network", "(url)", "", "Makes a GET request."),
     "network_post": ("network", "(url, body [, content_type])", "", "Makes a POST request with the given body."),

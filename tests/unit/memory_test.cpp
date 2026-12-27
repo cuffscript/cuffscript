@@ -100,7 +100,17 @@ any tasks = [later(1), later("two")]
 loop each any t in tasks do: add await t to all end
 str text = to_json(from_json("{\"a\": [1, 2, {\"b\": \"some more text\"}]}")) + to_str(all[1])
 all = list_reverse(all) + [replace_all(text, p"[a-z]+", "<$0>")]
-str shown = to_str(all)
+str shown = to_str(all) + "a text that is added to where it is, and long enough for that"
+map keys = {}
+loop repeat number i = 1 ~ 18 do: keys[f"the key with the number {i}"] = i end
+loop each str key in keys do:
+    remove key from keys
+    shown = shown + key + ","
+    shown = f"{shown}{key}{keys}"
+    all = all + [key] + [shown]
+    if length(keys) < 16 do: stop end
+end
+loop while length(all) > 1 do: remove at 1 from all end
 )";
 
     std::string errorOf(const Engine::Outcome &outcome) { return outcome.success ? "" : "error: " + outcome.error; }

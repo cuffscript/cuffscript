@@ -266,6 +266,30 @@ namespace cuff::regex
             numberNodes(*c, inside, out);
     }
 
+    // The text of a pattern such as `, ` or `\.`: literal characters in a row, each taken once. Empty for any other pattern.
+    CUFF_NOINLINE inline std::string literalText(const RNode &root)
+    {
+        std::string text;
+        for (const RNodePtr &child : root.children)
+        {
+            if (child->kind != RNodeKind::Quantified || child->minCount != 1 || child->maxCount != 1 || !child->child->isLiteral)
+                return "";
+            const RNode &character = *child->child;
+            if (!character.multiByteLiteral.empty())
+            {
+                text += character.multiByteLiteral;
+                continue;
+            }
+            int c = 0;
+            while (c < 128 && !character.bytes[0].has(static_cast<unsigned char>(c)))
+                ++c;
+            if (c == 128)
+                return "";
+            text += static_cast<char>(c);
+        }
+        return text;
+    }
+
     // Parses `pattern` into a CompiledPattern, applying the pattern size limit. Pattern literals are compiled with
     // this when the program is parsed; RegexEngine::compile adds a cache for patterns built at run time.
     inline std::shared_ptr<CompiledPattern> compilePattern(const std::string &pattern, const cuff::SourceLocation &loc)
@@ -284,6 +308,7 @@ namespace cuff::regex
         const RNode::ByteSet none[2];
         assignFollow(*root, none, true);
         numberNodes(*root, true, *compiled);
+        compiled->literal = literalText(*root);
         compiled->root = root;
         compiled->groupCount = groupCount;
         compiled->source = pattern;
@@ -506,8 +531,24 @@ namespace cuff::regex
         static bool searchUntil(const std::shared_ptr<CompiledPattern> &pat, const std::string &text, size_t fromPos,
                          const Flags &flags, const cuff::SourceLocation &loc, MatchOutcome &out, Clock::time_point deadline)
         {
+            if (!pat->literal.empty() && !flags.caseInsensitive)
+                return searchLiteral(pat->literal, text, fromPos, out);
             RegexMatcher matcher(*pat, flags.caseInsensitive, flags.multiline, loc, limitsUntil(deadline));
             return matcher.search(text, fromPos, out, pat->canBeEmpty ? nullptr : &pat->first[flags.caseInsensitive ? 1 : 0]);
+        }
+
+        // Goes from character to character as RegexMatcher::search does, so that a match never begins inside one.
+        static bool searchLiteral(const std::string &literal, const std::string &text, size_t p, MatchOutcome &out)
+        {
+            for (const size_t n = text.size(); p < n; p += cuff::utf8::seqLen(static_cast<unsigned char>(text[p])))
+                if (text[p] == literal[0] && text.compare(p, literal.size(), literal) == 0)
+                {
+                    out.matched = true;
+                    out.start = p;
+                    out.end = p + literal.size();
+                    return true;
+                }
+            return false;
         }
 
         [[noreturn]] static void throwTooManyMatches(const cuff::SourceLocation &loc)

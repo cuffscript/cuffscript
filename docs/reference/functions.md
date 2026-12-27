@@ -121,6 +121,7 @@ _This table is generated from the engine's library tables by `tools/docs.py`. Ch
 | [`math_sqrt`](dlc/math.md) | `DLC:math` | `sqrt` |
 | [`math_tan`](dlc/math.md) | `DLC:math` | `tan` |
 | [`math_to_base`](dlc/math.md) | `DLC:math` | `to_base` |
+| [`math_to_fixed`](dlc/math.md) | `DLC:math` | `to_fixed` |
 | [`math_trunc`](dlc/math.md) | `DLC:math` | `trunc` |
 | [`network_get`](dlc/network.md) | `DLC:network` |  |
 | [`network_post`](dlc/network.md) | `DLC:network` |  |

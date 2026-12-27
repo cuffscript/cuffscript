@@ -472,6 +472,7 @@ namespace cuff::bc
                 }
                 case Op::GetG: case Op::GetGC: case Op::GetName: case Op::Freeze: case Op::NewList: case Op::NewMap:
                 case Op::Index: case Op::IndexK: case Op::Index2: case Op::Slice: case Op::ToStr: case Op::Concat: case Op::GetField: case Op::With:
+                case Op::JoinPart: case Op::JoinEnd:
                 case Op::CallW: case Op::CallM: case Op::CallS: case Op::Await:
                     write(ins.a, Any);
                     break;
@@ -1828,7 +1829,7 @@ namespace cuff::bc
             }
             top_ = base + static_cast<uint32_t>(exprs);
             const uint32_t r = dst != kNoCell ? static_cast<uint32_t>(dst) : base;
-            emit(Op::Concat, 0, off(r), off(base), 0, &fs);
+            emit(Op::Concat, r != base ? kMoveSource : 0, off(r), off(base), 0, &fs);
             return done(r, dst, mark);
         }
 
@@ -2470,6 +2471,79 @@ namespace cuff::bc
             return true;
         }
 
+        // The first operand of `x + a + b + ...` when that is an assignment's value and `x` its target, and `ops` is then
+        // every `+`, the last one first. Not for what is known to be about numbers, which are better off without.
+        // Whether `x` is the target is only looked at roughly, since nothing but speed depends on it.
+        const Expr *joinedTarget(const AssignStmt &c, std::vector<const BinaryOp *> &ops) const
+        {
+            const Expr *first = c.value.get();
+            while (first->kind == ExprKind::BinaryOp)
+            {
+                const auto &b = *std::get_if<BinaryOp>(&first->data);
+                if (b.op != BinOp::Add)
+                    return nullptr;
+                if (staticKind(*b.right) == TypeKind::Number)
+                    return nullptr;
+                ops.push_back(&b);
+                first = b.left.get();
+            }
+            if (ops.size() < 2 || staticKind(*first) == TypeKind::Number)
+                return nullptr;
+            size_t steps = 0;
+            const Expr *root = first;
+            for (; root->kind == ExprKind::IndexAccess || root->kind == ExprKind::Member; ++steps)
+            {
+                const Expr *next = spineOperand(*root);
+                if (!next) // `.name` in a `with` block
+                    return nullptr;
+                root = next;
+            }
+            const Place &pl = c.target;
+            if (steps != pl.steps.size())
+                return nullptr;
+            const bool same = root->kind == ExprKind::Identifier
+                                  ? pl.root == Place::Root::Name && std::get_if<IdentifierExpr>(&root->data)->nameId == pl.nameId
+                                  : root->kind == ExprKind::Self && pl.root == Place::Root::Self;
+            return same ? first : nullptr;
+        }
+
+        // The value of an assignment. For `x = x + a + b`, the texts (or lists) `a` and `b` are put together first and added
+        // to `x` at once, where it is (binarySlow): adding `a` alone would give a value that is not the one of `x` any more,
+        // a copy of it. Each part is still checked against `x` as soon as it is worked out, so every error is the same.
+        Operand genAssigned(const AssignStmt &c, int32_t dst)
+        {
+            std::vector<const BinaryOp *> ops;
+            const Expr *first = c.value->kind == ExprKind::BinaryOp ? joinedTarget(c, ops) : nullptr;
+            if (!first)
+                return gen(*c.value, dst);
+            guard(c.loc);
+            const uint32_t mark = top_;
+            Operand x = gen(*first, kNoCell);
+            for (size_t k = ops.size(); k-- > 0;)
+                x = settle(x, *ops[k]->right);
+            // A text never changes under its holder; a list does, so it has to be joined before code runs that can do that.
+            bool still = true;
+            for (size_t k = ops.size() - 1; k-- > 0 && still;)
+            {
+                int budget = 16;
+                still = !mayRunCode(*ops[k]->right, budget);
+            }
+            const uint16_t lists = still ? kJoinLists : 0;
+            const uint32_t joined = allocTemp();
+            for (size_t k = ops.size(); k-- > 0;)
+            {
+                const uint32_t inner = top_;
+                const Operand part = gen(*ops[k]->right, kNoCell);
+                emit(Op::JoinPart,
+                     static_cast<uint16_t>(lists | (k + 1 == ops.size() ? kJoinFirst : 0) | (part.temp ? kJoinTake : 0)),
+                     off(joined), off(x.cell), off(part.cell), ops[k]);
+                top_ = inner;
+            }
+            const uint32_t r = dst != kNoCell ? static_cast<uint32_t>(dst) : x.temp ? x.cell : joined;
+            emit(Op::JoinEnd, static_cast<uint16_t>(lists | (x.temp && x.cell != r ? kMoveSource : 0)), off(r), off(x.cell), off(joined), ops[0]);
+            return done(r, dst, mark);
+        }
+
         void compileAssign(const AssignStmt &c)
         {
             guard(c.loc);
@@ -2483,10 +2557,10 @@ namespace cuff::bc
                 {
                     if (valueFits(*c.value, root.meta))
                     {
-                        gen(*c.value, root.operand / kCellBytes);
+                        genAssigned(c, root.operand / kCellBytes);
                         return;
                     }
-                    const Operand v = gen(*c.value, kNoCell);
+                    const Operand v = genAssigned(c, kNoCell);
                     const TypeKind kind = kindOfMeta(root.meta);
                     emit(Op::Store, static_cast<uint16_t>(static_cast<uint16_t>(kind) | (v.temp ? kMoveSource : 0)), root.operand, off(v.cell),
                          static_cast<int32_t>(root.meta >> kMetaTypeShift), &c);
@@ -2495,17 +2569,17 @@ namespace cuff::bc
                 const bool fits = valueFits(*c.value, root.meta);
                 if (fits && inReach(p_->gcells[static_cast<size_t>(root.operand)]))
                 {
-                    gen(*c.value, static_cast<int32_t>(globalCell(root.operand, kindOfMeta(root.meta))));
+                    genAssigned(c, static_cast<int32_t>(globalCell(root.operand, kindOfMeta(root.meta))));
                     return;
                 }
-                const Operand v = gen(*c.value, kNoCell);
+                const Operand v = genAssigned(c, kNoCell);
                 emit(fits ? Op::SetGU : Op::SetG, v.temp ? kMoveSource : 0, root.operand, off(v.cell), 0, &c);
                 return;
             }
             if (pl.steps.empty() && root.kind == RootKind::Global && !root.attrsKnown)
             {
                 emit(Op::CheckG, 0, root.operand, 0, 0, &c);
-                const Operand v = gen(*c.value, kNoCell);
+                const Operand v = genAssigned(c, kNoCell);
                 emit(Op::SetG, v.temp ? kMoveSource : 0, root.operand, off(v.cell), 0, &c);
                 return;
             }
@@ -2516,7 +2590,7 @@ namespace cuff::bc
             // One field of an object: object.name = value.
             if ((root.kind == RootKind::Self || plainVar) && pl.steps.size() == 1 && !pl.steps[0].isIndex)
             {
-                const Operand v = gen(*c.value, kNoCell);
+                const Operand v = genAssigned(c, kNoCell);
                 const uint32_t holder = root.kind == RootKind::Self ? 0 : rootValue(root);
                 emit(Op::SetField, v.temp ? kMoveSource : 0, off(holder), off(v.cell), newFieldCache(), &pl.steps[0]);
                 return;
@@ -2525,14 +2599,14 @@ namespace cuff::bc
             if (plainVar && pl.steps.size() == 1 && pl.steps[0].isIndex)
             {
                 const Operand index = settle(gen(*pl.steps[0].index, kNoCell), *c.value);
-                const Operand v = gen(*c.value, kNoCell);
+                const Operand v = genAssigned(c, kNoCell);
                 const uint32_t container = rootValue(root);
                 emit(Op::SetIndex, v.temp ? kMoveSource : 0, off(container), off(index.cell), off(v.cell), &pl.steps[0]);
                 return;
             }
 
             const uint32_t base = genPlaceIndexes(pl);
-            const Operand v = gen(*c.value, kNoCell);
+            const Operand v = genAssigned(c, kNoCell);
             emit(Op::PlaceSet, static_cast<uint16_t>(static_cast<uint16_t>(root.kind) | (v.temp ? kMoveSource : 0)), off(base), off(v.cell),
                  root.operand, &c);
         }

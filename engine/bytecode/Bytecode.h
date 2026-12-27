@@ -87,7 +87,7 @@ namespace cuff::bc
     X(JNotLtNK, "rkj") X(JNotLeNK, "rkj") X(JNotGtNK, "rkj") X(JNotGeNK, "rkj") X(JNotEqNK, "rkj")                     \
     X(JAnd, "rrj") X(JOr, "rrj")                                                                                       \
     X(NewList, "rri") X(ListAdd, "rr-") X(NewMap, "r-i") X(MapSet, "rrr") X(ChkKey, "r--") X(Index, "rrr") X(IndexK, "rrk") X(Index2, "rrr")             \
-    X(Slice, "rrr") X(ToStr, "r--") X(Concat, "rr-") X(GetField, "rrc") X(SetField, "rrc") X(With, "rr-")              \
+    X(Slice, "rrr") X(ToStr, "r--") X(Concat, "rr-") X(JoinPart, "rrr") X(JoinEnd, "rrr") X(GetField, "rrc") X(SetField, "rrc") X(With, "rr-")              \
     X(Call, "rif") X(CallF, "rif") X(CallN, "rif") X(CallC, "rif") X(CallW, "rii") X(CallM, "ric") X(CallS, "ri-") X(AwaitF, "--i") X(AwaitM, "r--")                   \
     X(AwaitS, "---") X(Await, "r--") X(Ret, "r--") X(RetNil, "---") X(ArgJmp, "i-j") X(DefChk, "rim") X(ForPrep, "rr-")                \
     X(ForNext, "rrj") X(EachPrep, "rr-") X(EachNext, "rrj") X(EachLoop, "rrj") X(GlobalChk, "---") X(Bridge, "r--") X(DefFunc, "---")     \
@@ -130,6 +130,11 @@ namespace cuff::bc
     // `x` of Store, of Add and of the instructions that take a value out of a register.
     constexpr uint16_t kKindMask = 0xFF;
     constexpr uint16_t kMoveSource = 0x100; // the source is a temporary: take it instead of copying it (Add: the left one)
+
+    // `x` of JoinPart. JoinEnd has kJoinLists as well, with kMoveSource for its left operand as Add has it.
+    constexpr uint16_t kJoinFirst = 1; // `a` holds nothing yet
+    constexpr uint16_t kJoinTake = 2;  // the part is a temporary: take it
+    constexpr uint16_t kJoinLists = 4; // lists may be put together too: nothing worked out before JoinEnd can change one
 
     // `x` of Index2 is the number of the register that holds the second index.
     constexpr uint32_t kSecondIndexCells = 1u << 16;

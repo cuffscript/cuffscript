@@ -145,7 +145,7 @@ namespace cuff
         {
             if (spec.isList())
             {
-                const std::vector<Value> &items = spec.asList()->items;
+                const auto &items = spec.asList()->items;
                 for (size_t k = 0; k < items.size(); ++k)
                     if (!items[k].isStr())
                         throw TypeError(std::string(fn) + "() expects format item " + std::to_string(k + 1) + " to be a str, got " +
@@ -178,7 +178,7 @@ namespace cuff
             std::string own;
             if (value.isList())
             {
-                const std::vector<Value> &items = value.asList()->items;
+                const auto &items = value.asList()->items;
                 if (const size_t bad = appendByteItems(items, own))
                     throw ValueError(std::string(fn) + "() expects " + label + " to hold bytes, whole numbers from 0 to 255; item " + std::to_string(bad) +
                                          " is " + messageText(items[bad - 1]), loc, 2);
@@ -239,7 +239,7 @@ namespace cuff
                 }
                 if (!spec.isList())
                     badFormat(fn, spec, loc);
-                const std::vector<Value> &items = spec.asList()->items;
+                const auto &items = spec.asList()->items;
                 many_.reserve(items.size());
                 for (size_t k = 0; k < items.size(); ++k)
                 {
@@ -435,7 +435,7 @@ namespace cuff
             expectArgCount("pack_encode", args, 2, loc);
             const Format format("pack_encode", args[0], loc);
             format.requireValue("pack_encode", loc);
-            const std::vector<Value> *values = nullptr;
+            const ItemVector<Value> *values = nullptr;
             if (!format.single())
             {
                 if (!args[1].isList() || args[1].asList()->items.size() != format.values())
@@ -481,7 +481,7 @@ namespace cuff
                 at = reinterpret_cast<const unsigned char *>(data.asStr().data()) + start;
             else
             {
-                const std::vector<Value> &items = data.asList()->items;
+                const auto &items = data.asList()->items;
                 if (const size_t bad = appendByteItems(items.data() + start, static_cast<size_t>(format.bytes()), window))
                     throwNotBytes("pack_decode", 2, start + bad, items[start + bad - 1], loc);
                 at = reinterpret_cast<const unsigned char *>(window.data());

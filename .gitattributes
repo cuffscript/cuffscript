@@ -7,4 +7,4 @@ engine/dlc/libraries.txt text eol=lf
 .workflowignore text eol=lf
 *.bat text eol=crlf
 VERSION.txt text eol=lf
-formatter/tests/cases/*.expected text eol=lf
+*.expected text eol=lf

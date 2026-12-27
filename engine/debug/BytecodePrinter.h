@@ -217,6 +217,9 @@ namespace cuff
             case bc::Op::Index2:
                 os << " r" << ins.x;
                 return;
+            case bc::Op::JoinPart:
+                os << (ins.x & bc::kJoinFirst ? "  first" : "") << (ins.x & bc::kJoinTake ? "  takes" : "");
+                return;
             case bc::Op::LoadBool:
                 os << (ins.x ? " true" : " false");
                 return;

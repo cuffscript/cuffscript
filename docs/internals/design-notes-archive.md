@@ -2894,3 +2894,35 @@ every rule that depends on the caller holds. The others were older:
 of them. Comparing versions with each other had not found the fault, because both had it.
 
 `t = t + a + b` still copies `t` once: the first `+` makes a value of its own, and what `b` calls may look at the place before it is written.
+
+## 99. v6.14.0: joining several at once, queues, and searching a map
+
+The operations of the language were timed at one size and at twice that size, some forty of them, to find what grows with the square of it.
+
+- **`s = s + a + b` copied `s` on every pass.** Item 98 left this open: the first `+` makes a value of its own, and `b` may look at `s` before it is written. So the parts are put together, and added to `s` at the end. For a text that is the same
+  whatever `b` does, since a text that somebody holds never changes: `JoinPart` keeps `s` in a register, checks each part against it as soon as the part is worked out, with the error and at the place of the `+` that it stands for, and
+  gathers the parts; `JoinEnd` is the one `Add`. A list can change while `b` runs, so lists wait only when no later part can run code. Where the compiler knows that numbers are added it leaves the statement as it was. Where it knows nothing (`self.t = self.t + a.x + b.y`)
+  a sum of numbers pays one more instruction, some 3% of a loop that does nothing else, so that a text built from fields and items does not fall back to copying. An `s` of less than 256 bytes, or a list of less than 16 items, is added to in turn as before: for one of a few characters, gathering cost a third more than copying. `s = f"{s}..."` adds the rest to `s` in `Concat`, under the rule of `Add`.
+- **Taking the first item moved all the others.** Item 89 kept the plain array, since a structure of blocks would make an index dearer. `ItemVector` stays one array, and has the room it leaves in front: removing moves the shorter side, and the room is used
+  again when the end is reached. It is as large as a `std::vector`, and the twenty programs of item 97 take the time they took. The cost is that `ValueList::items` is no longer a `std::vector` for a C++ host. It has the same members and converts both ways, so only code that names the type of a reference to it notices.
+- **`loop each` over a map copied every key before the first pass,** so a search that stops early cost the whole map. A `KeyWalk` reads the keys in place. The map knows the walks over it, and gives them a copy of the keys before the first change to those; setting the value of a key that is there changes none.
+  What a loop visits is as it was. The walk sits in a register inside an object of no class, which makes it end with the register however the loop is left. Lists are still copied: their items are open to a host and to every library, and there is no one place that could tell the loop.
+- **A pattern that is only characters, such as `p","`, is searched for as text,** going from character to character as the matcher does, so that damaged UTF-8 gives the same matches. For the others a search no longer copies a `std::shared_ptr`, which on Windows is a locked instruction. `split`, `count` and `replace_all` with such a pattern take from a fifth to two fifths of the time.
+- **`math_to_fixed`** puts its text together from whole numbers. `printf` writes the decimal mark of the locale, and rounds an exact half to even, where `math_round` goes away from zero. It agrees with Python's `decimal` on 180,000 numbers of every size.
+- **`list_sort_by` takes a position,** which with `map_entries` puts a map in the order of its values. LogSieve had twenty lines for that. An option for descending order was left out again: reversing before and after keeps equal items in order.
+
+Milliseconds on Windows, start included, 6.13.1 and 6.14.0:
+
+| | 6.13.1 | 6.14.0 |
+| :--- | ---: | ---: |
+| 100,000 times `s = s + to_str(i) + ","` | 3,650 | 22 |
+| The same in a map | 3,750 | 26 |
+| The same in a field of an object | 4,520 | 25 |
+| 100,000 times `s = f"{s}{i},"` | 920 | 20 |
+| 40,000 times `xs = xs + [i] + [i]` | 9,300 | 20 |
+| A list of 80,000 items emptied from the front | 3,100 | 25 |
+| 10,000 times the first key of a map of 10,000 | 3,000 | 25 |
+
+**How it was checked.** The checking build (`CUFF_VM_CHECK`) has no lower limits for the ways above, so the whole suite goes through them. Programs written at random for this (places that share a value, parts that change the place or fail, loops that change the map they walk, lists used as queues) printed the same with this version, with the checking build and with a build
+that copies everything. Three mistakes made on purpose, a part's own text added to, a map that does not tell the loop, a list that waits although code runs, were found by them. The build that looks for cycles at nearly every step (`CUFF_CYCLE_STRESS`) showed that going through a list and a map by one generic function inside another cost the
+search a third of its time without optimization, enough to pass the ten seconds a test has; the search reads both as an array.

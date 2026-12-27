@@ -116,7 +116,7 @@ number age = to_number(input("Age? ")) or_else do:
 end
 ```
 
-**How do I print a number with two decimals?** Numbers do not keep trailing zeros, so `2.50` prints as `2.5`. Round with `math_round(x, 2)` to limit the digits, and join text yourself if you need a fixed width; `str_pad_right` helps.
+**How do I print a number with two decimals?** Numbers do not keep trailing zeros, so `2.50` prints as `2.5`. [`math_to_fixed(x, 2)`](../reference/dlc/math.md#a-fixed-number-of-decimals), or `x.to_fixed(2)`, gives the text `2.50`; `str_pad_left` lines a column of them up.
 
 ## Classes
 

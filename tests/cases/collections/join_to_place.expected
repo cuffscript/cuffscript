@@ -1,0 +1,20 @@
+309:---<1><2><3> [1, 10, 100, 2, 20, 200, 3, 30, 300]
+306:------1;2;3; [1, "r", 2, "r", 3, "r"] 306:------d1d2d3
+324:: 2
+item: 3
+ [4, 1, 4, 2, 4, 3]
+309:---<1><2><3> 29 313:1><2><3>abc2 31
+300 20 614 52
+2458 156 2458:pppppppppp!.
+303 1+2 ["changed"]
+22 [1, "+"]
+23 ["late", "+", 2]
+cannot add str and number 19
+no part 5
+no part
+cannot add list and str 19
+no part
+300 20
+5
+cannot add number and str 5
+304 604 300 302:tttttttttts)

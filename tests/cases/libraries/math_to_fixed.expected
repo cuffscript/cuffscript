@@ -1,0 +1,16 @@
+Notebook    3      7.50
+Pen        12      4.80
+Desk lamp   1   1249.99
+                1262.29
+3 -3 0.13 2.67 1.00
+10.0 100.0 -1.0 0.1
+0.00 0.00 0.00 0.000 -0.01
+1000000000000000.0 1000000000000000000000 1e+21
+1180591620717411303424.00 -9007199254740992
+900719925474099.3 123456789012.345001220703125 100000000000.0000
+325
+E4-005 math_to_fixed() expects argument 1 to be a number, got str
+E4-005 math_to_fixed() expects argument 2 to be a number, got str
+E4-025 math_to_fixed() expects argument 2 to be a whole number, got 2.5
+E4-025 math_to_fixed()'s digits must be a whole number from 0 to 15
+E4-025 math_to_fixed()'s digits must be a whole number from 0 to 15

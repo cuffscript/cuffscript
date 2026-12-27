@@ -19,6 +19,7 @@ The arithmetic operators `%` and `**` do the same work as `math_mod` and `math_p
 | `math_abs(x)` | The absolute value. |
 | `math_pow(base, exponent)` | `base` to the power `exponent`, the same as `base ** exponent`. `0` to a negative power is `E4-006`; a negative base with a fractional exponent, or a result too large to represent, is `E4-025`. |
 | `math_round(x [, digits])` | Rounds to `digits` decimal places. `digits` is a whole number from 0 to 15 (anything else is `E4-025`) and defaults to 0. Halves round away from zero: `2.5` gives `3` and `-2.5` gives `-3`. |
+| `math_to_fixed(x, digits)` | `x` as a `str` with exactly `digits` decimal places, from 0 to 15 (`E4-025`), rounded as `math_round` rounds. See [below](#a-fixed-number-of-decimals). |
 | `math_floor(x)` | Rounds down. |
 | `math_ceil(x)` | Rounds up. |
 | `math_trunc(x)` | Rounds toward zero. |
@@ -127,6 +128,29 @@ print(math_round(2.675, 2), math_round(1.005, 2), math_round(0.125, 2), math_rou
 ```output
 2.67 1 0.13 -0.13
 ```
+
+### A fixed number of decimals
+
+A number does not keep zeros at its end: `math_round(2.5, 2)` is `2.5`. `math_to_fixed(x, digits)` gives text, for amounts of money and for columns
+that line up. As a method it is `x.to_fixed(digits)`.
+
+```cuff
+use DLC:math, DLC:string
+loop each number price in [2.5, 1249.99, 0.4] do:
+    print(str_pad_left(price.to_fixed(2), 9))
+end
+print(math_to_fixed(1234.5, 0), math_to_fixed(-0.001, 2), math_to_fixed(1e21, 1))
+```
+
+```output
+     2.50
+  1249.99
+     0.40
+1235 0.00 1000000000000000000000.0
+```
+
+It rounds the number as it is stored, halves away from zero, as `math_round` does. The decimal mark is always a point, there are no thousands
+separators, a large number is written with all of its digits and never in exponent form, and a number that rounds to zero has no sign.
 
 ## Floating point
 

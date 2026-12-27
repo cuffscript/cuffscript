@@ -41,7 +41,7 @@ cannot do yet. Every item links to the page that defines the behaviour. The [des
 
 ## Speed
 
-- **Removing the first item of a long list moves all the others up.** Taking items from the front one at a time costs the square of the length: emptying a list of 240,000 items that way takes more than half a minute. For a queue, keep the position of the next item in a variable and leave the list as it is, or take items from the end.
+- **Removing or inserting in the middle of a long list moves the items on one side of the place.** Taking the first or the last item, and adding at the end, move nothing, so a list serves as a queue and as a stack. `[x] + xs` makes a new list every time.
 
 ## Libraries
 

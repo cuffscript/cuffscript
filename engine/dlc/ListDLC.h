@@ -72,6 +72,22 @@ namespace cuff
         return h;
     }
 
+    // What `item`, a list, has at `position`, counted as an index is.
+    inline const Value &sortKeyAt(const Value &item, long long position, size_t at, const SourceLocation &loc)
+    {
+        if (!item.isList())
+            throw TypeError("list_sort_by() sorts by a position in a list of lists, and item " + std::to_string(at + 1) + " is " + withArticle(item), loc, 1,
+                            item.isMap() || item.isObject() ? "a list of maps or objects is sorted by the name of a key or field" : "");
+        const auto &items = item.asList()->items;
+        const long long real = position > 0 ? position - 1 : static_cast<long long>(items.size()) + position;
+        if (real < 0 || static_cast<unsigned long long>(real) >= items.size())
+            throw IndexError(ErrorCode::IndexOutOfRange,
+                             "list_sort_by(): item " + std::to_string(at + 1) + " has no position " + std::to_string(position) + " (length " +
+                                 std::to_string(items.size()) + ")",
+                             loc, "every item needs the position that the list is sorted by");
+        return items[static_cast<size_t>(real)];
+    }
+
     // What `item` has under `key`: the value of a map's key or of an object's field. The messages count the items from 1.
     inline const Value &sortKeyOf(const Value &item, const std::string &key, size_t at, const SourceLocation &loc)
     {
@@ -84,7 +100,8 @@ namespace cuff
         }
         if (!item.isObject())
             throw TypeError("list_sort_by() sorts a list of maps or objects, and item " + std::to_string(at + 1) + " is " + withArticle(item), loc, 1,
-                            "a list of numbers or of strings is sorted by list_sort()");
+                            item.isList() ? "a list of lists is sorted by a position in them, such as list_sort_by(xs, 2)"
+                                          : "a list of numbers or of strings is sorted by list_sort()");
         const ObjectData &object = *item.asObject();
         for (size_t k = 0; k < object.cls->fields.size() && k < object.fields.size(); ++k)
         {
@@ -144,17 +161,25 @@ namespace cuff
         {
             expectArgCount("list_sort_by", args, 2, loc);
             const auto &src = expectList("list_sort_by", args, 0, loc).items;
-            const std::string &key = expectStr("list_sort_by", args, 1, loc);
+            const bool byPosition = args[1].isNumber();
+            if (!byPosition && !args[1].isStr())
+                throw TypeError("list_sort_by() expects argument 2 to be a str (a key or a field) or a number (a position), got " + typeNameOf(args[1]), loc, 2);
+            const long long position = byPosition ? expectWhole("list_sort_by", args, 1, loc) : 0;
+            if (byPosition && position == 0)
+                throw IndexError(ErrorCode::ZeroIndexAccess, "list_sort_by(): position 0 does not exist — CuffScript indexing starts at 1", loc,
+                                 "use 1 for the first element, or -1 for the last");
+            const std::string key = byPosition ? "position " + std::to_string(position) : expectStr("list_sort_by", args, 1, loc);
+            const std::string shown = byPosition ? key : utf8::quoted(key);
             // The keys are looked up once, and the places sorted by them. Items whose keys are equal keep their order,
             // which the place decides.
             std::vector<std::pair<const Value *, size_t>> order;
             order.reserve(src.size());
             for (size_t i = 0; i < src.size(); ++i)
             {
-                const Value &v = sortKeyOf(src[i], key, i, loc);
+                const Value &v = byPosition ? sortKeyAt(src[i], position, i, loc) : sortKeyOf(src[i], key, i, loc);
                 const bool first = i == 0;
                 if ((!v.isNumber() && !v.isStr()) || (!first && v.type() != order[0].first->type()))
-                    throw TypeError("list_sort_by() needs all numbers or all strings to sort by; the type of " + utf8::quoted(key) + " is " + typeNameOf(v) + " in item " +
+                    throw TypeError("list_sort_by() needs all numbers or all strings to sort by; the type of " + shown + " is " + typeNameOf(v) + " in item " +
                                         std::to_string(i + 1) + (first ? "" : " and " + typeNameOf(*order[0].first) + " in item 1"),
                                     loc);
                 requireOrder("list_sort_by", v, loc);

@@ -1,0 +1,100 @@
+note: `loop each` over a map visits the keys that the map had when the loop began, whatever the body does to the map
+use DLC:map
+
+func numbered(number n) do:
+    map m = {}
+    loop repeat number i = 1 ~ n do: m[f"k{i}"] = i end
+    return m
+end
+
+note: a few keys and many, since the engine goes about them in two ways
+loop each number size in [3, 40] do:
+    map m = numbered(size)
+
+    note: removing every key, the visited one or one still to come
+    list visited = []
+    loop each str key in m do:
+        add key to visited
+        remove key from m
+    end
+    print(length(visited), visited[-1], m)
+
+    m = numbered(size)
+    number seen = 0
+    loop each str key in m do:
+        remove f"k{size - seen}" from m
+        seen = seen + 1
+    end
+    print(seen, length(m))
+
+    note: new keys are not visited, new values are seen
+    m = numbered(size)
+    number sum = 0
+    loop each str key in m do:
+        m["new " + key] = 0
+        m[f"k{size}"] = 1000
+        sum = sum + m[key]
+    end
+    print(sum, length(m))
+
+    note: a loop in a loop over the same map, each with its own place in it
+    m = numbered(size)
+    number pairs = 0
+    loop each str a in m do:
+        loop each str b in m do:
+            if a is b do: stop end
+            pairs = pairs + 1
+        end
+        if a is "k2" do: remove "k1" from m end
+    end
+    print(pairs, length(m))
+
+    note: the name can go to another map, or the map to nobody, while the loop runs
+    m = numbered(size)
+    number count = 0
+    loop each str key in m do:
+        m = {"other": 1}
+        count = count + 1
+    end
+    print(count, m)
+    count = 0
+    loop each str key in numbered(size) do: count = count + 1 end
+    print(count)
+end
+
+note: the usual reason to stop early, and to come back
+func key_of(map m, any wanted) do:
+    loop each str key in m do:
+        if m[key] is wanted do: return key end
+    end
+    return empty
+end
+map stock = numbered(100)
+print(key_of(stock, 1), key_of(stock, 77), key_of(stock, "none"))
+remove "k1" from stock
+print(key_of(stock, 1), key_of(stock, 2), length(stock))
+
+note: an error out of the loop, and a task that waits inside it while another changes the map
+loop each str key in stock do:
+    fail key
+end or_else as Error e do:
+    print(e.message)
+end
+use DLC:time
+async func slow_walk() do:
+    global stock
+    number n = 0
+    loop each str key in stock do:
+        if n % 40 is 0 do: time_sleep(0.001) end
+        n = n + 1
+    end
+    return n
+end
+async func remover() do:
+    global stock
+    loop repeat number i = 2 ~ 60 do: remove f"k{i}" from stock end
+    return length(stock)
+end
+Task walk = slow_walk()
+Task cut = remover()
+print(await cut, await walk)

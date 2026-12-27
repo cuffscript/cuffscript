@@ -14,7 +14,7 @@ wrong type is `E4-005` and the wrong number of arguments is `E4-010`.
 | Function | Result |
 | :--- | :--- |
 | `list_sort(xs)` | A copy in ascending order. All elements must be numbers, or all must be strings (`E4-005` otherwise); an empty list is fine. Strings are ordered by code point, so every capital letter comes before every lowercase one. |
-| `list_sort_by(xs, key)` | A copy of a list of maps or objects, in ascending order of the value that each has under `key`. See [sorting records](#sorting-records). |
+| `list_sort_by(xs, key)` | A copy of a list of maps or objects, in ascending order of the value that each has under `key`; or, when `key` is a number, of a list of lists, by what each has at that position. See [sorting records](#sorting-records). |
 | `list_reverse(xs)` | A copy in reverse order. |
 | `list_join(xs, separator)` | The elements of a list of strings joined with `separator`. Every element must already be a string (`E4-005`; use `to_str` first). An empty list gives the empty string. |
 | `list_unique(xs)` | A copy with later duplicates removed; the first occurrence stays. Elements are compared by value, so equal lists inside are duplicates too, and `1` and `"1"` are different. |
@@ -90,9 +90,30 @@ Dana
 - **The list you sort is not changed,** as the last line shows. The new list holds the same maps or objects, not copies of them.
 - **Items with equal values keep their order:** Dana stays before Ben. So a list is sorted by two things by sorting twice, the less important one first:
   `people.sort_by("name").sort_by("age")`.
-- **For the largest first,** reverse the result: `people.sort_by("age").reverse()`. Items with equal values are then reversed too.
+- **For the largest first,** reverse the result: `people.sort_by("age").reverse()`. Items with equal values are then reversed too; to keep their order, reverse
+  before as well: `people.reverse().sort_by("age").reverse()`.
 - **The values must be all numbers or all strings** (`E4-005` otherwise). An item without the key is `E4-009`, an object without the field `E4-033`, and a
   [private](../classes.md) field `E4-034`. The message says which item it is, counting from 1.
+
+**A list of lists** is sorted by a position in them, counted as an index is: from 1, or from the end with a negative number. With
+[`map_entries`](map.md), which gives `[key, value]` pairs, that puts a map in the order of its values:
+
+```cuff
+use DLC:list, DLC:map
+map votes = {"tea": 4, "milk": 1, "juice": 7, "water": 4}
+loop each list entry in map_entries(votes).reverse().sort_by(2).reverse() do:
+    print(entry[1], entry[2])
+end
+```
+
+```output
+juice 7
+tea 4
+water 4
+milk 1
+```
+
+A list without that position is `E4-008`, and position `0` is `E4-007`.
 
 ## Copies
 
