@@ -12,9 +12,17 @@
 Build and run it from this folder; the engine is a set of headers, so there is nothing to link:
 
 ```sh
-g++ -std=c++17 -I../.. -o host host.cpp
+g++ -std=c++17 -O2 -I../.. -o host host.cpp
 ./host
 ```
+
+With MinGW on Windows:
+
+```sh
+g++ -std=c++17 -O2 -I../.. -o host.exe host.cpp -lws2_32
+```
+
+There the engine needs the Windows socket library, and a build without `-O2` needs `-Wa,-mbig-obj` in its place: the object file has too many sections otherwise ("file too big").
 
 It prints:
 

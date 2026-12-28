@@ -23,13 +23,15 @@ int main()
 ```
 
 ```sh
-g++ -std=c++17 -I/path/to/cuffscript -o host host.cpp
+g++ -std=c++17 -O2 -I/path/to/cuffscript -o host host.cpp
 ```
+
+With MinGW on Windows, add `-lws2_32` at the end: the engine uses the Windows socket library.
 
 With Visual C++: `cl /EHsc /utf-8 /std:c++17 /I\path\to\cuffscript host.cpp` ([Building with MSVC](../contributing/building.md#building-with-msvc)).
 
-The headers compile without warnings under `-Wall -Wextra`, and under `/W4` with Visual C++. MinGW needs `-Wa,-mbig-obj` when it compiles them without optimization (`-O0`), and says "file too big" otherwise. The engine uses exceptions internally, so build with exceptions enabled
-(the default); it does not use RTTI-dependent features that need special flags.
+The headers compile without warnings under `-Wall -Wextra`, and under `/W4` with Visual C++. MinGW needs `-Wa,-mbig-obj` when it compiles them without optimization (`-O0`), and says "file too big" otherwise. The engine uses exceptions internally, and tells its errors apart with `dynamic_cast`, so build with exceptions and RTTI enabled
+(both are the default).
 
 ## Input and output
 

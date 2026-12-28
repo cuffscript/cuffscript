@@ -1,5 +1,5 @@
 // A minimal C++ program that hosts the CuffScript engine.
-// Build from this folder:  g++ -std=c++17 -I../.. -o host host.cpp
+// Build from this folder:  g++ -std=c++17 -O2 -I../.. -o host host.cpp      (MinGW on Windows: add -lws2_32)
 #include "engine/CuffEngine.h"
 #include <iostream>
 #include <sstream>
