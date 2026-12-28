@@ -76,6 +76,8 @@ namespace cuff
         return i + 1;
     }
 
+    constexpr size_t kSnippetBytes = 300; // the most of a line that a report shows
+
     // Finds the source line `loc` points at. The padding is placed by display width, not by byte or code point
     // count: a tab in the line is copied into the padding (so it lines up whatever the terminal's tab stops are),
     // and a wide character such as Hangul takes two columns. Returns false when there is no source to draw from.
@@ -118,11 +120,27 @@ namespace cuff
 
         out.line = 1 + static_cast<int>(std::count(source.begin() + static_cast<std::ptrdiff_t>(bom),
                                                    source.begin() + static_cast<std::ptrdiff_t>(lineStart), '\n'));
-        out.text = source.substr(lineStart, lineEnd - lineStart);
-        if (!out.text.empty() && out.text.back() == '\r')
-            out.text.pop_back();
+        if (lineEnd > lineStart && source[lineEnd - 1] == '\r')
+            --lineEnd;
+        offset = std::min(offset, lineEnd);
 
-        const size_t prefixBytes = std::min(offset - lineStart, out.text.size());
+        // Of a line too long to look at, the part around the place is shown: ..., 1, nope, 2, ...
+        size_t from = lineStart, to = lineEnd;
+        if (to - from > kSnippetBytes)
+        {
+            const auto atCharacter = [&](size_t i)
+            {
+                for (int k = 0; k < 3 && i > lineStart && i < lineEnd && (static_cast<unsigned char>(source[i]) & 0xC0) == 0x80; ++k)
+                    --i;
+                return i;
+            };
+            from = atCharacter(std::min(offset - std::min(offset - from, kSnippetBytes / 2), to - kSnippetBytes));
+            to = atCharacter(std::min(from + kSnippetBytes + 3, to)); // 3: `from` may have moved, and the place can be the end
+        }
+        const std::string before = from > lineStart ? "..." : "";
+        out.text = before + source.substr(from, to - from) + (to < lineEnd ? "..." : "");
+
+        const size_t prefixBytes = before.size() + (offset - from);
         out.pad.clear();
         size_t lastColumns = 0; // the columns of the last character before the offending one (0 after a tab)
         for (size_t i = 0; i < prefixBytes;)
@@ -320,7 +338,7 @@ namespace cuff
         out += formatTrace(e);
         if (!e.hint.empty())
             out += formatHint(e.hint);
-        return out;
+        return out + e.more;
     }
 
     // What a front end prints for the exception currently being handled, in the engine's one report format.

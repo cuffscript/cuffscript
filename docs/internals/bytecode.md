@@ -191,10 +191,11 @@ A jump that goes back to the start of a loop carries a flag that counts one pass
 | `AwaitF`, `AwaitM r`, `AwaitS` | What `await` of a call checks before the arguments are worked out: that the function is `async`. |
 | `Await r` | `await` of any other value: the value in `r` must be a `Task`. Its result replaces it, at once when the task has finished, or when the running task, which waits for it, is taken up again. |
 | `Ret r`, `RetNil` | Returns a value, or `empty`. |
+| `ChkRet r` | Checks what is about to be returned against the function's return type, when the compiler could not prove it. |
 | `ArgJmp i j`, `DefChk r i m` | The start of a function with default values: skips the code of a default whose argument was given; checks a default's value against the parameter's type. |
 | `ForPrep r r`, `ForNext r r j` | `loop repeat`: works out both ends once, then steps. |
 | `EachPrep r r`, `EachNext r r j`, `EachLoop r r j` | `loop each`: takes what the loop walks, then hands out one element each pass. `EachNext` stands before the body and jumps past it when there is none; `EachLoop` stands after it and jumps back while there is one. |
-| `GlobalChk`, `DefFunc`, `Use i`, `Fail r`, `RetChk`, `ErrChk r`, `Raise`, `DynReset i i` | `global` outside a function, a nested `func`, `use`, `fail`, `return value` outside a function, the type of an `or_else as` name, an error the compiler could already see, and the bookkeeping of a `use` inside a block. |
+| `GlobalChk`, `DefFunc`, `Use i`, `Fail r`, `RetChk`, `ErrChk r`, `Raise`, `DynReset i i` | `global` outside a function, a nested `func`, `use`, `fail`, `return value` outside a function, a class after `or_else as` that does not exist, an error the compiler could already see, and the bookkeeping of a `use` inside a block. |
 
 ## Names
 
@@ -313,7 +314,7 @@ raises the error.
 
 An error is a C++ exception thrown from inside an instruction. The loop catches it and looks at the current frame's
 **handler table**: for each `or_else` in the piece of code, the range of instructions it guards, where its handler
-begins, and the register for the `Error` object. If the failing instruction is inside a range, the frame continues at
+begins, the register for the `Error` object and the type it is declared with. If the failing instruction is inside a range and the error is of that type, the frame continues at
 the handler. If not, the frame is left (its registers are released) and the caller's table is asked, and so on down to
 the frame the loop was entered for; from there the exception goes on to whoever entered the loop.
 
@@ -354,7 +355,7 @@ from another engine is of a class that may go away, and is never remembered (`is
   and the frame's base in machine registers. `CUFF_VM_CASE` begins an instruction with that write; `CUFF_VM_FAST` leaves it to
   the instruction, which makes it on every way but its fast path.
 - `-DCUFF_VM_CHECK` makes a build that finds mistakes of this kind: it forgets the position at every instruction, and it stops when a call begins
-  with, or leaves behind, a counted value where `RegisterKinds` says there is none. An instruction that writes to a register
+  with, or leaves behind, a counted value where `RegisterKinds` says there is none. It also holds the [check before a run](check.md#keeping-it-honest) to its word, which goes by the syntax tree node of an instruction. An instruction that writes to a register
   has to be named in `RegisterKinds::follow`, and the whole suite must pass on this build.
 - A function called from the loop takes at most six arguments, counting `this` and a returned structure. One more is
   passed on the stack, and GCC on Linux then gives the whole loop a frame pointer, which costs it a register.

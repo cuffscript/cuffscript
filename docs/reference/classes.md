@@ -152,7 +152,7 @@ Writing `a.balance` outside the class is an error (`E4-034`).
 
 ## Types and `isa`
 
-A class name can be written wherever a type can: in `Player p = ...`, in a parameter (`func f(Player p)`) and in a field. A value of a child class is accepted where its parent is wanted. A mismatch is `E4-020` for a variable and `E4-030` for a parameter. The type `object` accepts any object.
+A class name can be written wherever a type can: in `Player p = ...`, in a parameter (`func f(Player p)`), as what a function returns (`func Player best() do:`) and in a field. A value of a child class is accepted where its parent is wanted. A mismatch is `E4-020` for a variable, `E4-030` for a parameter and `E4-045` for a returned value. The type `object` accepts any object.
 
 `value isa ClassName` tells whether an object is an instance of the class or of one of its descendants. It compares like `is` does, so `!` negates it: `!animal isa Dog`. `type_of(object)` is the name of its class, as text.
 
@@ -359,7 +359,7 @@ An error object of a class of your own shows the name of its class before the me
 
 ### Catching an error
 
-`or_else as TYPE NAME do: ... end` runs its block when the statement before it fails, with the error in the variable `NAME`, which has the type `TYPE`: `Error` accepts every error, `any` and `object` do too, and a class of your own accepts only errors of that class (`E4-020` for another one). Every error the engine can raise and that a program may catch (the `E3-1xx`, `E4`, `E5` and `E7` codes) arrives as an `Error`, so a handler can look at `code`, `message`, `line` and `column`. The errors that cannot be caught (the syntax errors, the budget errors and the internal errors) are not affected. `or_else do:` without a name runs the block without the error value.
+`or_else as TYPE NAME do: ... end` runs its block when the statement before it fails, with the error in the variable `NAME`, which has the type `TYPE`. The type also says which errors the handler is for: `Error`, `any` and `object` take every one, and a class of your own takes the errors of that class and of the classes that extend it. An error of another class is not caught and not changed: it goes on to the next `or_else` around it, or ends the program with its own report. Every error the engine can raise and that a program may catch (the `E3-1xx`, `E4`, `E5` and `E7` codes) arrives as an `Error`, so a handler can look at `code`, `message`, `line` and `column`. The errors that cannot be caught (the syntax errors, the budget errors and the internal errors) are not affected. `or_else do:` without a name runs the block without the error value.
 
 ```cuff
 class ValidationError extends Error do:
@@ -391,8 +391,39 @@ bad age: age is negative
 E4-006 20
 ```
 
-There is no separate branch for each kind of error: test with `isa` or compare `code`. `fail err` inside a handler raises the error again, and an error object keeps its class on the way. A handler is one block for the one statement before it; for more than one statement, put them in a function and protect the call.
+A handler for one class leaves the others alone, so a mistake elsewhere is not taken for the error that was expected:
+
+```cuff
+class NotFound extends Error do: end
+
+func str find_user(str id) do:
+    if id is "7" do:
+        return "Ann"
+    end
+    fail NotFound("no user " + id)
+end
+
+func str greeting(str id) do:
+    str name = "?"
+    name = find_user(id) or_else as NotFound e do:
+        return "nobody here"
+    end
+    return "hello " + name
+end
+
+print(greeting("7"), "/", greeting("8"))
+print(1 / 0) or_else as Error e do:
+    print("still", e.code)
+end
+```
+
+```output
+hello Ann / nobody here
+still E4-006
+```
+
+A statement has one handler. To treat several kinds in one place, catch `Error` and test with `isa`, or compare `code`. `fail err` inside a handler raises the error again, and an error object keeps its class on the way. A handler is one block for the one statement before it; for more than one statement, put them in a function and protect the call.
 
 ## Errors and limits
 
-The error codes for the object model are listed in [errors](errors.md) (`E4-031` to `E4-041` and `E7-001`). The limits on inheritance depth, members per class and the number of classes are in [limits](limits.md).
+The error codes for the object model are listed in [errors](errors.md) (`E4-031` to `E4-041`, `E4-045` and `E7-001`). The limits on inheritance depth, members per class and the number of classes are in [limits](limits.md).

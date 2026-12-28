@@ -503,7 +503,10 @@ namespace cuff
         {
             // Show the whole character: its first byte alone is not valid UTF-8.
             size_t len = utf8::seqLen(static_cast<unsigned char>(c));
-            throw SyntaxError("Unexpected character '" + s.source.substr(static_cast<size_t>(s.offset), len) + "'", start);
+            throw SyntaxError(ErrorCode::UnexpectedToken, "Unexpected character '" + s.source.substr(static_cast<size_t>(s.offset), len) + "'", start,
+                              c == '#'   ? "a comment is written `note: ...`"
+                              : c == ';' ? "a statement ends at the end of its line"
+                                         : "");
         }
         }
     }

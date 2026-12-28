@@ -71,6 +71,10 @@ jobs:
                 shell: bash
                 run: python3 tests/library_fuzz.py ./cuffc
 
+            -   name: Compare the check before a run with runs
+                shell: bash
+                run: python3 tests/check_fuzz.py ./cuffc
+
             -   name: Nest everything very deep
                 shell: bash
                 run: python3 tests/depth.py ./cuffc

@@ -14,7 +14,7 @@
    a method of the same object is called as `self.add_points(...)`
 8 E4-001 undefined variable 'size'
    the default value of a field can use no variables; give the field its value in `init`
-9 E4-031 unknown type 'string'
+9 E4-031 unknown type 'thing'
    the types are number, str, boolean, list, map, match, pattern, object, empty, any, and the classes, whose names start with a capital letter
 10 E4-031 'number' is a type, not a class
    `isa` and `extends` take a class; `type_of(value) is "number"` tests for a type

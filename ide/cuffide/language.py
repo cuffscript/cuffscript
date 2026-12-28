@@ -11,22 +11,6 @@ CLOSING_BRACKETS = frozenset(BRACKET_PAIRS.values())
 QUOTES = "\"'"
 IDENTIFIER_START = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
 IDENTIFIER_PART = IDENTIFIER_START + "0123456789"
-OPERATORS = (
-    "->",
-    "**",
-    "<=",
-    ">=",
-    "<",
-    ">",
-    "=",
-    "+",
-    "-",
-    "*",
-    "/",
-    "%",
-    "!",
-    "~",
-)
 KEYWORDS = {
     "constant",
     "global",
@@ -90,6 +74,17 @@ METHODS = {}  # the name after a dot: the functions it stands for
 for _name, _entry in FUNCTIONS.items():
     for _method in _entry[2].split():
         METHODS.setdefault(_method, []).append(_name)
+WORD_TAGS = {**dict.fromkeys(TYPE_NAMES, "type"), **dict.fromkeys(KEYWORDS, "keyword")}
+TOKEN = re.compile(
+    r"""(?P<string>f?"[^"\\]*(?:\\[\s\S][^"\\]*)*(?:"|\\?\Z)|'[^'\\]*(?:\\[\s\S][^'\\]*)*(?:'|\\?\Z))"""
+    r"""|(?P<pattern>p"[^"\\]*(?:\\[\s\S][^"\\]*)*(?:"[im]*|\\?\Z))"""
+    r"|(?P<word>[A-Za-z_][A-Za-z_0-9]*)"
+    r"|(?P<number>[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)"
+    r"|(?P<operator>->|\*\*|<=|>=|[<>=+\-*/%!~])"
+)
+OPENS_CALL = re.compile(r"[ \t\r\n]*\(")
+PATH_AFTER = re.compile(r"[ \t]*(?![ \t\"'])(\S*)|[ \t]*")
+END_OF_COMMENT = re.compile(r"(?<![A-Za-z_0-9])endnote(?![A-Za-z_0-9])")
 USE_BEFORE = re.compile(r"(?<![\w.])use[ \t]+[A-Za-z_]\w*[ \t]+$")
 
 
@@ -103,184 +98,67 @@ def is_ident_part(char):
 
 def blank_literals(source, spans=None):
     """The text with every string, pattern and comment blanked out, so that positions stay the same."""
-    chars = list(source)
+    pieces, done = [], 0
     for start, end, tag in scan_highlights(source) if spans is None else spans:
         if tag in ("string", "pattern", "comment"):
-            for index in range(start, end):
-                if chars[index] != "\n":
-                    chars[index] = " "
-    return "".join(chars)
+            pieces.append(source[done:start])
+            piece = source[start:end]
+            pieces.append(re.sub(r"[^\n]", " ", piece) if "\n" in piece else " " * len(piece))
+            done = end
+    pieces.append(source[done:])
+    return "".join(pieces)
+
+
+def _comment_end(source, start):
+    """Where the comment ends whose `note:` is at `start`."""
+    length = len(source)
+    cursor = start + 5
+    while cursor < length and source[cursor] in " \t\r":
+        cursor += 1
+    if cursor < length and source[cursor] != "\n":
+        newline = source.find("\n", cursor)
+        return length if newline < 0 else newline
+    closing = END_OF_COMMENT.search(source, min(cursor + 1, length))
+    end = closing.end() if closing else length
+    line_start = source.rfind("\n", 0, start) + 1
+    if not source[line_start:start].strip():
+        # after a comment that began a line, the rest of its last line is ignored
+        newline = source.find("\n", end)
+        end = length if newline < 0 else newline
+    return end
 
 
 def scan_highlights(source):
+    """[(start, end, tag)] of what has a colour, in the order of the text."""
     spans = []
-    length = len(source)
-    i = 0
-
-    def add(start, end, tag):
-        if tag and end > start:
-            spans.append((start, end, tag))
-
-    while i < length:
-        start = i
-        char = source[i]
-
-        if source.startswith("note", i) and not is_ident_part(
-            source[i - 1] if i else ""
-        ):
-            word_end = i + 4
-            if word_end == length or not is_ident_part(source[word_end]):
-                if word_end < length and source[word_end] == ":":
-                    comment_start = i
-                    cursor = word_end + 1
-                    while cursor < length and source[cursor] in " \t\r":
-                        cursor += 1
-                    if cursor >= length or source[cursor] == "\n":
-                        if cursor < length:
-                            cursor += 1
-                        end_marker = None
-                        search_at = cursor
-                        while search_at < length:
-                            found = source.find("endnote", search_at)
-                            if found < 0:
-                                break
-                            after = found + 7
-                            if not is_ident_part(source[found - 1]) and not is_ident_part(
-                                source[after : after + 1]
-                            ):
-                                end_marker = after
-                                break
-                            search_at = found + 7
-                        i = end_marker if end_marker is not None else length
-                        line_start = source.rfind("\n", 0, comment_start) + 1
-                        if not source[line_start:comment_start].strip():
-                            # after a comment that began a line, the rest of its last line is ignored
-                            newline = source.find("\n", i)
-                            i = length if newline < 0 else newline
-                    else:
-                        newline = source.find("\n", cursor)
-                        i = length if newline < 0 else newline
-                    add(comment_start, i, "comment")
-                    continue
-
-        if (
-            char == '"'
-            or char == "'"
-            or (char == "f" and i + 1 < length and source[i + 1] == '"')
-        ):
-            is_fstring = char == "f" and i + 1 < length and source[i + 1] == '"'
-            quote_at = i + 1 if is_fstring else i
-            quote = source[quote_at]
-            cursor = quote_at + 1
-            while cursor < length:
-                if source[cursor] == "\\":
-                    cursor += 2
-                    continue
-                if source[cursor] == quote:
-                    cursor += 1
-                    break
-                cursor += 1
-            i = min(cursor, length)
-            add(start, i, "string")
+    add = spans.append
+    search = TOKEN.search
+    match = search(source)
+    while match:
+        start, end = match.span()
+        kind = match.lastgroup
+        if kind != "word":
+            add((start, end, kind))
+            match = search(source, end)
             continue
-
-        if char == "p" and i + 1 < length and source[i + 1] == '"':
-            cursor = i + 2
-            while cursor < length:
-                if source[cursor] == "\\":
-                    if cursor + 1 < length:
-                        cursor += 2
-                    else:
-                        cursor += 1
-                    continue
-                if source[cursor] == '"':
-                    cursor += 1
-                    break
-                cursor += 1
-            while cursor < length and source[cursor] in "im":
-                cursor += 1
-            i = cursor
-            add(start, i, "pattern")
-            continue
-
-        if is_ident_start(char):
-            cursor = i + 1
-            while cursor < length and is_ident_part(source[cursor]):
-                cursor += 1
-            word = source[i:cursor]
-            if i and source[i - 1] == ".":  # the name of a member, whatever the word is elsewhere
-                called = source[cursor : cursor + 1] == "("
-                add(start, cursor, ("builtin" if word in METHODS else "function") if called else None)
-                i = cursor
-                continue
-            if word == "from" and USE_BEFORE.search(source, max(0, i - 200), i):
-                add(start, cursor, "keyword")
-                while cursor < length and source[cursor] in " \t":
-                    cursor += 1
-                i = cursor
-                if source[cursor : cursor + 1] not in ('"', "'"):
-                    while cursor < length and not source[cursor].isspace():
-                        cursor += 1
-                    add(i, cursor, "string")
-                    i = cursor
-                continue
-            if word in KEYWORDS:
-                tag = "keyword"
-            elif word in TYPE_NAMES:
-                tag = "type"
-            else:
-                next_cursor = cursor
-                while next_cursor < length and source[next_cursor] in " \t\r\n":
-                    next_cursor += 1
-                if next_cursor < length and source[next_cursor] == "(":
-                    tag = (
-                        "builtin"
-                        if word in BUILTINS or word in LIBRARY_FUNCTIONS
-                        else "function"
-                    )
-                else:
-                    tag = None
-            add(start, cursor, tag)
-            i = cursor
-            continue
-
-        if char in "0123456789":
-            cursor = i + 1
-            while cursor < length and source[cursor] in "0123456789":
-                cursor += 1
-            if (
-                cursor + 1 < length
-                and source[cursor] == "."
-                and source[cursor + 1] in "0123456789"
-            ):
-                cursor += 1
-                while cursor < length and source[cursor] in "0123456789":
-                    cursor += 1
-            # An exponent: 1e6, 2.5E-3, 4e+2.
-            if cursor < length and source[cursor] in "eE":
-                exp = cursor + 1
-                if exp < length and source[exp] in "+-":
-                    exp += 1
-                if exp < length and source[exp] in "0123456789":
-                    cursor = exp
-                    while cursor < length and source[cursor] in "0123456789":
-                        cursor += 1
-            add(start, cursor, "number")
-            i = cursor
-            continue
-
-        matched_operator = None
-        for operator in OPERATORS:
-            if source.startswith(operator, i):
-                matched_operator = operator
-                break
-        if matched_operator:
-            i += len(matched_operator)
-            add(start, i, "operator")
-            continue
-
-        i += 1
-
+        word = match.group()
+        before = source[start - 1 : start]
+        if word == "note" and source[end : end + 1] == ":" and not is_ident_part(before):
+            end = _comment_end(source, start)
+            add((start, end, "comment"))
+        elif before == ".":  # the name of a member, whatever the word is elsewhere
+            if source[end : end + 1] == "(":
+                add((start, end, "builtin" if word in METHODS else "function"))
+        elif word in WORD_TAGS:
+            add((start, end, WORD_TAGS[word]))
+            if word == "from" and USE_BEFORE.search(source, max(0, start - 200), start):
+                path = PATH_AFTER.match(source, end)
+                end = path.end()
+                if path.group(1):
+                    add((path.start(1), end, "string"))
+        elif OPENS_CALL.match(source, end):
+            add((start, end, "builtin" if word in FUNCTIONS else "function"))
+        match = search(source, end)
     return spans
 
 
@@ -306,6 +184,33 @@ def line_index(text):
         return f"{line + 1}.{column}"
 
     return index
+
+
+def tag_indexes(text, spans):
+    """{tag: [first index, last index, first index, ...]} of the spans, which are in the order of the text, as Tk lists
+    the ranges of a tag: two that touch are one."""
+    by_tag, ends = {}, {}
+    find = text.find
+    line, line_start, next_start = 1, 0, find("\n") + 1 or len(text) + 1
+    plain = not re.search("[\U00010000-\U0010ffff]", text)
+    index = None if plain else line_index(text)
+    for start, end, tag in spans:
+        if plain:
+            while start >= next_start:
+                line, line_start, next_start = line + 1, next_start, find("\n", next_start) + 1 or len(text) + 1
+            first = f"{line}.{start - line_start}"
+            if end < next_start:
+                last = f"{line}.{end - line_start}"
+            else:
+                last = f"{line + text.count(chr(10), start, end)}.{end - text.rfind(chr(10), 0, end) - 1}"
+        else:
+            first, last = index(start), index(end)
+        if ends.get(tag) == start:
+            by_tag[tag][-1] = last
+        else:
+            by_tag.setdefault(tag, []).extend((first, last))
+        ends[tag] = end
+    return by_tag
 
 
 def tk_column(line_text, column):

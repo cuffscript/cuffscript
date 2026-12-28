@@ -12,10 +12,12 @@ from tkinter import filedialog
 class EngineMixin:
     FALLBACK_FLAGS = {
         "--ast": False,
+        "--check": False,
         "--bytecode": False,
         "--root": True,
         "--max-steps": True,
         "--timeout": True,
+        "--no-check": False,
         "--no-network": False,
         "--allow-private-network": False,
         "--no-filesystem": False,

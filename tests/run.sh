@@ -89,7 +89,8 @@ run_success_case() {
     local cuff="$1"
     local expected="${cuff%.cuff}.expected"
     local actual
-    actual=$(with_timeout 10 "$BIN" "$cuff" 2>&1)
+    # shellcheck disable=SC2046
+    actual=$(with_timeout 10 "$BIN" $(cat "${cuff%.cuff}.args" 2>/dev/null) "$cuff" 2>&1)
     local code=$?
     if [ $code -ne 0 ] && left_out "$actual"; then
         LEFT_OUT=$((LEFT_OUT + 1))
@@ -118,7 +119,13 @@ run_success_case() {
     PASS=$((PASS + 1))
 }
 
+# Every one runs twice: the second time without the check before the run, which finds many of these mistakes first.
 run_error_case() {
+    run_error_case_with "$1"
+    run_error_case_with "$1" --no-check
+}
+
+run_error_case_with() {
     local cuff="$1"
     local expected_code_file="${cuff%.cuff}.expected_code"
     local args_file="${cuff%.cuff}.args"
@@ -127,6 +134,7 @@ run_error_case() {
         # shellcheck disable=SC2207
         extra_args=($(cat "$args_file"))
     fi
+    extra_args+=("${@:2}")
     local actual
     if [ "${#extra_args[@]}" -gt 0 ]; then
         actual=$(with_timeout 10 "$BIN" "${extra_args[@]}" "$cuff" 2>&1)

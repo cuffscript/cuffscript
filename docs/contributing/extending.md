@@ -30,6 +30,8 @@ A function whose first parameter is a `std::vector<Value>&` of its own is accept
   `methodTable()` in `engine/dlc/MethodTable.h`: the method name (the function name without its library prefix), the function,
   the kinds of value it accepts and the library it comes from. That one row makes `s.upper()` work, produces the "undefined
   method" hint and fills the Method column of the function index. A function with no receiver (`math_min`, `random_*`) gets no row.
+- Add a row to `kSignatures` in `engine/check/Signatures.h`, in the order of the names: the function, its library and the types it gives and takes. The [check before a run](../internals/check.md) and the hint
+  for a function whose library is missing read it; `tests/unit/check_test.cpp` fails when the row is missing or says something else than the function does.
 - For a brand-new library, create a new file in `engine/dlc/` (include only
   `DLCCommon.h`), write a `registerXxxDLC()` function, `#include` the file from
   `NativeFunctions.h`, and add one row to `dlcTable()` in that file, inside
@@ -112,7 +114,8 @@ Look first for a frame that the new construct fits, and add to it:
 - Close a bracket with `ParserCore::consumeClosing`. Line breaks inside brackets need nothing: the tokenizer gives none.
 
 1. `engine/parser/ASTNodes.h`: define the new struct and add it to `StmtKind`/
-   `ExprKind` and the matching `variant`.
+   `ExprKind` and the matching `variant`. A statement that is larger than the others there goes in as a `unique_ptr`, as functions, classes and
+   loops do (`Stmt::apart`): every statement of a program takes the room of the largest one.
 2. Add the parsing logic to the appropriate parser class (`StatementParser` in `engine/parser/Parser.h`
    dispatches on a statement's first token, and `LiteralParser::parsePrimary` in `engine/parser/ExpressionParser.h`
    dispatches on an expression's first token). If you need a new reserved word, add
@@ -122,7 +125,7 @@ Look first for a frame that the new construct fits, and add to it:
 3. Add an output case to `engine/debug/ASTPrinter.h` (you can check it with `--ast`).
 4. Compile it in `engine/bytecode/Compiler.h`: a statement gets a case in the scan (`scanStmt`, which collects the scopes and
    the variables a piece of code declares before any code is emitted) and in `compileStmt`; an expression gets a case in
-   `genLeaf`, or in `spineOperand` and `genStep` if its first operand can be another node of the same kind, as with `a + b` or
+   `genLeaf`, or in `leftOperand` (`ASTNodes.h`) and `genStep` if its first operand can be another node of the same kind, as with `a + b` or
    `x[i]`. Use the instructions that exist where they do the job. An expression that is a new operation on values usually
    needs one new instruction and nothing else.
 5. For a new instruction, add a line to `CUFF_OPCODES` in `engine/bytecode/Bytecode.h` and its code to
@@ -132,6 +135,7 @@ Look first for a frame that the new construct fits, and add to it:
    which names are certainly declared after it, and with which type. Build with `-DCUFF_DYNAMIC_NAMES` and run the suite to
    check the route that looks names up at run time as well, and with `-DCUFF_VM_CHECK` to check what the compiler assumes about
    registers ([testing](testing.md#the-machines-other-routes)).
+7. Give it a case in `engine/check/Checker.h`, so that what is inside it is checked and the names it declares are known ([how](../internals/check.md)).
 
 If two parser classes have to call each other (for example, a new expression that
 must parse sub-expressions), follow the pattern `LiteralParser` uses: keep only
@@ -265,7 +269,7 @@ Two more rules decide what a word means from where it stands:
   (`text.repeat(3)`, `m.end`), because a dot leaves no doubt about what the word is.
 - **Type names.** The names of the types (`number`, `list`, `pattern`, ...) and of classes are not reserved. They are
   read as types only where a type may stand, which `TypeParser::atType` decides: at the start of a declaration (a type, a name and `=`), before a
-  parameter name, in a field declaration, in `loop repeat` and `loop each`, and after `or_else as`. Anywhere else they are ordinary identifiers.
+  parameter name, between `func` and the name of the function, in a field declaration, in `loop repeat` and `loop each`, and after `or_else as`. Anywhere else they are ordinary identifiers.
 
 Adding a new reserved word is a breaking change for programs that used it as a name; see section 3.
 

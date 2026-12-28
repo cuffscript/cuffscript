@@ -275,15 +275,15 @@ end
 
 class Child extends Parent do:
     func peek() do:
-        return self.secret
+        print(self.secret) or_else as Error problem do:
+            print(problem.code, "a child inherits the field but not the right to read it")
+        end
     end
 end
 
 Child kid = Child()
 print(kid.reveal())
-print(kid.peek()) or_else as Error problem do:
-    print(problem.code, "a child inherits the field but not the right to read it")
-end
+kid.peek()
 ```
 
 ```output

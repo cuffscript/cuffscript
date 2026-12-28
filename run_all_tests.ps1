@@ -1,10 +1,10 @@
 # Builds cuffc, cuffsh and cufffmt and runs every test suite on Windows (docs/contributing/testing.md). Works in Windows
 # PowerShell 5.1 and 7.
-#   powershell -File run_all_tests.ps1 [engine] [coverage] [shell] [formatter] [sandbox] [patterns] [libraries] [depth] [docs] [macos]      # no name: all of them
+#   powershell -File run_all_tests.ps1 [engine] [coverage] [shell] [formatter] [sandbox] [patterns] [libraries] [check] [depth] [docs] [macos]      # no name: all of them
 # $env:PYTHON names the Python to use; without it, .venv\Scripts\python.exe when it exists, then python.
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Suite)
 
-$all = @('engine', 'coverage', 'shell', 'formatter', 'sandbox', 'patterns', 'libraries', 'depth', 'docs', 'macos')
+$all = @('engine', 'coverage', 'shell', 'formatter', 'sandbox', 'patterns', 'libraries', 'check', 'depth', 'docs', 'macos')
 if (-not $Suite) { $Suite = $all }
 foreach ($name in $Suite) {
     if ($all -notcontains $name) {
@@ -53,6 +53,7 @@ try {
             'sandbox' { & $python tests\sandbox_fuzz.py .\cuffc.exe }
             'patterns' { & $python tests\regex_fuzz.py .\cuffc.exe }
             'libraries' { & $python tests\library_fuzz.py .\cuffc.exe }
+            'check' { & $python tests\check_fuzz.py .\cuffc.exe }
             'depth' { & $python tests\depth.py .\cuffc.exe }
             'docs' { & $python tools\docs.py check --require-binaries }
             'macos' { & $python tests\macos\compile.py }

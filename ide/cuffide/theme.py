@@ -87,12 +87,14 @@ class ThemeMixin:
             editor.tag_configure("problem", underline=True, underlinefg="#f14c4c")
         except tk.TclError:
             editor.tag_configure("problem", underline=True)
+        editor.tag_raise("comment")
         editor.tag_configure("search_match", background=self.FIND_MATCH_BG)
         editor.tag_configure("search_current", background=self.FIND_CURRENT_BG)
 
     def apply_theme(self, theme):
         self.theme = theme if theme in ("light", "dark") else "light"
         self.close_hint()
+        self.close_problem_tip()
         if hasattr(self, "theme_var"):
             self.theme_var.set(self.theme)
         dark = self.theme == "dark"
@@ -273,6 +275,9 @@ class ThemeMixin:
                     activebackground="#505050" if dark else "#e4e4e4",
                     activeforeground="#ffffff" if dark else "#24292f",
                 )
+
+    def _line_height(self):
+        return tkfont.Font(root=self.root, family=self.font_family, size=self.font_size).metrics("linespace")
 
     def _tab_width(self):
         return (

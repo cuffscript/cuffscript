@@ -92,7 +92,7 @@ namespace cuff::bc
     X(AwaitS, "---") X(Await, "r--") X(Ret, "r--") X(RetNil, "---") X(ArgJmp, "i-j") X(DefChk, "rim") X(ForPrep, "rr-")                \
     X(ForNext, "rrj") X(EachPrep, "rr-") X(EachNext, "rrj") X(EachLoop, "rrj") X(GlobalChk, "---") X(Bridge, "r--") X(DefFunc, "---")     \
     X(Use, "i--") X(Fail, "r--") X(PlaceChk, "--o") X(PlaceSet, "rro") X(CollOp, "rro") X(ListPush, "rr-")             \
-    X(SetIndex, "rrr") X(ErrChk, "r--") X(RetChk, "---") X(Raise, "---") X(DynReset, "ii-")
+    X(SetIndex, "rrr") X(ErrChk, "r--") X(ChkRet, "r--") X(RetChk, "---") X(Raise, "---") X(DynReset, "ii-")
 
     enum class Op : uint16_t
     {
@@ -162,6 +162,7 @@ namespace cuff::bc
         PureFieldWrite,
         PureFieldWriteCollection,
         LoopConstant, // a constant used as a loop variable
+        NothingReturned, // the end of a function that has to return a value of its type
     };
 
     // Where a place (the target of an assignment, `add` or `remove`) starts.
@@ -178,13 +179,15 @@ namespace cuff::bc
     constexpr uint16_t kRootConstant = 0x20;   // a Local root is a constant (the register's own meta may not be kept)
 
     // An `or_else`: an error raised by instructions [start, end) of the function continues at `target`. `errCell`
-    // is the register that receives the Error object, or kNoCell.
+    // is the register that receives the Error object, or kNoCell. `type` is the type it is declared with (see
+    // Compiler::typeCode): an error that is not of it goes past the handler.
     struct Handler
     {
         uint32_t start;
         uint32_t end;
         uint32_t target;
         int32_t errCell;
+        uint32_t type;
     };
 
     // One step of looking a name up when the program runs, from the innermost scope outwards.

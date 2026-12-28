@@ -110,16 +110,18 @@ namespace cuff
         Engine(const Engine &) = delete;
         Engine &operator=(const Engine &) = delete;
 
-        // Parses and runs `source`. `scriptDir` is the directory `use ... from` resolves against.
-        Outcome run(const std::string &source, const std::string &scriptDir = ".")
+        // Parses and runs `source`. `scriptDir` is the directory `use ... from` resolves against. `last` says that no
+        // other text follows: the check before the run then reports a function, class or global variable that only a
+        // later text could declare, also where a function uses it.
+        Outcome run(const std::string &source, const std::string &scriptDir = ".", bool last = false)
         {
-            return runText([&] { return makeSourceRef(source); }, scriptDir);
+            return runText([&] { return makeSourceRef(source); }, scriptDir, last);
         }
 
         // As above, handing the text over instead of copying it (a program can be as large as the source limit).
-        Outcome run(std::string &&source, const std::string &scriptDir = ".")
+        Outcome run(std::string &&source, const std::string &scriptDir = ".", bool last = false)
         {
-            return runText([&] { return makeSourceRef(std::move(source)); }, scriptDir);
+            return runText([&] { return makeSourceRef(std::move(source)); }, scriptDir, last);
         }
 
         // Runs text that is already shared, e.g. an entry the caller also keeps for its own use.
@@ -128,7 +130,23 @@ namespace cuff
         // one of their functions or top-level variables again is E2-010, as it would be further down one file.
         Outcome run(const SourceRef &text, const std::string &scriptDir)
         {
-            return runText([&] { return text; }, scriptDir);
+            return runText([&] { return text; }, scriptDir, false);
+        }
+
+        // Looks a program through without running it, as run() does before it starts. The modules it uses are not
+        // loaded, so what depends on them is not reported.
+        static Outcome check(const std::string &source, const Options &options = Options())
+        {
+            return withEngine(options, [&](Engine &engine)
+                              {
+                                  SourceRef text;
+                                  return engine.guarded(text, [&](Outcome &)
+                                                        {
+                                                            text = makeSourceRef(source);
+                                                            engine.programs_.push_back(parseProgram(text));
+                                                            engine.interp_->checkOnly(*engine.programs_.back());
+                                                        });
+                              });
         }
 
         // Frees, now, the lists, maps and objects that only refer to each other (two objects that hold each other, a
@@ -320,11 +338,18 @@ namespace cuff
         template <typename Source>
         static Outcome executeOnce(Source &&source, const std::string &scriptDir, const Options &options)
         {
+            return withEngine(options, [&](Engine &engine) { return engine.run(std::forward<Source>(source), scriptDir, true); });
+        }
+
+        // What `use` does with an engine made for it.
+        template <typename Use>
+        static Outcome withEngine(const Options &options, Use &&use)
+        {
             // Making the engine can fail too (no memory), and the caller is promised an Outcome.
             try
             {
                 Engine engine(options);
-                return engine.run(std::forward<Source>(source), scriptDir);
+                return use(engine);
             }
             catch (...)
             {
@@ -337,7 +362,7 @@ namespace cuff
 
         // `makeText` gives the text: where that takes a copy, there may be no memory for it.
         template <typename MakeText>
-        Outcome runText(MakeText &&makeText, const std::string &scriptDir)
+        Outcome runText(MakeText &&makeText, const std::string &scriptDir, bool last)
         {
             SourceRef text;
             return guarded(text, [&](Outcome &)
@@ -352,7 +377,7 @@ namespace cuff
                                }
                                const Program &program = *programs_.back();
                                topVariables_.insert(program.declaredNames.begin(), program.declaredNames.end());
-                               interp_->run(program, scriptDir);
+                               interp_->run(program, scriptDir, last);
                            });
         }
 

@@ -12,6 +12,7 @@ program may contain, what each construct means, and what a script can rely on wh
 - [Libraries](dlc/README.md), [built-in functions](builtins.md), [error catalogue](errors.md),
   [limits](limits.md) and [the command line](cuffc.md): the parts of the language's surface that are
   generated from, or checked against, the engine itself.
+- [The check before a run](check.md): the mistakes that are reported before a program starts.
 - [Design notes](../internals/design-notes.md): how this engine behaves where the language leaves room,
   why, and how that changed over time.
 - [Running untrusted scripts](../guide/untrusted-scripts.md): what a host that runs untrusted scripts must configure.
@@ -153,7 +154,7 @@ hint that says so). `as` (after `or_else`) and `init` (the name of the method th
 meaning only in those places.
 
 The names of the types (`any`, `number`, `str`, `boolean`, `list`, `map`, `match`, `pattern`, `object`, `empty`) and the names of classes are not reserved either. They are read as types only
-where a type may stand: at the start of a declaration, before the name of a parameter, in a field declaration, in `loop repeat` and
+where a type may stand: at the start of a declaration, before the name of a parameter, before the name of a function, in a field declaration, in `loop repeat` and
 `loop each`, and after `or_else as`. Anywhere else they are ordinary
 names, so `list list = [1, 2]` declares a list called `list`. The same goes for the names of the built-in functions (`find`, `count`, `copy` and so on): a variable may be called `count`, and a
 function of your own with the name of a built-in replaces it.
@@ -263,8 +264,20 @@ constant str API_URL = "https://example.com"
 ```
 
 A constant's name is written entirely in uppercase letters, digits and underscores (`E4-004`
-otherwise). Changing a constant is an error (`E4-003`). These checks run when the statement
-executes, so a constant declared in a branch that never runs is never checked.
+otherwise). Changing a constant is an error (`E4-003`).
+
+A declaration that fails gives no constant. With an `or_else`, the name is there, holds `empty`, and can be given another value, so a constant may have a fallback:
+
+```cuff
+constant number PORT = to_number("eighty") or_else do:
+    PORT = 80
+end
+print(PORT)
+```
+
+```output
+80
+```
 
 A constant can have any of the types above, and none of them accepts an assignment to the constant's own name. What else is
 protected depends on the type: a number, a string and a boolean have nothing else to protect, a list is read-only through every
@@ -626,7 +639,7 @@ print(c.count)
 - `class Name extends Parent do: ... end` declares a class at the top level of a file. The body holds fields (`[private] [constant] [type] [name] = [value]`) and methods (`func`, optionally `async`, `pure` or `private`).
 - `Name(arguments)` makes an object; the method `init` receives the arguments. `object.field` and `object.method(arguments)` use an object, and `self` and `super` are available inside methods.
 - `with [object] do: ... end` lets a block use the object's members by their plain names.
-- `fail [value]` raises an error, and `or_else as [type] [name]` catches it as an object (section 8.3).
+- `fail [value]` raises an error, and `or_else as [type] [name]` catches the errors of that type as objects (section 8.3).
 
 [Classes and objects](classes.md) is the full reference; the [guide](../guide/classes-and-objects.md) teaches it step by step.
 
@@ -641,7 +654,7 @@ func greet(str name) do:
     print(f"Hello, {name}!")
 end
 
-func add_numbers(number a, number b) do:
+func number add_numbers(number a, number b) do:
     return a + b
 end
 
@@ -650,7 +663,8 @@ number total = add_numbers(2, 3)
 ```
 
 - A function is declared with `func [name]([parameters]) do:` followed by an indented body and
-  `end`, or on one line: `func twice(number x) do: return x * 2 end`.
+  `end`, or on one line: `func twice(number x) do: return x * 2 end`. The type of what it returns may stand before the name:
+  `func number twice(number x) do:` (section 6.3).
 - Functions are declared at the top level of a program or module (or in a block of it: such a function exists once its
   declaration has run). Declaring one inside another function or a method is an error (`E4-018`).
 - A call is `name(arguments)`. It is a statement on its own line or an expression. It does not use
@@ -694,12 +708,35 @@ Hi, Bob!
 ### 6.3 Returning values
 
 - `return [value]` ends the call and gives that value to the caller. A bare `return` ends the call and gives `empty`, and so does a body that ends without a `return`.
+- **Return type.** `func [type] [name]([parameters]) do:` says what the function gives, in the words of any other declaration: the type and then the name. Without a type, or with `any`, it may give every value.
+  With one, each `return` is checked, and a value that does not fit is an error at that value (`E4-045`). So is ending without a value, by a bare `return` or at the end of the body, unless the type is `empty`: that is the type of a function that
+  gives nothing. A class accepts the objects of its children.
+- What an `async` function declares is the type of its result, which `await` gives; the call itself gives a `Task` (section 6.5). The method `init` has no return type, since its call gives the object.
 - Outside any function a bare `return` is an error (`E4-022`), and `return [value]` is `E4-016`.
+
+```cuff
+func number area(number width, number height = 1) do:
+    return width * height
+end
+
+func str describe(number size) do:
+    if size > 10 do:
+        return "large"
+    end
+    return "small"
+end
+
+print(describe(area(3, 4)), describe(area(5)))
+```
+
+```output
+large small
+```
 
 ### 6.4 Modifiers
 
 ```text
-[async] [pure] func [name]([parameters]) do:
+[async] [pure] func [type] [name]([parameters]) do:
 ```
 
 `async` and `pure` are independent and may appear in either order, each at most once. In a class, `private` may come first (see [classes](classes.md)).
@@ -723,7 +760,7 @@ nothing is interrupted, and no threads are involved.
   by ten tasks take about as long as the slowest of them.
 - A call written as a statement of its own (`notify("A")`) starts a task whose value nothing keeps. An error in such a
   task ends the program. So does an error in a task whose `Task` is never awaited, when the program reaches its end.
-  An error that no `or_else` may catch (a limit, section 11.2) ends the program wherever it happens.
+  An error that no `or_else` may catch (a limit, section 11.3) ends the program wherever it happens.
 - The program has ended when its last line has run and every task has finished.
 - Tasks that all wait for each other can never go on: that is `E4-043`, raised where the program waits. A task cannot
   wait for itself (`E4-043`).
@@ -905,9 +942,10 @@ end
 4. If the failed statement was a declaration, its name is bound to `empty` before the handler runs, so
    the handler can assign it. The variable keeps its declared type, and an assignment is checked against it; if the handler does not assign it,
    it holds `empty`, which is the one case where a variable holds a value that its type does not accept.
-5. An error raised **inside** the handler is not caught by the same `or_else`.
-6. `return` inside a handler returns from the enclosing function, and `stop` ends the enclosing loop.
-7. Errors that are not catchable (resource limits, internal errors, and syntax errors in a pattern) always end the program.
+5. `or_else as [type] [name]` runs the handler for the errors of that type only. Any other error goes on as if the `or_else` were not there, with its own code, place and backtrace (section 8.3).
+6. An error raised **inside** the handler is not caught by the same `or_else`.
+7. `return` inside a handler returns from the enclosing function, and `stop` ends the enclosing loop.
+8. Errors that are not catchable (resource limits, internal errors, and syntax errors in a pattern) always end the program.
 
 `or_else` guards the one statement it follows; to guard several, put them in a function and guard the
 call. It does not guard a task that the statement starts: a task's error is raised where the task is awaited, and an `or_else`
@@ -915,7 +953,7 @@ around that `await` catches it (section 6.5).
 
 ### 8.3 Error objects and `fail`
 
-`or_else as [type] [name] do:` runs the handler with the error in a variable, and the type is `Error`, a class that extends `Error`, `object` or `any`; a type that does not accept the error is `E4-020`. Every error a handler can catch arrives as an object of the built-in class `Error`, with the fields `message`, `code`, `line`, `column`, `hint` and `backtrace` (the calls it came out of: see [backtraces](../guide/errors-and-debugging.md#backtraces)).
+`or_else as [type] [name] do:` runs the handler with the error in a variable. The type says which errors it takes: `Error`, `object` and `any` take every error, and a class that extends `Error` takes those of that class and its children. An error it does not take goes on to the next `or_else` around it, or out of the function. Every error a handler can catch arrives as an object of the built-in class `Error`, with the fields `message`, `code`, `line`, `column`, `hint` and `backtrace` (the calls it came out of: see [backtraces](../guide/errors-and-debugging.md#backtraces)).
 
 `fail [value]` raises an error from the program. The value is an `Error` object, or a string, which becomes `Error(string)`; its code is `E7-001`. A class of your own may extend `Error` to carry more. Inside a handler, `fail [name]` raises the same error again.
 
@@ -1065,7 +1103,11 @@ risks in [Running untrusted scripts](../guide/untrusted-scripts.md); [the rules 
 that embeds the engine sets the same choices through `Engine::Options`. See [`cuffc`](cuffc.md) and
 [`cuffsh`](cuffsh.md) for every option.
 
-### 11.2 Limits
+### 11.2 The check before a run
+
+A program is looked through before it starts, and one with a mistake that is certain, such as a name that nothing declares or a value of the wrong type, does not run. [The check before a run](check.md) says what is reported, what is left to the run, and how to switch it off.
+
+### 11.3 Limits
 
 The engine bounds nesting, recursion, sizes and the work a pattern may do, and reports exceeding a
 bound as an ordinary error. The values, and the error each one raises, are in [limits](limits.md); the

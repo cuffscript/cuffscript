@@ -97,7 +97,7 @@ class HintMixin:
             line = masked.rfind("\n", 0, offset) + 1
             before = masked[line:offset]
             match = self.CALLED.search(before)
-            if match is None or re.search(r"\bfunc[ \t]+$", before[: match.start("name")]):
+            if match is None or re.search(r"\bfunc[ \t]+(?:[A-Za-z_]\w*[ \t]+)?$", before[: match.start("name")]):
                 continue
             name = match.group("name")
             receiver = None
@@ -169,7 +169,9 @@ class HintMixin:
             self.status_var.set("No parameters to show: the cursor is in no call of a function that is known")
 
     def escape(self):
-        if self.hint is not None:
+        if self.problem_tip is not None:
+            self.close_problem_tip()
+        elif self.hint is not None:
             self.close_hint()
         else:
             self.close_find_bar()
@@ -206,6 +208,7 @@ class HintMixin:
             if shown == self.hint_shown:
                 return
             self.close_hint()
+            self.close_problem_tip()
             self._draw_hint(signatures, argument, index, caret)
             self.hint_shown = shown
             self.root.after_idle(self.update_hint)  # the text may have scrolled while the hint was measured

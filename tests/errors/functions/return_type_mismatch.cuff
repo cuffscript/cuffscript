@@ -1,0 +1,6 @@
+func number price(str name) do:
+    if name is "tea" do: return 3 end
+    return name
+end
+print(price("tea"))
+print(price("milk"))

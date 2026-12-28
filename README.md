@@ -120,12 +120,13 @@ Ann has 30 points
 
 ## What It Includes
 
-- Variables, constants, functions, conditionals, and loops
+- Variables, constants, functions, conditionals, and loops, with types for variables, parameters and what functions return
 - Lists, ordered maps, indexing, and slicing
 - Classes with fields, methods, inheritance and private members, and a `with` block
 - A built-in pattern-matching language with word-style tokens (`[num]`, `[email]`) instead of cryptic symbols, and patterns as values (`p"..."`)
 - Async functions, modules, and recoverable errors that are objects (`or_else as`, `fail`)
 - Sixteen built-in libraries: math (with bit operations), strings, lists, maps, conversion, time, dates, random numbers, JSON, CSV, hashes and encodings, binary formats, paths, files, a small HTTP client, and the device's hardware (battery, buttons, lights, sensors, pins), which the host program gives
+- A [check before every run](docs/reference/check.md) that finds misspelt names, wrong types and wrong calls anywhere in the program, and reports only what is certain
 - Error reports with the source line, a caret under the position, and a hint, and a [catalogue](docs/reference/errors.md) of every error code
 - Limits on nesting, recursion, size and matching work, so a script can fail without crashing its host
 - A C++ API for embedding the engine, plus WebAssembly and Android builds, and builds without the libraries a device does not need

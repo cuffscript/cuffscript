@@ -183,7 +183,7 @@ func announce(str text) do:
     print(">> " + text)
 end
 
-func sum(number a, number b) do:
+func number sum(number a, number b) do:
     return a + b
 end
 
@@ -196,7 +196,7 @@ print(sum(2, 3))
 5
 ```
 
-`return value` gives a value back from any function, and a function that ends without one gives `empty`. Every parameter has a type (`number a`; `any` takes a value of any type), which is checked at
+`return value` gives a value back from any function, and a function that ends without one gives `empty`. The type before a function's name (`func number sum`) says what it gives, and every `return` is held to it; without one it may give anything. Every parameter has a type (`number a`; `any` takes a value of any type), which is checked at
 the call, and may have a default (`str greeting = "Hello"`). Functions can call themselves, and a function may be called above the line that declares it. A short function fits on one line: `func twice(number x) do: return x * 2 end`. There are no
 closures: a function does not see your global variables unless it asks, with `global x`.
 
@@ -302,6 +302,10 @@ end
 ```output
 E7-001 7 is odd
 ```
+
+`Error` takes every error. A class of your own (`class NotFound extends Error do: end`) in its place takes only the errors of that class and leaves the others alone.
+
+Many mistakes never get that far: a misspelt name or a `str` stored in a `number` is reported [before the program starts](../reference/check.md).
 
 Which errors can be caught is in the [error catalogue](../reference/errors.md), and
 [errors and debugging](errors-and-debugging.md) shows how to read and handle them.

@@ -24,7 +24,11 @@ namespace cuff
     inline void consumeDo(ParserCore &p, const char *after)
     {
         if (!p.match(TokenType::DO))
+        {
+            if (p.check(TokenType::COLON) || p.check(TokenType::LBRACE))
+                p.failUnexpected(std::string("expected 'do' ") + after, "a block begins with `do:` and ends with `end`");
             p.failUnexpected(std::string("expected 'do' ") + after);
+        }
         p.consume(TokenType::COLON, "expected ':' after 'do'");
     }
 
@@ -65,15 +69,15 @@ namespace cuff
     class TypeParser
     {
     public:
-        static bool atType(const ParserCore &p)
-        {
-            return p.check(TokenType::IDENTIFIER) || p.check(TokenType::EMPTY);
-        }
+        static bool isType(const Token &t) { return t.is(TokenType::IDENTIFIER) || t.is(TokenType::EMPTY); }
+
+        static bool atType(const ParserCore &p) { return isType(p.current()); }
 
         static TypeSpec parse(ParserCore &p)
         {
             const Token &tok = p.current();
             TypeSpec spec;
+            spec.loc = tok.location;
             if (tok.is(TokenType::EMPTY))
             {
                 spec.kind = TypeKind::Empty;
@@ -233,7 +237,6 @@ namespace cuff
             if (p.match(TokenType::CONSTANT))
                 isConst = true;
 
-            const SourceLocation typeLoc = p.current().location;
             TypeSpec type = parseDeclaredType(p);
             const Token nameTok = p.consumeName("expected a name after the type in a declaration");
             if (!isField)
@@ -248,7 +251,6 @@ namespace cuff
             decl.isConstant = isConst;
             decl.value = std::move(value);
             decl.loc = loc;
-            decl.typeLoc = typeLoc;
             decl.nameLoc = nameTok.location;
 
             return std::make_unique<Stmt>(StmtKind::Declaration, std::move(decl));
@@ -266,11 +268,13 @@ namespace cuff
         // type, so say what to write.
         static void requireName(const ParserCore &p, const Token &typeTok, const std::string &example)
         {
-            if (!isNameToken(p.current()))
-                throw SyntaxError(ErrorCode::UnexpectedToken,
-                                  "'" + typeTok.value + "' is read as a type here, and no name follows it (got " +
-                                      describeToken(p.current()) + ")",
-                                  typeTok.location, "write the type and then the name, for example: " + example);
+            if (isNameToken(p.current()))
+                return;
+            const bool swapped = p.check(TokenType::COLON) && TypeParser::isType(p.peek(1)); // `a: number`
+            throw SyntaxError(ErrorCode::UnexpectedToken,
+                              "'" + typeTok.value + "' is read as a type here, and no name follows it (got " +
+                                  describeToken(p.current()) + ")",
+                              typeTok.location, "write the type and then the name, for example: " + (swapped ? p.peek(1).value + " " + typeTok.value : example));
         }
 
         // `set` and `change` were the words of declarations and assignments before `=`: name what to write instead.
@@ -342,7 +346,7 @@ namespace cuff
         bool classHasParent = false;
     };
 
-    // `{ async | pure } func NAME ( parameters ) do: body end`, as a function of the program or a method of a class.
+    // `{ async | pure } func [TYPE] NAME ( parameters ) do: body end`, as a function of the program or a method of a class.
     class FunctionParser
     {
     public:
@@ -379,12 +383,16 @@ namespace cuff
 
             p.consume(TokenType::FUNCTION, "expected 'func' keyword");
 
-            const Token nameTok = p.consumeName("expected function name after 'func'");
-            if (owner.isMethod && nameTok.value == "init" && isAsync)
-                throw SyntaxError(ErrorCode::UnexpectedToken, "a constructor cannot be 'async'", nameTok.location,
-                                  "the object has to be complete when the call returns");
-
             FunctionDecl decl;
+            const bool typed = TypeParser::atType(p) && isNameToken(p.peek(1));
+            if (typed)
+                decl.returnType = TypeParser::parse(p);
+            const Token nameTok = p.consumeName("expected function name after 'func'");
+            if (owner.isMethod && nameTok.value == "init" && (isAsync || typed))
+                throw SyntaxError(ErrorCode::UnexpectedToken, isAsync ? "a constructor cannot be 'async'" : "a constructor has no return type",
+                                  isAsync ? nameTok.location : decl.returnType.loc,
+                                  isAsync ? "the object has to be complete when the call returns" : "what its call gives is the object: write `func init(...) do:`");
+
             decl.isAsync = isAsync;
             decl.isPure = isPure;
             decl.isPrivate = owner.isPrivate;
@@ -395,8 +403,11 @@ namespace cuff
             decl.nameLoc = nameTok.location;
             decl.source = p.source;
 
+            if (p.ctx.blockDepth > 0 && !owner.isMethod)
+                p.blockFunctions.push_back(decl.nameId);
             ContextGuard guard(p);
             FunctionNames names(p.declared);
+            p.ctx.inFunction = true;
             p.ctx.inMethod = owner.isMethod;
             p.ctx.hasParent = owner.isMethod && owner.classHasParent;
             p.ctx.withDepth = 0;
@@ -409,11 +420,13 @@ namespace cuff
                     parseParam(p, decl);
             }
             p.consumeClosing(TokenType::RPAREN, "expected ')' to close parameter list");
+            if (!p.check(TokenType::DO) && !p.atStatementEnd()) // `-> number`, `: number` or `number`
+                p.failUnexpected("expected 'do' keyword for function body", "the type that a function returns stands before its name: `func number " + decl.name + "(...) do:`");
 
             decl.body = BodyParser::parseBlock(p, "keyword for function body");
             closeBlock(p, "function", loc);
 
-            return std::make_unique<Stmt>(StmtKind::FunctionDecl, std::move(decl));
+            return std::make_unique<Stmt>(StmtKind::FunctionDecl, std::make_unique<FunctionDecl>(std::move(decl)));
         }
 
     private:
@@ -495,7 +508,7 @@ namespace cuff
             --p.ctx.blockDepth;
 
             closeBlock(p, "class", loc);
-            return std::make_unique<Stmt>(StmtKind::ClassDecl, std::move(decl));
+            return std::make_unique<Stmt>(StmtKind::ClassDecl, std::make_unique<ClassDecl>(std::move(decl)));
         }
 
     private:
@@ -653,7 +666,7 @@ namespace cuff
             loop.body = BodyParser::parseBlock(p, after);
             closeBlock(p, "loop", loc);
 
-            return std::make_unique<Stmt>(StmtKind::LoopStmt, std::move(loop));
+            return std::make_unique<Stmt>(StmtKind::LoopStmt, std::make_unique<LoopStmt>(std::move(loop)));
         }
 
     private:
@@ -661,7 +674,6 @@ namespace cuff
         static void parseVariable(ParserCore &p, LoopStmt &loop)
         {
             const Token typeTok = p.current();
-            loop.typeLoc = typeTok.location;
             loop.varType = DeclarationParser::parseDeclaredType(p);
             DeclarationParser::requireName(p, typeTok, loop.kind == LoopStmt::LoopKind::Repeat ? "loop repeat number i = 1 ~ 3 do:" : "loop each str item in items do:");
             const Token var = p.consumeName("expected the name of the loop variable after its type");
@@ -732,6 +744,7 @@ namespace cuff
                     if (!isWordLikeToken(p.current()))
                         throw SyntaxError("expected library name after 'DLC:'", p.current().location);
                     use.dlcs.push_back({p.current().value, nameLoc});
+                    p.libraries.push_back(p.current().value);
                     p.advance();
 
                     const SourceLocation commaLoc = p.current().location;
@@ -760,7 +773,9 @@ namespace cuff
                 throw SyntaxError("expected module name after 'use'", p.current().location);
             }
 
-            p.consume(TokenType::FROM, "expected 'from' after the name of the module");
+            if (!p.match(TokenType::FROM))
+                p.failUnexpected("expected 'from' after the name of the module",
+                                 "write `use DLC:" + moduleName + "` for a library, or `use " + moduleName + " from ./folder` for a file");
 
             // Written as it is, up to the first space, so an `or_else` can follow; or as a text in quotes, which holds any name.
             const SourceLocation pathLoc = p.current().location;
@@ -790,6 +805,7 @@ namespace cuff
             use.name = moduleName;
             use.path = path;
             use.loc = loc;
+            (p.ctx.inFunction ? p.functionsLoadModules : p.loadsModule) = true;
 
             return std::make_unique<Stmt>(StmtKind::UseStmt, std::move(use));
         }
@@ -812,7 +828,6 @@ namespace cuff
             {
                 p.advance();
                 const Token typeTok = p.current();
-                orElse.typeLoc = typeTok.location;
                 orElse.errorType = DeclarationParser::parseDeclaredType(p);
                 DeclarationParser::requireName(p, typeTok, "or_else as Error e do:");
                 const Token name = p.consumeName("expected a name for the error after its type in 'or_else as'");
@@ -1042,8 +1057,11 @@ namespace cuff
                 if (stmt)
                 {
                     if (stmt->kind == StmtKind::FunctionDecl)
-                        declareFunction(*std::get_if<FunctionDecl>(&stmt->data));
+                        declareFunction(stmt->apart<FunctionDecl>());
                     program->statements.push_back(std::move(stmt));
+                    if (core_.loadsModule)
+                        program->afterModules = program->statements.size();
+                    core_.loadsModule = false;
                 }
 
                 core_.skipNewlines();
@@ -1051,6 +1069,9 @@ namespace cuff
 
             const DeclaredNames &names = core_.declared;
             program->declaredNames.assign(names.list.begin() + static_cast<std::ptrdiff_t>(names.earlier), names.list.end());
+            program->libraries = std::move(core_.libraries);
+            program->blockFunctions = std::move(core_.blockFunctions);
+            program->functionsLoadModules = core_.functionsLoadModules;
             return program;
         }
 

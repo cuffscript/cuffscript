@@ -56,8 +56,9 @@ namespace cuff::cli
 
         // Runs a .cuff file in the current session, exactly the way cuffc runs
         // a script. Used for the startup file and for ':load'. Never throws.
-        // Returns whether the file was read and ran without an error.
-        bool loadFile(const std::string &pathUtf8)
+        // Returns whether the file was read and ran without an error. `last`: no entry follows that could declare what
+        // the file only uses (Engine::run).
+        bool loadFile(const std::string &pathUtf8, bool last = false)
         {
             std::string source, ioError;
             if (!platform::readFile(pathUtf8, cuff::limits::kMaxSourceBytes, source, ioError))
@@ -70,7 +71,7 @@ namespace cuff::cli
                 printShellError("File is too large (limit " + cuff::limits::formatBytes(cuff::limits::kMaxSourceBytes) + ")");
                 return false;
             }
-            return executeSource(source, platform::parentDirectory(pathUtf8));
+            return executeSource(source, platform::parentDirectory(pathUtf8), last);
         }
 
         // The process exit status: an interactive session always ends with 0, and a
@@ -86,7 +87,7 @@ namespace cuff::cli
 
             bool ok = true;
             if (!opts_.startupFile.empty())
-                ok = loadFile(opts_.startupFile);
+                ok = loadFile(opts_.startupFile, !interactive);
             if (exited_)
                 return exitStatus_;
 
@@ -153,17 +154,17 @@ namespace cuff::cli
                 printShellError("Input is too large (limit " + cuff::limits::formatBytes(cuff::limits::kMaxSourceBytes) + ")");
                 return false;
             }
-            return executeSource(source, scriptDir_);
+            return executeSource(source, scriptDir_, true);
         }
 
         // ---- execution -------------------------------------------------------
 
-        bool executeSource(const std::string &source, const std::string &dir)
+        bool executeSource(const std::string &source, const std::string &dir, bool last = false)
         {
             cuff::Engine::Outcome outcome;
             {
                 RunningGuard running;
-                outcome = session_.run(source, dir);
+                outcome = session_.run(source, dir, last);
             }
             if (!outcome.success)
                 printEngineError(outcome.error);

@@ -20,6 +20,8 @@ the engine's own report, in the same form `cuffc` prints.
 
 The entries of a session are one program, run a piece at a time: an entry uses the variables, functions and classes the entries before it declared, and the rules are the engine's, as in one file. So a name is declared once: an entry that declares again a function, a class or a top-level variable that an earlier entry declared is an error (`E2-010` for a function or a variable, `E4-038` for a class), and nothing of that entry runs. Give the variable a new value with `x = ...` instead, choose another name, or start again with `:reset`. A variable whose declaration never ran (its entry failed before that line) is not declared, and a later entry may declare it.
 
+Each entry is [checked](check.md) before it runs, and one with a mistake does nothing. A function may use a name that a later entry declares.
+
 A class declared in the shell stays for the rest of the session, like a function, and so do the objects made from it.
 
 ## Options
@@ -37,6 +39,7 @@ Usage: cuffsh [options] [file.cuff [arguments...]]
   --root <dir>           let 'use ... from' and DLC:filesystem reach anywhere under <dir>
   --max-steps <n>        stop after <n> loop iterations + function calls (0 = unlimited)
   --timeout <ms>         stop after <ms> milliseconds of run time (0 = unlimited)
+  --no-check             run without looking for mistakes first
   --no-network           switch DLC:network off (calls into it raise E5-005)
   --allow-private-network
                          let DLC:network reach addresses that are not public (loopback, LAN, ...)

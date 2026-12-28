@@ -35,9 +35,17 @@ namespace
 
     bool contains(const std::string &hay, const std::string &needle) { return hay.find(needle) != std::string::npos; }
 
+    // Without the check before the run, which would find most of these mistakes first: here they are to happen.
+    Engine::Options unchecked()
+    {
+        Engine::Options options;
+        options.check = false;
+        return options;
+    }
+
     Engine::Outcome runSource(const std::string &src)
     {
-        return Engine::execute(src, ".", Engine::Options());
+        return Engine::execute(src, ".", unchecked());
     }
 
     // Whether the report draws this source line, numbered, with these marks (the padding and the "^"s) under it:
@@ -149,6 +157,40 @@ int main()
     // Zero-width combining marks add no column: "e" + U+0301 draws as one character.
     expectSnippet("combining mark", "print(\"e\xCC\x81\" +)\n",
                   "print(\"e\xCC\x81\" +)", "           ^");
+
+    // Of a very long line the part around the error is shown, cut between characters, and the mark is under the place
+    // wherever in the line it is.
+    {
+        std::string text;
+        for (int k = 0; k < 400; ++k)
+            text += std::to_string(k) + (k % 7 == 0 ? "\xEC\x95\x88" : k % 11 == 0 ? "e\xCC\x81" : "a"); // no part is there twice
+        const auto startsCharacter = [](const std::string &t, size_t i) { return i == t.size() || (static_cast<unsigned char>(t[i]) & 0xC0) != 0x80; };
+        bool fits = true;
+        for (size_t at = 0; at <= text.size(); ++at)
+        {
+            if (!startsCharacter(text, at))
+                continue;
+            cuff::SourceLocation loc;
+            loc.line = 2;
+            loc.offset = static_cast<int>(at) + 1;
+            cuff::Snippet s;
+            const bool drawn = cuff::buildSnippet("\n" + text + "\r\nend", loc, s);
+            const size_t begin = s.text.rfind("...", 3) == 0 ? 3 : 0;
+            const size_t end = s.text.size() - (s.text.size() > 3 && s.text.compare(s.text.size() - 3, 3, "...") == 0 ? 3 : 0);
+            const std::string part = s.text.substr(begin, end - begin);
+            const size_t from = text.find(part);
+            fits = fits && drawn && s.line == 2 && part.size() >= 297 && part.size() <= 306 && from != std::string::npos &&
+                   at >= from && at <= from + part.size() && startsCharacter(text, from) && startsCharacter(text, from + part.size()) &&
+                   (from > 0) == (begin == 3) && (from + part.size() < text.size()) == (end < s.text.size());
+        }
+        check(fits, "a long line is cut around every place in it");
+        cuff::SourceLocation loc;
+        loc.line = 1;
+        loc.offset = 1000;
+        cuff::Snippet s;
+        cuff::buildSnippet(std::string(1000, ' ') + "nope" + std::string(1000, ' '), loc, s);
+        check(s.pad.size() == 153 && s.marks == "^^^^" && s.text.compare(s.pad.size(), 4, "nope") == 0, "the mark of a long line is under its place");
+    }
 
     // A tab in front of the error is copied into the caret line, so the two stay aligned whatever the tab stops.
     expectSnippet("tab indentation", "if 1 is 1 do:\n\tprint(1/0)\nend\n",
@@ -339,7 +381,7 @@ int main()
         TempDir dir;
         dir.write("lib/boom.cuff", "func boom(any n) do:\n    number pad = 1\n    return n / 0\nend\n");
         const std::string main = "number a = 1\nnumber b = 2\nuse boom from ./lib\nprint(boom(5))\n";
-        auto r = Engine::execute(main, dir.path.string());
+        auto r = Engine::execute(main, dir.path.string(), unchecked());
         check(!r.success && contains(r.error, "Runtime Error in './lib/boom.cuff' at line 3, column 14") &&
                   contains(r.error, " |     return n / 0\n"),
               "an error inside a module's function is drawn from the module:\n" + r.error);
@@ -348,12 +390,12 @@ int main()
               "...whose call is in the backtrace:\n" + r.error);
 
         dir.write("lib/top.cuff", "note: one\nnote: two\nnumber t = 1 / 0\n");
-        r = Engine::execute("use top from ./lib\n", dir.path.string());
+        r = Engine::execute("use top from ./lib\n", dir.path.string(), unchecked());
         check(!r.success && contains(r.error, "in './lib/top.cuff' at line 3") && contains(r.error, " | number t = 1 / 0\n"),
               "an error in a module's top-level code is drawn from the module:\n" + r.error);
 
         dir.write("lib/bad.cuff", "number z = 1 +\nprint(1)\n");
-        r = Engine::execute("use bad from ./lib\n", dir.path.string());
+        r = Engine::execute("use bad from ./lib\n", dir.path.string(), unchecked());
         check(!r.success && contains(r.error, "[E5-002]") && hasSnippet(r.error, "use bad from ./lib", "^^^") &&
                   contains(r.error, "in './lib/bad.cuff' [E2-001] at line 1, column 15:") &&
                   contains(r.error, " | number z = 1 +\n"),
@@ -363,7 +405,7 @@ int main()
     // A function declared by an earlier piece of an Engine fails while a later piece runs: it is drawn from the
     // piece that declared it, which is what the interactive shell relies on.
     {
-        cuff::Engine session;
+        cuff::Engine session(unchecked());
         auto first = session.run("func half(any n) do:\n    number pad = 1\n    return n / 0\nend\n");
         check(first.success, "declaring the function works:\n" + first.error);
         auto second = session.run("print(half(2))\n");
@@ -378,7 +420,7 @@ int main()
     // parameter's default value, a loop control word with no loop around it, the default value of a class's field,
     // a to_str that print runs, a call that was queued. None of them shows the line that made the call.
     {
-        cuff::Engine session;
+        cuff::Engine session(unchecked());
         auto first = session.run("note: declarations only\n"
                                  "func scaled(number n, number by = 1 / 0) do:\n    return n * by\nend\n"
                                  "func escape() do:\n    stop\nend\n"
@@ -423,11 +465,11 @@ int main()
         TempDir dir;
         dir.write("lib/tools.cuff", "note: a module\nfunc padded(str text, number width = 10 / 0) do:\n    return text\nend\n"
                                     "func leave() do:\n    skip\nend\n");
-        auto r = Engine::execute("use tools from ./lib\nprint(padded(\"x\"))\n", dir.path.string());
+        auto r = Engine::execute("use tools from ./lib\nprint(padded(\"x\"))\n", dir.path.string(), unchecked());
         check(!r.success && contains(r.error, "in './lib/tools.cuff' at line 2") &&
                   contains(r.error, " | func padded(str text, number width = 10 / 0) do:\n") && !contains(r.error, "| print(padded"),
               "a default value's error in a module's function is drawn from the module:\n" + r.error);
-        r = Engine::execute("use tools from ./lib\nnote: pad\nnote: pad\nnote: pad\nnote: pad\nleave()\n", dir.path.string());
+        r = Engine::execute("use tools from ./lib\nnote: pad\nnote: pad\nnote: pad\nnote: pad\nleave()\n", dir.path.string(), unchecked());
         check(!r.success && contains(r.error, "in './lib/tools.cuff' at line 6") && contains(r.error, " |     skip\n") && !contains(r.error, "| leave()"),
               "'skip' outside a loop in a module's function is drawn from the module:\n" + r.error);
     }
@@ -435,7 +477,7 @@ int main()
     // ---- a failed async job drops the rest of the queue ------------------------------------------------------
 
     {
-        cuff::Engine session;
+        cuff::Engine session(unchecked());
         auto first = session.run("async func a() do:\n    print(\"A\")\nend\n"
                                  "async func b() do:\n    number z = 1 / 0\nend\n"
                                  "async func c() do:\n    print(\"C ran\")\nend\n"

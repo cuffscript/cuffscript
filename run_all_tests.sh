@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Builds cuffc, cuffsh and cufffmt and runs every test suite (docs/contributing/testing.md).
-#   bash run_all_tests.sh [engine] [coverage] [shell] [formatter] [sandbox] [patterns] [libraries] [depth] [docs] [macos]      # no name: all of them
+#   bash run_all_tests.sh [engine] [coverage] [shell] [formatter] [sandbox] [patterns] [libraries] [check] [depth] [docs] [macos]      # no name: all of them
 # PYTHON names the Python to use; without it, .venv/bin/python when it exists, then python3.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-ALL="engine coverage shell formatter sandbox patterns libraries depth docs macos"
+ALL="engine coverage shell formatter sandbox patterns libraries check depth docs macos"
 WANTED="${*:-$ALL}"
 for name in $WANTED; do
     case " $ALL " in
@@ -42,6 +42,7 @@ run_one() {
     sandbox) "$PYTHON" tests/sandbox_fuzz.py ./cuffc ;;
     patterns) "$PYTHON" tests/regex_fuzz.py ./cuffc ;;
     libraries) "$PYTHON" tests/library_fuzz.py ./cuffc ;;
+    check) "$PYTHON" tests/check_fuzz.py ./cuffc ;;
     depth) "$PYTHON" tests/depth.py ./cuffc ;;
     docs) "$PYTHON" tools/docs.py check --require-binaries ;;
     macos) "$PYTHON" tests/macos/compile.py ;;

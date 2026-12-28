@@ -31,7 +31,7 @@ or_else        = "or_else" [ "as" type NAME ] "do" ":" body "end" ;
 ```
 
 An `or_else` follows the statement it protects, on the same line for a simple statement and after the closing `end` for a block. The handler is a block of its own and has its own
-`end`. A statement may be followed by only one `or_else`. `as type NAME` gives the handler the [error object](classes.md#errors-are-objects) in a variable of that name and type. A statement ends at the end of its line: two statements on one line are a syntax error.
+`end`. A statement may be followed by only one `or_else`. `as type NAME` gives the handler the [error object](classes.md#errors-are-objects) in a variable of that name, for the errors of that type. A statement ends at the end of its line: two statements on one line are a syntax error.
 
 ## Statements
 
@@ -60,7 +60,7 @@ fail           = "fail" expression ;
 await_statement = "await" postfix ;
 ```
 
-- `declaration`: the type is required, and a constant's name must be written in capitals (checked when the statement runs). A type name is read as a type only where a type may stand (the start of a declaration, a parameter list, a field, `loop repeat`, `loop each` and `or_else as`); everywhere else the same word is an ordinary name. A name that the same function has already declared is a syntax error (`E2-010`; [language reference](language.md#31-declaring-a-variable)).
+- `declaration`: the type is required, and a constant's name must be written in capitals (checked when the statement runs). A type name is read as a type only where a type may stand (the start of a declaration, a parameter list, the return type of a function, a field, `loop repeat`, `loop each` and `or_else as`); everywhere else the same word is an ordinary name. A name that the same function has already declared is a syntax error (`E2-010`; [language reference](language.md#31-declaring-a-variable)).
 - A statement that starts with a type word, a name and `=` is a declaration; one that starts with a name, `self` or `.` and has a `=` outside brackets before the end of its line is an assignment.
 - `place` is a spot that holds a value: a variable, a list item, a map entry or a field, to any depth. An assignment, `add` and `remove` all take one, so `add 5 to grid[1]` adds to the inner list and `self.items[2] = 0` changes an item of a field. A slice or the result of a call is not a place. `.NAME` is a member of the object of the innermost [`with` block](classes.md#the-with-block).
 - `remove at expression from place` removes by position; `remove expression from place` removes by value (or, from a map, by key).
@@ -84,7 +84,7 @@ loop           = "loop" "repeat" type NAME "=" expression "~" expression "do" ":
 
 with           = "with" expression "do" ":" body "end" ;
 
-function       = { "async" | "pure" } "func" NAME
+function       = { "async" | "pure" } "func" [ type ] NAME
                  "(" [ parameter { "," parameter } ] ")" "do" ":" body "end" ;
 
 parameter      = type NAME [ "=" expression ] ;
@@ -98,6 +98,7 @@ body           = { statement } ;
 
 - The body of an `if`, a loop, a `with`, a function, a class or an `or_else` may be written on the same line as its header (`if x is 1 do: print("one") end`). On the header's line a body is one statement or nothing: `func later() do: end`, `class Oops extends Error do: end`, `if ready do: else do: print("not yet") end`.
 - The words `async` and `pure` can appear in any order before `func`, each at most once. `private` may only appear in front of a member of a class.
+- A `type` before the name of a function is what it [returns](language.md#63-returning-values): `func number area(number w, number h) do:`. A type word directly before the `(` is the function's name. The method `init` takes no type.
 - A parameter is a type followed by its name (`list items`), and `any` takes every value. A parameter with a default is written `type NAME = expression`; the parameters without one come first.
 - A class contains fields and methods only, and appears only at the top level of a program or a module. A function is not declared inside another function or a method.
 - Two functions of one name at the top level of one text are a syntax error (`E2-010`). Two classes of one name are `E4-038`, reported before the program runs.

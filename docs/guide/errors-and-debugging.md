@@ -25,6 +25,25 @@ ERROR: [E4-006] Runtime Error at line 3, column 9
 
 An error is written to standard error, and `cuffc` exits with status 1.
 
+### Mistakes found before the program runs
+
+A report that says `Check Error` comes before the program has done anything: the engine looked it through first and found code that cannot work. All
+such mistakes are reported together:
+
+```text
+ERROR: [E4-001] Check Error at line 2, column 7
+  |
+2 | print(totl)
+  |       ^^^^ undefined variable 'totl'
+
+ERROR: [E4-010] Check Error at line 6, column 1
+  |
+6 | area(3)
+  | ^^^^ area() expects 2 argument(s), got 1
+```
+
+The codes and the messages are those of a run. [The check before a run](../reference/check.md) says what it finds, why it stays silent about the rest, and how to run a program without it.
+
 ### Where an incomplete statement is reported
 
 A statement that stops too early is reported on **its own line**, at the point where it ends, not on the line after:
@@ -153,6 +172,26 @@ end
 E4-006 at line 1: division by zero
 ```
 
+The type decides which errors the handler is for. `Error` takes them all; a class of your own takes only the errors of that class, and every other one goes on
+unchanged, so a handler for `NotFound` does not hide a division by zero:
+
+```cuff
+class NotFound extends Error do: end
+func str lookup(map book, str key) do:
+    if !contains(book, key) do:
+        fail NotFound(key + " is not in the book")
+    end
+    return book[key]
+end
+print(lookup({"ann": "12"}, "bob")) or_else as NotFound e do:
+    print(e.message)
+end
+```
+
+```output
+bob is not in the book
+```
+
 Use the code to decide what to do, and `fail err` inside the handler to pass an error you cannot deal with on to the caller. To raise an error of your own, write `fail "what went wrong"`, or `fail` an object of a class that `extends Error` to carry more details (see [errors are objects](../reference/classes.md#errors-are-objects)).
 
 Syntax errors (`E1-`, `E2-`), errors in the syntax of a pattern (`E3-0`) and resource-limit errors (`E6-`) cannot be caught: they
@@ -184,6 +223,7 @@ An error can also be *prevented*: check `length` before indexing, `map_has_key` 
 | [`E7-001`](../reference/errors.md#e7-001) | The program raised an error with `fail`. | Read the message it gave, and fix the condition that led to it, or catch it with `or_else`. |
 | [`E4-017`](../reference/errors.md#e4-017) | Recursion that went too deep. | Make sure the recursion has a base case. |
 | [`E4-020`](../reference/errors.md#e4-020) | The value does not have the type the variable was declared with. | Store a value of that type, or declare the variable `any`; a failed `find` or `match` gives `empty`, which only an `any` variable holds. |
+| [`E4-045`](../reference/errors.md#e4-045) | A function returned something else than the type before its name says, or nothing. | Return a value of that type on every way through the function, or change the type. |
 | [`E4-024`](../reference/errors.md#e4-024) | A position or count that is not a whole number, such as `list[1.5]`. | Round it first with `math_floor` or `math_round`. |
 | [`E4-025`](../reference/errors.md#e4-025) | A value of the right type that a function does not accept, such as `to_number("abc")` or `math_sqrt(-1)`. | Check the value first, or recover with `or_else`. |
 | [`E4-028`](../reference/errors.md#e4-028) | A network request that could not be completed. | The message says why (blocked address, no TLS, timeout). Catch it with `or_else`. |
@@ -195,6 +235,7 @@ An error can also be *prevented*: check `length` before indexing, `map_has_key` 
 ## Finding a bug
 
 - **Print what you have.** `print(type_of(x), x)` settles most questions about a value.
+- **Check without running.** `cuffc --check script.cuff` reports every mistake that can be seen in the text. Types help it: `func number total(list xs) do:` lets it follow what `total` gives.
 - **See how the program was read.** `cuffc --ast script.cuff` prints the tokens and the syntax tree instead of running
   the script.
 - **Bound a runaway program.** `--max-steps 100000` or `--timeout 2000` turns an endless loop into an error, so a

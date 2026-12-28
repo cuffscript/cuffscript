@@ -1,0 +1,5 @@
+note: The handler is for another kind of error, so the division by zero ends the program under its own code.
+class NotFound extends Error do: end
+print(1 / 0) or_else as NotFound e do:
+    print("never")
+end

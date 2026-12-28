@@ -29,6 +29,11 @@ measurements and the alternatives that were tried.
   the price of a second set of scope rules. [64]
 - **A function sees a global only after `global NAME`.** Reading one without it would make the line pointless for writing. [40]
 
+- **The type a function returns stands before its name,** as every type stands before the name it is about. An arrow or a second colon would be a new
+  frame for the same thing. It can be left out, as `any` can be written, because most small functions gain nothing by it. [100]
+- **A program is looked through before it runs, and only what is certain is reported.** A check that is sometimes wrong gets switched off, and one that is off by default finds
+  nothing for a beginner. A type that is not known is every type, so there is no annotation to write for the check's sake. [100]
+
 ### Operators and statements
 
 - **`is` compares, `matches` tests a pattern, `=` stores.** Each has one meaning. In 3.x `is` became a pattern test depending on what the text held.
@@ -69,9 +74,11 @@ measurements and the alternatives that were tried.
 - **In a `with` block a member is found before an outer variable.** The other way round, a new global could silently change an old block. [51]
 - **`Error` is an ordinary class, and engine errors are objects of it.** A program catches, extends and raises both in the same way. [52]
 - **A budget cannot be caught.** `or_else` does not stop `E6-001` and `E6-002`, so a script cannot swallow its own kill switch. [22]
+- **A handler takes the errors of its type and leaves the others as they are.** Handing it a wrong one and then complaining about the type hid the
+  error that had happened. [100]
 - **An error is drawn at the part that is wrong:** the argument, the index or the name, rather than the call or the statement. [61, 84]
 - **A hint is something that can be done.** It names the library a function is in or the `self.` a field lacks; where the engine does not know
-  what was meant, there is none. [95]
+  what was meant, there is none. Words that other languages have (`null`, `for`, `len`) are in one table, which every error about an unknown word asks. [95, 100]
 
 ### Tasks
 
@@ -115,8 +122,8 @@ measurements and the alternatives that were tried.
 
 ## The engine
 
-- **A register machine, compiled when first needed.** A variable is a register, so `total = total + i` is one instruction. A mistake is
-  reported when its line runs, as it was before there was a compiler. See [The bytecode machine](bytecode.md). [67]
+- **A register machine, compiled when first needed.** A variable is a register, so `total = total + i` is one instruction. What the compiler
+  notices is raised when its line runs; what can be said before the run is the check's to say. See [The bytecode machine](bytecode.md). [67]
 - **A call in a script is not a call in C++.** Recursion is bounded by the call depth limit alone, the same on every platform. [68]
 - **Errors are C++ exceptions, and nothing else is.** They cost nothing until one is thrown. `return` and `stop` are ordinary control flow. [13, 67]
 - **Nothing in the engine forces a frame pointer between a `throw` and its `catch`.** On Windows GCC describes the saved registers of such a

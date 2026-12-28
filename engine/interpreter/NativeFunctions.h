@@ -432,23 +432,6 @@ namespace cuff
         return table;
     }
 
-    // The library that has the function `name`, or null when none does.
-    CUFF_COLD inline const char *libraryOfFunction(const std::string &name)
-    {
-        const std::vector<DLCEntry> &libraries = dlcTable();
-        static const std::vector<NativeTable> functions = [&]
-        {
-            std::vector<NativeTable> tables(libraries.size());
-            for (size_t k = 0; k < tables.size(); ++k)
-                libraries[k].registerFn(tables[k], DLCOptions());
-            return tables;
-        }();
-        for (size_t k = 0; k < functions.size(); ++k)
-            if (functions[k].count(name))
-                return libraries[k].name;
-        return nullptr;
-    }
-
     // Whether `use DLC:<name>` can load `name` in this build.
     inline bool dlcInBuild(const char *name)
     {

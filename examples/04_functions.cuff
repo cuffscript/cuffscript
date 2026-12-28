@@ -44,13 +44,13 @@ print(counter)
 
 note: Without global the name is not visible, and the error can be caught.
 func peek() do:
-    return counter
+    number seen = counter or_else do:
+        print("counter is not visible here")
+        seen = -1
+    end
+    return seen
 end
-number seen = peek() or_else do:
-    print("counter is not visible here")
-    seen = -1
-end
-print(seen)
+print(peek())
 
 note: A pure function may not use globals or call functions that are not pure.
 pure func square(number n) do:

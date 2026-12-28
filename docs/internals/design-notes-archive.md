@@ -2926,3 +2926,42 @@ Milliseconds on Windows, start included, 6.13.1 and 6.14.0:
 **How it was checked.** The checking build (`CUFF_VM_CHECK`) has no lower limits for the ways above, so the whole suite goes through them. Programs written at random for this (places that share a value, parts that change the place or fail, loops that change the map they walk, lists used as queues) printed the same with this version, with the checking build and with a build
 that copies everything. Three mistakes made on purpose, a part's own text added to, a map that does not tell the loop, a list that waits although code runs, were found by them. The build that looks for cycles at nearly every step (`CUFF_CYCLE_STRESS`) showed that going through a list and a map by one generic function inside another cost the
 search a third of its time without optimization, enough to pass the ten seconds a test has; the search reads both as an array.
+
+## 100. v7.0.0: handlers by type, return types, and a check before the run
+
+**A handler that does not take the error.** `print(1 / 0) or_else as NotFound e do:` gave `E4-020`, "cannot assign an Error value to NotFound variable", with the hint to use `any`: the error that had happened was gone, and the hint led away from it. The type of a
+handler is now asked before the handler is entered. It stands in the handler table, so an error passes a handler that is not for it at the cost of a comparison, with its object not made and its place and backtrace untouched. A class that does not exist is still an
+error of the handler (`E4-031`), or a misspelt name would silently catch nothing.
+
+**Return types.** Four spellings were weighed. `func f(...) -> number` and `func f(...): number` bring a new sign or a new meaning for the colon, which ends a `do`. `func f(...) as number` reads well and makes `as` mean two things. `func number f(...)` is what a declaration, a parameter, a loop
+variable and a handler already are: a type and then the name. The parser needs one token more of lookahead, since a type word before a `(` is the function's own name. Writers of the other forms get the right one in the hint. An unchecked function is as it was: the compiler emits `ChkRet` only for a function with a type,
+and not where it can prove the value. The end of a body without a value is an error for every type but `empty`; giving `empty` silently would have made the declared type a promise that `find`-like code breaks without anyone noticing.
+
+Methods keep one freedom: a child may declare another return type than its parent. A rule against it would have to compare every pair of methods, and the check does without: it follows a method only where no class can have replaced it.
+
+**The check.** The engine raised every mistake when its line ran, so a misspelt name in the branch for a rare case was found by the first user who got there. What decided its shape:
+
+- *Certain or silent.* The usual type checkers ask for annotations until they understand. This one stays silent until it is sure, and the sets of kinds make that the default: nothing has to be marked as unknown.
+- *On by default, and it refuses.* A warning scrolls by, and the program then fails anyway.
+- *Values are left alone.* `1 / 0` is as certain as `"a" + 1`, but it is how a test or an example raises an error on purpose, and a check that starts to calculate has no natural end.
+- *Modules after they are loaded.* Reading them ahead would mean parsing files that the program may write itself first, and treating their names as unknown would switch the check off where it is needed most. Waiting for the last `use` costs only the statements above it, which run at once in any case. A module looked at by itself, as in the IDE, uses functions that the program or another module brings; trying the check on a real project of four files showed that at once.
+- *The interpreter's own errors.* A value of the wrong type is made and handed to the code that complains about it. There is one text for each mistake, and a report without a counterpart in the run cannot be written by accident.
+
+Of the 382 programs of the test suite and the examples, the check refused seven, six of them tests of the errors in question. In the documentation it found an example that assigned `empty` to a `number` in a handler which never ran.
+
+A program of 6,000 functions and 48,000 lines, start included, takes 61 ms to read and run without the check and 66 ms with it; for `print("hi")` the difference cannot be measured. `cuffc` for Windows grew by 60 KB, 2.6%. The first version grew it by 100: sorting the reports with `std::stable_sort` alone brought 35 KB of code that moves
+error objects about.
+
+**Holding the check to its word.** The first way was random programs in which every statement is reached, so that a refused program has to fail. It cannot say anything about code behind a condition. So the checking build notes what the check would refuse and lets the program run: an instruction that was refused and does its work is an internal error. That covers every program there is, whatever its flow.
+The last run of it, on 40,000 programs, found that `constant number PORT = ... or_else do: PORT = 80 end` was refused, though a constant whose declaration failed can be assigned to. Reading the code found what neither had: `global` in a handler, which holds for the rest of the call, was not seen by the code after it, and a method call with a leading dot inside `with` read an argument that is not there.
+
+**Words of other languages.** `constant PI = 3` was answered with the hint that `is` compares, `x += 1`, `null`, `len(x)`, `for` and `xs.push(1)` with none. The words are in one table with what to write instead, and an undefined function that ends the name of a library function (`max`, `join`) is told so.
+
+A word has its hint only where it can be meant that way: a variable called `text` or `size` that nothing declares is a forgotten declaration, and `None` or `break` is not.
+
+**The size of a statement.** A statement of the syntax tree holds its node in place, so each takes the room of the largest kind. That was the function, and the return type added 56 bytes to every `x = x + 1` of a program. Functions, classes and loops are held apart, and a statement takes 152 bytes where it took 240. A program of
+1.5 million statements needs 8% less memory than in 6.14.0, and reads faster by as much.
+
+**Reports of long lines.** A report showed its line whole. With one report for a program that was bearable; twenty of them, for a program that a tool wrote on a single line of a megabyte, are 40 MB of text. Of a line of more than 300 bytes the part around the place is shown.
+
+**How it was checked.** 9,000 random programs on each of four builds that take the machine's other routes, and 3,500 under the sanitizers, gave the same as the plain build. Of 3,000 without the new syntax, ten differed from 6.14.0, each in one line of a hint. Of 65,000 programs in which every line is reached, the check refused none that runs.

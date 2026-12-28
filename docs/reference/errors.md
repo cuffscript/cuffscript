@@ -21,6 +21,8 @@ In practice, malformed source found while tokenizing or parsing (a stray charact
 missing `end`, bad indentation) is reported as `E2-001`, and the message says what is wrong. The other `E1` and
 `E2` codes are, with a few exceptions, reserved numbers; the catalogue marks every code that nothing raises.
 
+Many of the `E4` errors are found before the program runs. Their report says `Check Error` where one of a run says `Runtime Error`; [the check before a run](check.md) lists them.
+
 ## Codes
 
 <!-- BEGIN GENERATED: error-table -->
@@ -124,6 +126,7 @@ _This table is generated from `engine/common/ErrorCodes.h` by `tools/docs.py`. C
 | <a id="e4-042"></a>`E4-042` | A function that the host program added reported a failure. | yes |
 | <a id="e4-043"></a>`E4-043` | A task waits for something that can no longer happen: every task is waiting. | yes |
 | <a id="e4-044"></a>`E4-044` | A part of the device that this device does not have, or that the host did not give (DLC:hardware). | yes |
+| <a id="e4-045"></a>`E4-045` | A function that returns a value of another type than it declares, or nothing. | yes |
 
 ### Module Errors
 
@@ -347,7 +350,7 @@ end
 await f()
 ```
 
-**E4-020.** A value does not have the type the variable, field, loop variable or `or_else` name was declared with: `number n = "x"`, or `n = "x"` after `number n = 1`. Store a value of the declared type, or declare the type the value really has; a variable that holds different types is declared `any`, and so is one that may hold the `empty` of a failed `find` or `match`, because `empty` is not a `str` or a `match`.
+**E4-020.** A value does not have the type the variable, field or loop variable was declared with: `number n = "x"`, or `n = "x"` after `number n = 1`. The [check before a run](check.md) also reports a handler for a type that no error has, such as `or_else as number e`. Store a value of the declared type, or declare the type the value really has; a variable that holds different types is declared `any`, and so is one that may hold the `empty` of a failed `find` or `match`, because `empty` is not a `str` or a `match`.
 
 ```cuff error E4-020
 number n = "x"
@@ -547,6 +550,17 @@ print(await tasks[1])
 ```cuff error E4-044
 use DLC:hardware
 hw_led(0, true)
+```
+
+**E4-045.** A function that [declares what it returns](language.md#63-returning-values) returned a value of another type, or ended without a value. The error is at the value, or at the function's name when its body ended. Return a value of that type on every way through the function, or change the type: `any` for a function that gives different types, `empty` for one that gives nothing.
+
+```cuff error E4-045
+func number price(str name) do:
+    if name is "tea" do:
+        return 3
+    end
+end
+print(price("milk"))
 ```
 
 ### Modules and libraries

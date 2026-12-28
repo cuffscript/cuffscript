@@ -1,0 +1,88 @@
+note: `func TYPE NAME(...)` says what a function gives. Every `return` is checked, and so is the end of the body.
+use DLC:list
+
+func number area(number width, number height = 1) do: return width * height end
+func str label(any value) do:
+    if value is empty do: return "nothing" end
+    return "<" + to_str(value) + ">"
+end
+func boolean even(number n) do: return n % 2 is 0 end
+func list pair(any a, any b) do: return [a, b] end
+func map entry(str key, any value) do: return {key: value} end
+func match first_word(str text) do: return match(text, p"[let]+") end
+func pattern digits(number n) do: return pattern(f"[num]{n}") end
+func any anything(number n) do: return pair(1, "a")[n] end
+func empty note_down(list book, str line) do:
+    if line is "" do: return end
+    add line to book
+end
+func empty nothing() do: return empty end
+
+print(area(3, 4), area(5), label(empty), label(7), even(4), pair(1, "b"), entry("k", 2))
+print(first_word("hello world"), digits(3), anything(1), anything(2), nothing())
+list book = []
+note_down(book, "one")
+note_down(book, "")
+print(book, note_down(book, "two"), book)
+
+note: a function without a type gives anything, and one may have the name of a type
+func number() do: return "a function called number" end
+func str str() do: return "one called str" end
+print(number(), str())
+
+note: a class accepts its children
+class Shape do:
+    str name = "shape"
+    func number size() do: return 0 end
+    func Shape bigger() do: return self end
+    private func str secret() do: return "s" end
+    func str tell() do: return self.name + self.secret() end
+    pure func number twice(number n) do: return n * 2 end
+    async func str later() do: return self.name end
+end
+class Square extends Shape do:
+    number side = 2
+    func number size() do: return self.side ** 2 end
+    func Shape bigger() do:
+        self.side = self.side * 2
+        return self
+    end
+end
+func Shape make(boolean square) do:
+    if square do: return Square() end
+    return Shape()
+end
+func object any_object() do: return make(false) end
+Shape s = make(true)
+print(s.size(), s.bigger().size(), make(false).size(), s.tell(), s.twice(4), await s.later(), type_of(any_object()))
+
+note: an async function declares what `await` gives; the call itself gives a Task
+async func number slow(number n) do: return n + 1 end
+Task task = slow(1)
+print(await task, await slow(2), type_of(slow(3)))
+
+note: what does not fit is an error at the value, or at the name of a function that ends without one
+func number wrong(any value) do: return value end
+func number forgets(boolean give) do:
+    if give do: return 1 end
+end
+func Square narrow(any value) do: return value end
+print(wrong(1), forgets(true), type_of(narrow(Square())))
+wrong("x") or_else as Error e do: print(e.code, e.message, e.line, e.column) end
+wrong(empty) or_else as Error e do: print(e.code, e.message) end
+forgets(false) or_else as Error e do: print(e.code, e.message, e.line, e.column) end
+narrow(Shape()) or_else as Error e do: print(e.code, e.message) end
+
+note: a `return` whose value fails can have a handler of its own, which returns another
+func number parse(str text) do:
+    return to_number(text) or_else do: return -1 end
+end
+print(parse("12"), parse("x"))
+
+note: recursion, and a default value
+func number fact(number n) do:
+    if n < 2 do: return 1 end
+    return n * fact(n - 1)
+end
+func number total(list xs = [fact(3), fact(4)]) do: return list_sum(xs) end
+print(fact(10), total(), total([1]))

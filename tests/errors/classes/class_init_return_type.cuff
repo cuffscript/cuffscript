@@ -1,0 +1,3 @@
+class A do:
+    func number init() do: end
+end

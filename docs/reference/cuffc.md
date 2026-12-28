@@ -11,6 +11,7 @@ cuffc hello.cuff                      # run a file
 echo 'print(1 + 1)' | cuffc           # read the script from standard input
 cuffc --max-steps 1000000 --timeout 2000 job.cuff
 cuffc --no-network --no-filesystem untrusted.cuff
+cuffc --check hello.cuff              # look for mistakes, without running it
 cuffc --ast hello.cuff                # show how the program was understood, without running it
 cuffc --bytecode hello.cuff           # run it, showing the bytecode each part is compiled to
 cuffc rename.cuff photos --dry-run    # args() gives the script ["photos", "--dry-run"]
@@ -29,12 +30,14 @@ Usage: cuffc [options] [script.cuff [arguments...]]
   arguments...           given to the script as args(): every word after the script,
                          even one that starts with -
   --ast                  print tokens + AST instead of running the script
+  --check                look the script through as before a run, and do not run it
   --bytecode             run the script, printing each piece of bytecode as it is compiled
   -h, --help             show this help and exit
   --version              show the version and exit
   --root <dir>           let 'use ... from' and DLC:filesystem reach anywhere under <dir>
   --max-steps <n>        stop after <n> loop iterations + function calls (0 = unlimited)
   --timeout <ms>         stop after <ms> milliseconds of run time (0 = unlimited)
+  --no-check             run without looking for mistakes first
   --no-network           switch DLC:network off (calls into it raise E5-005)
   --allow-private-network
                          let DLC:network reach addresses that are not public (loopback, LAN, ...)
@@ -51,10 +54,12 @@ By default modules may be loaded from the script's own directory only.
 | Option | What it does |
 | :--- | :--- |
 | `--ast` | Prints what the program was made of and does not run it: the raw tokens, the tokens after the lexer, the syntax tree, then `PARSE SUCCESS`. A program with a syntax error prints the error instead and exits with status 1. `--tokens` and `--debug` are older spellings of the same option. |
+| `--check` | Looks the script through as [before a run](check.md) and does not run it: nothing is printed when all is well, and every mistake is reported otherwise. Modules are not loaded. |
 | `--bytecode` | Runs the script and prints each piece of bytecode at the moment the engine compiles it: a top-level statement just before it runs, a function when it is first called, the default value of a field when the first object of its class is made. The listing goes to standard output, in order with what the program prints. [The bytecode machine](../internals/bytecode.md) explains how to read it. |
 | `--root <dir>` | The folder that `use ... from` and [`DLC:filesystem`](dlc/filesystem.md) may reach. Without it they are confined to the folder of the script. See [Modules](../guide/modules.md). |
 | `--max-steps <n>` | Stops the program with `E6-001` when the number of loop iterations plus calls of the program's own functions reaches `n`. Calls of library functions, `print` included, are not counted. `0` means unlimited, which is also the default. |
 | `--timeout <ms>` | Stops the program with `E6-002` when it has been running for `<ms>` milliseconds of real time, measured with a steady clock that the system clock cannot move. `0` means unlimited, which is also the default. |
+| `--no-check` | Runs the script without [the check](check.md) that comes first. |
 | `--no-network` | Switches [`DLC:network`](dlc/network.md) off: every call into it raises `E5-005`. |
 | `--allow-private-network` | Lets `DLC:network` reach the addresses that are not on the public internet, which it refuses by default: loopback, private and link-local addresses and the other ranges that [its reference](dlc/network.md#errors) lists. |
 | `--no-filesystem` | Switches [`DLC:filesystem`](dlc/filesystem.md) off in the same way. |
@@ -65,7 +70,7 @@ By default modules may be loaded from the script's own directory only.
 A number given to `--max-steps` or `--timeout` must be a non-negative decimal integer: a sign, a space, trailing text or a value that is too large is a command-line error.
 
 An option that `cuffc` does not know is an error (exit status 2), and so is an option that needs a value and has none,
-or a malformed value. The engine options (`--root`, `--max-steps`, `--timeout`, `--no-network`, `--allow-private-network`, `--no-filesystem`, `--allow-read`, `--allow-write`, `--hardware`) are shared with
+or a malformed value. The engine options (`--root`, `--max-steps`, `--timeout`, `--no-check`, `--no-network`, `--allow-private-network`, `--no-filesystem`, `--allow-read`, `--allow-write`, `--hardware`) are shared with
 [`cuffsh`](cuffsh.md): both programs read them with the same code, so they mean the same thing in both, and a host that embeds the engine can read them with
 `parseEngineOption` ([C++ API](cpp-api.md#command-line-options)).
 
@@ -91,8 +96,8 @@ give it as a file.
 
 | Status | Meaning |
 | ---: | :--- |
-| 0 | The script ran to the end (or `--help` was asked for, or `--ast` parsed the program). |
-| 1 | The script failed with an error (any error code, including a budget running out), the file could not be read, or the output could not be written (a full disk). |
+| 0 | The script ran to the end (or `--help` was asked for, or `--ast` parsed the program, or `--check` found nothing). |
+| 1 | The script failed with an error (any error code, including a budget running out), `--check` found a mistake, the file could not be read, or the output could not be written (a full disk). |
 | 2 | The command line was wrong. |
 | any | The script called [`exit(status)`](builtins.md#arguments-exit-and-assert): `cuffc` ends with that status, from 0 to 255, and prints nothing of its own. |
 

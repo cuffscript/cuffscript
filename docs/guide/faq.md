@@ -103,6 +103,9 @@ print(grid)
 
 **Can I return several values?** Return a list or a map: `return [low, high]`.
 
+**Do I have to write types?** A variable always has one, and `any` holds everything. The type of a parameter and of what a function returns is optional: `func number area(number width, number height) do:`. What is written is held to, and the more there is of it, the more the
+[check before a run](../reference/check.md) can find. See [types](../reference/language.md#2-types-and-values).
+
 **Can I pass a function to another function?** No. A function is not a value, so there is nothing to store in a variable or hand to a call, and there are no closures. A function can call other functions by name.
 
 **What is `empty`?** The value that means "nothing": the result of `find` when there is no match, of a function that returns nothing, and of `null` in JSON. Test for it with `is empty`.
@@ -131,6 +134,8 @@ end
 **Can I pass a method to another function?** No. Methods, like functions, are not values: `player.sayhello` without parentheses is an error. Pass the object and call the method inside.
 
 ## Errors
+
+**Why does my program print nothing, only an error on its last line?** The report says `Check Error`: the program was looked through before it started, and that line cannot work whenever it is reached. Correct it, or run the program as far as it goes with `cuffc --no-check`. See [the check before a run](../reference/check.md).
 
 **Why does my async function not run where I call it?** A call without `await` starts a task, which runs when the program waits for something or reaches its end. Write `await f()` to run it there and then, or keep the `Task` it gives and `await` that when you need the result. See [tasks](../reference/language.md#65-asynchronous-functions-and-tasks).
 

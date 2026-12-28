@@ -79,7 +79,7 @@ namespace cuff::bc
                     compileStmt(stmt);
                     emit(Op::RetNil);
                 });
-            p.line = static_cast<uint32_t>(std::visit([](const auto &n) { return n.loc.line; }, stmt.data));
+            p.line = static_cast<uint32_t>(stmt.location().line);
         }
 
         void compileThunk(const Expr &expr, const SourceRef &source, Proto &p)
@@ -670,7 +670,7 @@ namespace cuff::bc
             }
             case StmtKind::LoopStmt:
             {
-                const auto &l = *std::get_if<LoopStmt>(&stmt.data);
+                const auto &l = stmt.apart<LoopStmt>();
                 guard(l.loc);
                 if (l.kind != LoopStmt::LoopKind::While)
                     addSite(scope, l.repeatVarId, makeMeta(typeCode(l.varType), false), false, true);
@@ -1158,27 +1158,6 @@ namespace cuff::bc
 
         // ---- expressions -------------------------------------------------------------------------------------------
 
-        static const Expr *spineOperand(const Expr &e)
-        {
-            switch (e.kind)
-            {
-            case ExprKind::BinaryOp:
-                return std::get_if<BinaryOp>(&e.data)->left.get();
-            case ExprKind::IndexAccess:
-                return std::get_if<IndexAccess>(&e.data)->target.get();
-            case ExprKind::SliceAccess:
-                return std::get_if<SliceAccess>(&e.data)->target.get();
-            case ExprKind::Member:
-                return std::get_if<MemberAccess>(&e.data)->target.get();
-            case ExprKind::MethodCall:
-                return std::get_if<MethodCall>(&e.data)->target.get();
-            case ExprKind::Isa:
-                return std::get_if<IsaExpr>(&e.data)->target.get();
-            default:
-                return nullptr;
-            }
-        }
-
         static SourceLocation locOf(const Expr &e)
         {
             return e.location();
@@ -1213,19 +1192,19 @@ namespace cuff::bc
         // from its first operand outwards in a loop, not by recursion.
         Operand gen(const Expr &e, int32_t dst)
         {
-            const Expr *first = spineOperand(e);
+            const Expr *first = leftOperand(e);
             if (!first)
                 return genLeaf(e, dst);
             guard(locOf(e));
             const uint32_t mark = top_;
-            if (!spineOperand(*first))
+            if (!leftOperand(*first))
             {
                 const Operand left = gen(*first, kNoCell);
                 return genStep(e, left, dst, mark);
             }
             std::vector<const Expr *> chain;
             const Expr *node = &e;
-            while (const Expr *next = spineOperand(*node))
+            while (const Expr *next = leftOperand(*node))
             {
                 chain.push_back(node);
                 node = next;
@@ -1961,7 +1940,7 @@ namespace cuff::bc
                 break;
             }
             case StmtKind::FunctionDecl:
-                emit(Op::DefFunc, 0, 0, 0, 0, std::get_if<FunctionDecl>(&stmt.data));
+                emit(Op::DefFunc, 0, 0, 0, 0, &stmt.apart<FunctionDecl>());
                 break;
             case StmtKind::ClassDecl:
                 break;
@@ -1969,7 +1948,7 @@ namespace cuff::bc
                 compileIf(*std::get_if<IfStmt>(&stmt.data));
                 break;
             case StmtKind::LoopStmt:
-                compileLoop(*std::get_if<LoopStmt>(&stmt.data));
+                compileLoop(stmt.apart<LoopStmt>());
                 break;
             case StmtKind::WithStmt:
                 compileWith(*std::get_if<WithStmt>(&stmt.data));
@@ -2000,10 +1979,13 @@ namespace cuff::bc
                 {
                     if (!r.value)
                     {
-                        emit(Op::RetNil);
+                        returnNothing(&r);
                         break;
                     }
                     const Operand v = gen(*r.value, kNoCell);
+                    const TypeSpec &type = decl_->returnType;
+                    if (!valueFits(*r.value, makeMeta(typeCode(type), false)))
+                        emit(Op::ChkRet, static_cast<uint16_t>(type.kind), off(v.cell), 0, 0, &r);
                     emit(Op::Ret, 0, off(v.cell));
                     break;
                 }
@@ -2051,6 +2033,16 @@ namespace cuff::bc
                 break;
             }
             top_ = mark;
+        }
+
+        // A `return` without a value, or (null) the end of the function's body.
+        void returnNothing(const ReturnStmt *at)
+        {
+            const TypeKind type = decl_->returnType.kind;
+            if (type == TypeKind::Any || type == TypeKind::Empty)
+                emit(Op::RetNil);
+            else
+                emit(Op::Raise, static_cast<uint16_t>(RaiseKind::NothingReturned), 0, 0, 0, at);
         }
 
         // Stores a value that is already known to fit into a register variable, with its meta if some use reads it.
@@ -2318,12 +2310,12 @@ namespace cuff::bc
             if (error)
             {
                 const uint32_t meta = makeMeta(typeCode(oe.errorType), false);
-                if (oe.errorType.kind != TypeKind::Any)
+                if (oe.errorType.kind == TypeKind::Class) // for a class that does not exist: the machine tests the others first
                     emit(Op::ErrChk, 0, off(error->cell), 0, 0, &oe);
                 if (error->needsMeta)
                     emit(Op::SetMeta, 0, off(error->cell), 0, static_cast<int32_t>(meta));
             }
-            p_->handlers.push_back(Handler{start, end, target, error ? off(error->cell) : kNoCell});
+            p_->handlers.push_back(Handler{start, end, target, error ? off(error->cell) : kNoCell, error ? typeCode(oe.errorType) : 0});
 
             const uint32_t outer = curScope_;
             curScope_ = scope;
@@ -2493,7 +2485,7 @@ namespace cuff::bc
             const Expr *root = first;
             for (; root->kind == ExprKind::IndexAccess || root->kind == ExprKind::Member; ++steps)
             {
-                const Expr *next = spineOperand(*root);
+                const Expr *next = leftOperand(*root);
                 if (!next) // `.name` in a `with` block
                     return nullptr;
                 root = next;
@@ -2663,7 +2655,7 @@ namespace cuff::bc
             }
             for (const auto &s : decl.body)
                 compileStmt(*s);
-            emit(Op::RetNil);
+            returnNothing(nullptr);
         }
     };
 

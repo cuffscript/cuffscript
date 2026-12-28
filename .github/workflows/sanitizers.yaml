@@ -68,8 +68,28 @@ jobs:
                     ASAN_OPTIONS: detect_leaks=1
                     UBSAN_OPTIONS: print_stacktrace=1
                 run: python3 tests/library_fuzz.py ./cuffc-san --count 200
+            -   name: Compare the check before a run with runs under the sanitizers
+                shell: bash
+                env:
+                    ASAN_OPTIONS: detect_leaks=1
+                    UBSAN_OPTIONS: print_stacktrace=1
+                run: python3 tests/check_fuzz.py ./cuffc-san --count 800
 
-            # The search for cycles at nearly every step: a value it frees while something still uses it shows at once.
+    # The search for cycles at nearly every step: a value it frees while something still uses it shows at once. It is a job of
+    # its own, beside the one above, because each runs the whole suite under the sanitizers.
+    cycles-and-threads:
+        needs: ignore
+        if: needs.ignore.outputs.skip != 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+
+        env:
+            SAN: -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
+
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v7
+
             -   name: Build cuffc that looks for cycles at every step
                 shell: bash
                 run: g++ -std=c++17 -O1 -g $SAN -DCUFF_CYCLE_STRESS -o cuffc-stress main.cpp
@@ -110,7 +130,7 @@ jobs:
                 run: |
                     make
                     g++ -std=c++17 -O2 -DNDEBUG -DCUFF_DYNAMIC_NAMES -o cuffc-dynamic main.cpp
-                    g++ -std=c++17 -O2 -mfma -DNDEBUG -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS -o cuffc-switch main.cpp
+                    g++ -std=c++17 -O2 -mfma -DNDEBUG -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS -DCUFF_VM_CHECK -o cuffc-switch main.cpp
 
             -   name: Run the test suite with every name looked up at run time
                 shell: bash
@@ -123,7 +143,7 @@ jobs:
                 shell: bash
                 env:
                     CUFFC: ./cuffc-switch
-                    UNIT_FLAGS: -O2 -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS
+                    UNIT_FLAGS: -O2 -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS -DCUFF_VM_CHECK
                 run: bash tests/run.sh
 
             -   name: Compare the three builds on random programs

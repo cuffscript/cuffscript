@@ -76,6 +76,8 @@ namespace cuff
             else
                 options.timeoutMs = static_cast<uint32_t>(std::min<uint64_t>(n, UINT32_MAX));
         }
+        else if (arg == "--no-check")
+            options.check = false;
 #ifndef CUFF_EXCLUDE_DLC_NETWORK
         else if (arg == "--no-network")
             options.networkEnabled = false;
@@ -117,6 +119,7 @@ namespace cuff
         return "  --root <dir>           let 'use ... from' and DLC:filesystem reach anywhere under <dir>\n"
                "  --max-steps <n>        stop after <n> loop iterations + function calls (0 = unlimited)\n"
                "  --timeout <ms>         stop after <ms> milliseconds of run time (0 = unlimited)\n"
+               "  --no-check             run without looking for mistakes first\n"
 #ifndef CUFF_EXCLUDE_DLC_NETWORK
                "  --no-network           switch DLC:network off (calls into it raise E5-005)\n"
                "  --allow-private-network\n"

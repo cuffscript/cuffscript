@@ -226,6 +226,7 @@ namespace cuff
             case bc::Op::ChkDecl:
             case bc::Op::ChkLoop:
             case bc::Op::DefChk:
+            case bc::Op::ChkRet:
             case bc::Op::EachNext:
             case bc::Op::EachLoop:
                 if (ins.x)
@@ -240,7 +241,7 @@ namespace cuff
                 static const char *const errors[] = {"a constant's name", "assignment to a constant", "add or remove on a constant",
                                                      "stop outside a loop", "skip outside a loop", "return outside a function",
                                                      "a pure function assigns to a field", "a pure function changes a field's collection",
-                                                     "a loop variable that is a constant"};
+                                                     "a loop variable that is a constant", "a function that has to return a value"};
                 os << "  " << (ins.x < sizeof errors / sizeof *errors ? errors[ins.x] : "?");
                 return;
             }

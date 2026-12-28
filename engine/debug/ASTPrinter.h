@@ -109,7 +109,7 @@ namespace cuff
             if (f.isPure)
                 mods += "pure ";
             os << (f.isMethod ? "Method [" : "FunctionDecl [") << (mods.empty() ? "normal" : mods.substr(0, mods.size() - 1))
-               << "] " << f.name << "(";
+               << "] " << (f.returnType.kind == TypeKind::Any ? std::string() : f.returnType.name() + " ") << f.name << "(";
             for (size_t i = 0; i < f.params.size(); ++i)
             {
                 if (i > 0)
@@ -169,11 +169,11 @@ namespace cuff
                 break;
             }
             case StmtKind::FunctionDecl:
-                printFunction(os, std::get<FunctionDecl>(stmt.data), depth);
+                printFunction(os, stmt.apart<FunctionDecl>(), depth);
                 break;
             case StmtKind::ClassDecl:
             {
-                const auto &c = std::get<ClassDecl>(stmt.data);
+                const auto &c = stmt.apart<ClassDecl>();
                 os << "Class " << c.name;
                 if (!c.parentName.empty())
                     os << " extends " << c.parentName;
@@ -222,7 +222,7 @@ namespace cuff
             }
             case StmtKind::LoopStmt:
             {
-                const auto &loop = std::get<LoopStmt>(stmt.data);
+                const auto &loop = stmt.apart<LoopStmt>();
                 const char *kindStr = loop.kind == LoopStmt::LoopKind::While  ? "while"
                                       : loop.kind == LoopStmt::LoopKind::Each ? "each"
                                                                               : "repeat";

@@ -1,7 +1,7 @@
 # The CuffScript IDE
 
-A desktop editor for CuffScript: tabs, highlighting, a file explorer, search across files, an outline of the file, syntax
-problems as you type, and a terminal that runs your program and takes what it reads with `input()`. It is a Python
+A desktop editor for CuffScript: tabs, highlighting, a file explorer, search across files, an outline of the file, mistakes
+shown as you type, and a terminal that runs your program and takes what it reads with `input()`. It is a Python
 program, `ide/ide.py`, built on Tkinter, and it runs programs with `cuffc`, so what a program does in the IDE is what it does on the
 command line.
 
@@ -76,9 +76,26 @@ picked and the run options last until it is closed.
 - **Outline** (**Ctrl+Shift+L**) lists the classes, functions, methods, fields, constants and top-level variables of the file,
   follows the cursor, and can be filtered by typing.
 - **Problems** (**Ctrl+Shift+M**) lists what is wrong with the open files. While you type, the IDE hands the tab's text to
-  `cuffc --ast`, which reads the program without running it, so what it finds are syntax errors (`E2-...`) and the other errors
-  found when a program is read; an error that happens while a program runs shows in the terminal when you run it. The problem is
-  underlined in the editor, and clicking it in the list goes there.
+  `cuffc --check`, which reads the program without running it and reports the first syntax error, or every mistake that
+  [the check before a run](../reference/check.md) finds; an error that happens only while a program runs shows in the terminal when you run it. Each problem is
+  underlined in the editor, the number of its line is red, and clicking it in the list goes there. A `cuffc` from before 7.0.0 only finds syntax errors.
+
+## Mending a problem
+
+- **The pointer on an underline** opens a box with the message, the hint and the code of the error.
+- **F8** and **Shift+F8** (**Edit > Next Problem**, **Previous Problem**) go from one problem of the file to the next, and show the same box. **Escape** closes it.
+- **Quick Fix** (**Ctrl+.**; **⌥Return** on macOS; also in the right-click menu) lists what can be changed for the problem at the cursor, and does what you pick, as one step that **Undo** takes back:
+
+| Problem | What it offers |
+| :--- | :--- |
+| A library function whose library is not loaded | The `use` line. |
+| A name that nothing declares | Names of the file, of the language or of a library that are spelled almost the same. A library function brings its `use` along. |
+| A global variable that the function has not [bridged](../reference/language.md#71-reaching-a-global-from-a-function) | A `global` line at the top of the function. |
+| A field or a method of the same object without `self.` | The name with `self.` in front. |
+| A method or a function without its parentheses | The parentheses. |
+| A word of another language, such as `null`, `int` or `len` | The word that CuffScript has for it. |
+
+The box says when there is a quick fix. For other problems there is none: what is meant cannot be read from the text.
 
 ## Running a program
 

@@ -6,6 +6,7 @@
 #include "../common/CuffError.h"
 #include "../common/Limits.h"
 #include "../common/SourceText.h"
+#include "../common/WordHints.h"
 #include "ASTNodes.h"
 #include <algorithm>
 #include <cstdio>
@@ -41,6 +42,7 @@ namespace cuff
     struct ParseContext
     {
         int blockDepth = 0;     // bodies of if, loop, with, func, class and or_else that enclose the statement
+        bool inFunction = false;
         bool inMethod = false;  // `self` is available
         bool hasParent = false; // `super` is available
         int withDepth = 0;      // `with` blocks enclosing the statement within the same function
@@ -208,6 +210,11 @@ namespace cuff
         SourceRef source; // the text the tokens came from; stamped onto every function declared (see SourceText.h)
         ParseContext ctx;
         DeclaredNames declared;
+        // What the program is told about what was read (Program).
+        std::vector<std::string> libraries;
+        std::vector<uint32_t> blockFunctions;
+        bool loadsModule = false; // since the last statement of the top level
+        bool functionsLoadModules = false;
 
         explicit ParserCore(std::vector<Token> t, SourceRef src = nullptr) : tokens(std::move(t)), source(std::move(src)) {}
 
@@ -259,13 +266,24 @@ namespace cuff
                     return "use `matches p\"" + peek(1).value + "\"i` for a case-insensitive pattern test";
                 return "use `matches p\"...\"i` for a case-insensitive pattern test";
             }
-            if (t.is(TokenType::ASSIGN))
-                return "`=` stores a value in a variable; to compare two values write `is`";
             const Token *before = pos > 0 ? &tokens[pos - 1] : nullptr;
+            const Token *beforeThat = pos > 1 ? &tokens[pos - 2] : nullptr;
+            if (t.is(TokenType::ASSIGN))
+                return beforeThat && beforeThat->is(TokenType::CONSTANT)
+                           ? "a constant says its type too: `constant number " + before->value + " = ...`"
+                           : "`=` stores a value in a variable; to compare two values write `is`";
+            if (t.is(TokenType::BANG) && peek(1).is(TokenType::ASSIGN))
+                return "to compare two values write `is not`";
+            if (t.is(TokenType::SLASH) && peek(1).is(TokenType::SLASH))
+                return "a comment is written `note: ...`";
+            const bool arithmetic = t.is(TokenType::PLUS) || t.is(TokenType::MINUS) || t.is(TokenType::STAR) || t.is(TokenType::SLASH) || t.is(TokenType::PERCENT);
+            if (arithmetic && before && (peek(1).is(TokenType::ASSIGN) || (t.is(TokenType::PLUS) && before->is(TokenType::PLUS))))
+                return "there is no short form: write `x = x " + t.value + " 1`";
             const bool afterWord = before && (before->is(TokenType::IDENTIFIER) || before->is(TokenType::FUNCTION));
-            // Any keyword written where a declaration has its name: `number if = 1`, `func end() do:`.
+            // Any keyword written where a declaration has its name: `number if = 1`, `func end() do:`, `func number end() do:`.
             const bool keyword = t.type >= TokenType::CONSTANT && t.type <= TokenType::ISA;
-            if (keyword && afterWord && (peek(1).is(TokenType::ASSIGN) || (before->is(TokenType::FUNCTION) && peek(1).is(TokenType::LPAREN))))
+            const bool afterFunc = before && (before->is(TokenType::FUNCTION) || (beforeThat && beforeThat->is(TokenType::FUNCTION)));
+            if (keyword && afterWord && (peek(1).is(TokenType::ASSIGN) || (afterFunc && peek(1).is(TokenType::LPAREN))))
                 return "'" + t.value + "' is a reserved word, so it cannot be used as a name";
             switch (t.type)
             {
@@ -288,13 +306,22 @@ namespace cuff
             default:
                 break;
             }
-            return "";
+            // A word of another language, which reads as a name here, at the start of the statement or where the error is.
+            const auto startsStatement = [](const Token *earlier)
+            { return !earlier || earlier->is(TokenType::NEWLINE) || earlier->is(TokenType::INDENT) || earlier->is(TokenType::DEDENT) || earlier->is(TokenType::COLON); };
+            const char *hint = before && before->is(TokenType::IDENTIFIER) && startsStatement(beforeThat) ? hintForWord(before->value) : nullptr;
+            if (!hint && (t.is(TokenType::IDENTIFIER) || t.is(TokenType::WHILE)))
+                hint = hintForWord(t.value);
+            if (!hint && before && before->is(TokenType::IDENTIFIER))
+                hint = hintForWord(before->value);
+            return hint ? hint : "";
         }
 
-        [[noreturn]] CUFF_COLD void failUnexpected(const std::string &errMsg) const
+        [[noreturn]] CUFF_COLD void failUnexpected(const std::string &errMsg) const { failUnexpected(errMsg, hintForUnexpected()); }
+
+        [[noreturn]] CUFF_COLD void failUnexpected(const std::string &errMsg, const std::string &hint) const
         {
-            throw SyntaxError(ErrorCode::UnexpectedToken, errMsg + " (got " + describeToken(current()) + ")",
-                              current().location, hintForUnexpected());
+            throw SyntaxError(ErrorCode::UnexpectedToken, errMsg + " (got " + describeToken(current()) + ")", current().location, hint);
         }
 
         Token consume(TokenType t, const std::string &errMsg)

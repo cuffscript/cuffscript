@@ -16,6 +16,7 @@ cannot do yet. Every item links to the page that defines the behaviour. The [des
 - **A `repeat` range is never empty.** `1 ~ 0` runs twice, counting down. See [loops](language.md#53-loops).
 - **Tasks take turns; they do not run at the same time.** A task runs until it waits (`await`, `time_sleep`, a network request) or ends, and nothing interrupts one that does neither: a long computation in one task holds the others up. Waiting overlaps, computing does not, and there are no threads. A task cannot be cancelled. See [tasks](language.md#65-asynchronous-functions-and-tasks).
 - **Chained comparisons are not supported**: `1 < 2 < 3` is a type error.
+- **The check before a run finds what is certain, not every mistake.** It does not follow the items of a list, the entries of a map or a value declared `any`, and nothing is known of values. See [the rule](check.md#the-rule-only-what-is-certain).
 - **Reserved words** cannot be names, apart from the few the language reference lists. See [names and reserved words](language.md#15-names-and-reserved-words).
 
 ## Classes

@@ -127,6 +127,10 @@ class MenuMixin:
             accelerator=modifier_label + "+Shift+Space",
             command=self.show_parameters,
         )
+        edit_menu.add_separator()
+        edit_menu.add_command(label="Next Problem", accelerator="F8", command=self.next_problem)
+        edit_menu.add_command(label="Previous Problem", accelerator="Shift+F8", command=lambda: self.next_problem(-1))
+        edit_menu.add_command(label="Quick Fix...", accelerator=self.QUICK_FIX_KEY, command=self.quick_fix)
         menubar.add_cascade(label="Edit", menu=edit_menu)
 
         run_menu = tk.Menu(menubar, tearoff=False)
@@ -274,6 +278,9 @@ class MenuMixin:
         modifier = "Command" if sys.platform == "darwin" else "Control"
         self.root.bind("<F5>", lambda event: self.run_code())
         self.root.bind("<F1>", lambda event: self.show_about())
+        self.root.bind("<F8>", lambda event: self.next_problem())
+        self.root.bind("<Shift-F8>", lambda event: self.next_problem(-1))
+        self.root.bind("<Option-Return>" if sys.platform == "darwin" else "<Control-period>", self.quick_fix)
         self.root.bind("<FocusIn>", self.on_root_focus_in, add="+")
         self.root.bind("<Shift-F5>", lambda event: self.stop_code())
         if sys.platform == "darwin":

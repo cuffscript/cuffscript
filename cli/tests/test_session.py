@@ -40,7 +40,7 @@ check(
     s.nonblank()[:2]
     == [
         ">> a",
-        "ERROR: [E4-001] Runtime Error at line 1, column 1",
+        "ERROR: [E4-001] Check Error at line 1, column 1",
     ]
     and "undefined variable 'a'" in " ".join(s.nonblank()),
     s.nonblank(),

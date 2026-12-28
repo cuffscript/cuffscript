@@ -4,11 +4,12 @@ import sys
 import tkinter as tk
 from tkinter import ttk
 
-from .language import BRACKET_PAIRS, line_index, scan_highlights
+from .language import BRACKET_PAIRS, line_index, scan_highlights, tag_indexes
 
 
 class EditorMixin:
     BRACKET_SCAN_LIMIT = 20000
+    WHEEL_LINES = 1.5  # what a step of the wheel scrolls on Windows
 
     def _init_editor(self):
         self.highlight_job = None
@@ -155,7 +156,10 @@ class EditorMixin:
         editor.bind("<Return>", self.insert_newline)
         editor.bind("<BackSpace>", self.smart_backspace)
         editor.bind("<KeyPress>", self.auto_pair)
-        editor.bind("<FocusOut>", lambda event: self.close_hint())
+        editor.bind("<FocusOut>", lambda event: (self.close_hint(), self.close_problem_tip()))
+        editor.bind("<Motion>", self.on_editor_motion)
+        editor.bind("<Leave>", self.close_problem_tip)
+        editor.bind("<Button-1>", self.close_problem_tip)
 
     @staticmethod
     def _gutter_line(doc, event):
@@ -218,6 +222,7 @@ class EditorMixin:
             self.schedule_highlight()
         if self.hint is not None:
             self.root.after_idle(self.update_hint)
+        self.close_problem_tip()
 
     @staticmethod
     def _wheel_units(event):
@@ -235,7 +240,10 @@ class EditorMixin:
         if event.state & 0x1:
             doc.editor.xview_scroll(units, "units")
         else:
-            doc.editor.yview_scroll(units, "units")
+            if sys.platform == "win32":
+                doc.editor.yview_scroll(round(units * self.WHEEL_LINES * self._line_height()), "pixels")
+            else:
+                doc.editor.yview_scroll(units, "units")
             doc.line_numbers.yview_moveto(doc.editor.yview()[0])
         return "break"
 
@@ -278,9 +286,11 @@ class EditorMixin:
             menu.add_separator()
             menu.add_command(label="Select All", command=self.select_all)
             menu.add_command(label="Find...", command=self.find_text)
+            menu.add_command(label="Quick Fix...", command=self.quick_fix)
         state = tk.NORMAL if selected else tk.DISABLED
         menu.entryconfigure("Cut", state=state)
         menu.entryconfigure("Copy", state=state)
+        menu.entryconfigure("Quick Fix...", state=tk.NORMAL if self.problem_at(tk.INSERT) else tk.DISABLED)
         self._fill_file_menu()
         try:
             menu.tk_popup(event.x_root, event.y_root)
@@ -294,8 +304,10 @@ class EditorMixin:
         if doc.editor.edit_modified():
             doc.editor.edit_modified(False)
             doc.dirty = True
-            self._refresh_tab(doc)
-            if doc is self.doc:
+            if doc is not self.doc:
+                self._refresh_tab(doc)
+            else:
+                self.close_problem_tip()
                 self.update_line_numbers()
                 self.update_title()
                 doc.editor.tag_remove("error_line", "1.0", tk.END)
@@ -311,6 +323,7 @@ class EditorMixin:
         self.sync_outline_cursor()
         self.highlight_matching_bracket()
         self.update_hint()
+        self.follow_problem_tip()
 
     def highlight_matching_bracket(self):
         self.editor.tag_remove("bracket_match", "1.0", tk.END)
@@ -368,13 +381,14 @@ class EditorMixin:
             return
         line_count = int(self.editor.index("end-1c").split(".")[0])
         if line_count != self.numbered_lines:
-            self.numbered_lines = line_count
+            known, self.numbered_lines = self.numbered_lines, line_count
             digits = max(4, len(str(line_count)) + 1)
             self.line_numbers.config(state=tk.NORMAL, width=digits)
-            self.line_numbers.delete("1.0", tk.END)
-            self.line_numbers.insert(
-                "1.0", "\n".join(str(i) for i in range(1, line_count + 1))
-            )
+            if line_count < known:
+                self.line_numbers.delete(f"{line_count}.end", tk.END)
+            else:
+                added = "\n".join(str(i) for i in range(known + 1, line_count + 1))
+                self.line_numbers.insert(tk.END, "\n" + added if known else added)
             self.line_numbers.config(state=tk.DISABLED)
         self.line_numbers.yview_moveto(self.editor.yview()[0])
 
@@ -406,21 +420,32 @@ class EditorMixin:
             self._highlight_visible(source, tags)
             return
         self.doc.highlight_window = None
-        for tag in tags:
-            self.editor.tag_remove(tag, "1.0", tk.END)
         spans = scan_highlights(source)
-        # "1.0+Ncharsc" is counted from the top on every call, which made this pass quadratic
-        # (minutes for a 10,000-line file); line.column indexes and one call per tag are not.
-        index = line_index(source)
-        by_tag = {}
-        for start, end, tag in spans:
-            by_tag.setdefault(tag, []).extend((index(start), index(end)))
-        for tag, pairs in by_tag.items():
-            for first in range(0, len(pairs), 2000):
-                self.editor.tag_add(tag, *pairs[first : first + 2000])
-        self.editor.tag_raise("comment")
+        # "1.0+Ncharsc" is counted from the top on every call, so indexes are given as line.column.
+        wanted = tag_indexes(source, spans)
+        for tag in tags:
+            self._set_tag_ranges(tag, wanted.get(tag, []))
         self.update_outline(source, spans)
         self.schedule_problems()
+
+    def _set_tag_ranges(self, tag, wanted):
+        """Gives the tag these ranges. Only what differs from those it has is touched: the text moves its tags along when it
+        is edited, and what is tagged again is drawn again."""
+        editor = self.editor
+        present = self.root.tk.eval(f"{editor} tag ranges {tag}").split()
+        if present == wanted:
+            return
+        old, new = set(zip(present[::2], present[1::2])), set(zip(wanted[::2], wanted[1::2]))
+        stale = old - new
+        if len(stale) > 500:
+            editor.tag_remove(tag, "1.0", tk.END)
+            old = set()
+        else:
+            for first, last in stale:
+                editor.tag_remove(tag, first, last)
+        missing = [index for pair in new - old for index in pair]
+        for first in range(0, len(missing), 2000):
+            editor.tag_add(tag, *missing[first : first + 2000])
 
     def _highlight_visible(self, source, tags):
         """Very large files: colour only the lines around the viewport (re-done on scroll), so

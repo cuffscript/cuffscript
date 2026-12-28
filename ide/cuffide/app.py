@@ -205,7 +205,7 @@ class CuffScriptIDE(
                     pass
         for job in (
             self.highlight_job, self.poll_job, self.search_job, self.search_poll_job, self.problem_job,
-            self.problem_poll_job, self.find_job,
+            self.problem_poll_job, self.problem_tip_job, self.find_job,
         ):
             if job is not None:
                 try:

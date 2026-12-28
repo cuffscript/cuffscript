@@ -41,6 +41,7 @@ then pass the entry file's directory as `scriptDir`.
 | Member | What it does |
 | :--- | :--- |
 | `mod.cuffRun(source, scriptDir)` | Parses and runs the program. `scriptDir` is the directory in the virtual file system that `use <name> from <path>` is resolved against. Returns `{ success, error, exited, exitStatus }`; on failure `error` is the complete report, with the source line and a caret. |
+| `mod.cuffCheck(source)` | Parses the program and looks for mistakes that are certain, as `cuffRun` does before the program starts, and does not run it, like `cuffc --check`. Returns `{ success, error, exited, exitStatus }`; `error` has a report for each mistake. |
 | `mod.cuffDump(source)` | Parses without running and writes the token and syntax-tree dump through `print`. Returns `{ success, error, exited, exitStatus }`. |
 | `mod.cuffBytecode(source, scriptDir)` | Runs the script and writes each piece of bytecode through `print` at the moment it is compiled, in order with what the program prints, like `cuffc --bytecode`. Returns `{ success, error, exited, exitStatus }`. |
 | `mod.cuffFormat(source)` | Formats the source as [`cufffmt`](https://github.com/cuffscript/cuffscript/blob/main/docs/reference/cufffmt.md) does, with the same checks; nothing is run or printed. Returns `{ success, text, error }`: the formatted source, or on failure the reason (a syntax error with its source line, or a failed check) and an empty `text`. |

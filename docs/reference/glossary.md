@@ -20,6 +20,8 @@ The words this documentation uses in a particular way, in alphabetical order. Ea
 
 **catchable (recoverable).** An error that `or_else` can handle. Run-time errors (`E4-`), module errors (`E5-`), the errors a pattern raises while matching (`E3-1`) and the errors a program raises with `fail` (`E7-`) are catchable; syntax errors, pattern syntax errors and budget errors are not. See the [error catalogue](errors.md).
 
+**check.** The look through a program before it runs, which refuses one with a mistake that is certain; also `cuffc --check`, which does that and does not run it. See [the check before a run](check.md).
+
 **child class.** A class declared `class Child extends Parent`. It has every field and method of its parent, and may replace methods. Its parent is also called its *superclass*; the child is a *subclass*. See [inheritance](classes.md#inheritance).
 
 **class.** A description of a kind of thing: the fields its objects hold and the methods they have. Declared with `class Name do: ... end` at the top level of a file; its name starts with a capital letter. It is also a type name. See [classes](classes.md).
@@ -93,6 +95,8 @@ The words this documentation uses in a particular way, in alphabetical order. Ea
 **quantifier.** The part of a pattern that says how many times the item before it repeats: `4`, `2~5`, `+`, `*`, `?`.
 
 **REPL / shell.** `cuffsh`, the interactive shell: it reads an entry, runs it in one long-lived session and shows what it prints. See [`cuffsh`](cuffsh.md).
+
+**return type.** The type written before the name of a function, `func number area(...)`: what it gives. See [returning values](language.md#63-returning-values).
 
 **sandbox.** The folder that modules and `DLC:filesystem` may reach: the script's own folder, or the `--root` the host chose; for `DLC:filesystem` also what `--allow-read` and `--allow-write` add. See [Modules](../guide/modules.md#the-sandbox).
 

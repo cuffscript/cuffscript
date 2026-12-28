@@ -33,6 +33,7 @@ It builds `cuffc`, `cuffsh` and `cufffmt`, runs each suite of the table below in
 | `sandbox` | [The sandbox on random paths](#the-sandbox-on-random-paths) |
 | `patterns` | [Patterns against Python](#patterns-against-python) |
 | `libraries` | [The libraries against Python](#the-libraries-against-python) |
+| `check` | [The check against runs](#the-check-against-runs) |
 | `depth` | [Very deep nesting](#very-deep-nesting) |
 | `docs` | [The documentation checks](#documentation-checks) |
 | `macos` | [The macOS compile check](#macos-without-a-mac) |
@@ -48,7 +49,7 @@ the one that `PYTHON` names.
 | :--- | :--- | :--- |
 | Unit | `tests/unit/*.cpp` | A C++ file with a `main()`, compiled and run. Exit non-zero to fail; the last line of output is shown. |
 | Cases | `tests/cases/<area>/` | `name.cuff` and `name.expected`; the output must match exactly. |
-| Errors | `tests/errors/<area>/` | `name.cuff` that must fail; `name.expected_code` (optional) holds the error code it must fail with. |
+| Errors | `tests/errors/<area>/` | `name.cuff` that must fail; `name.expected_code` (optional) holds the error code it must fail with. Each runs twice, the second time with `--no-check`: the [check before a run](../reference/check.md) finds many of them first, and the run has to raise the same error. |
 | Examples | `examples/`, every program whose name starts with a digit | Output must match `name.expected` where there is one; otherwise it only has to run. |
 | Example errors | `examples/error_cases/` | Must fail with the code in `name.expected_code`. |
 | `cuffc` command line | in the runners themselves | What `cuffc` does with a folder, a missing file, an empty file name, a name with Korean and a space, `--`, `-` (standard input), an unknown option and two scripts, and that `input()` reads standard input exactly as it was sent. |
@@ -69,7 +70,8 @@ under Windows PowerShell 5.1 on a UTF-8 console, .NET would otherwise put a byte
   numbers, timestamps). A file a case loads, such as a module, goes in a `fixtures/` folder beside it; the runners never run
   that folder on its own.
 - **An error case:** add `tests/errors/<area>/my_error.cuff`, run it, and write the code it prints into
-  `tests/errors/<area>/my_error.expected_code` (for example `E4-006`). Options for the run go in `my_error.args`.
+  `tests/errors/<area>/my_error.expected_code` (for example `E4-006`).
+- **Options** for the run of a case or an error case go in `my_case.args`. A success case about the text of an error that the check would report first has `--no-check` there.
 
 ### What the tests leave out
 
@@ -91,6 +93,7 @@ checker before sending a change. `--list` also prints the first tests that cover
 | :--- | :--- |
 | `regex_test.cpp` | The pattern engine on its own, including what it skips: the places where what follows a repeat cannot begin, and the places it has already failed from; and the case of every letter, against a hash of the mappings in JavaScript. |
 | `syntax_test.cpp` | The grammar, production by production, and the hints for spellings that are refused; that a file means the same with LF and CRLF, and that the time to read a program grows with its size and not its square. |
+| `check_test.cpp` | The check before a run: every library function with every kind of value against its row in `check/Signatures.h`, programs that must not be refused, one program for each mistake with the code the run gives, texts that follow one another, and modules. |
 | `classes_test.cpp` | The object model, and how errors become objects. |
 | `builtins_test.cpp` | `input()`, `DLC:random`, and `str_upper` on bytes that are not whole characters. |
 | `error_snippet_test.cpp` | The error report: the line, the caret and the text it is drawn from. |
@@ -180,7 +183,7 @@ the terminal does not need, that a save which fails half way (a full disk) leave
 without end leaves the window answering and can be stopped, that all a program printed is shown, that closing the window while a
 program runs leaves no temporary file, and that deleting a link removes the link and not what it leads to. It also checks what
 typing does to the text (Enter, Undo, the clipboard, completion, shortcuts with Caps Lock on), the hint with a call's parameters and
-the Insert menu, the outline, and where the highlighting ends a comment. It hands keys to what the IDE binds to them, and gives it a clipboard of its own, so it
+the Insert menu, the outline, where the highlighting ends a comment and that the colours are right after an edit, going from problem to problem, and the quick fixes. It hands keys to what the IDE binds to them, and gives it a clipboard of its own, so it
 takes neither from whoever uses the computer. Two checks are about the sources: no two parts of the window define the same name, and what needs no
 window can be loaded without Tkinter. Python stands in for `cuffc`, so nothing has to be built. It needs a display; on a server, run it under `xvfb-run -a`. It is not
 part of `run_all_tests`: run it when you touch `ide/`.
@@ -229,16 +232,16 @@ Build switches turn another one on everywhere, so that the whole suite runs thro
 | `-DCUFF_DYNAMIC_NAMES` | The compiler proves nothing about names: every variable is looked up at run time and its declared type is read from the register's meta. | In a normal build that route is only taken by a name the compiler cannot settle, such as a variable that one branch of an `if` declares. A mistake in it would otherwise show only in unusual programs. |
 | `-DCUFF_VM_SWITCH` | The machine jumps between instructions through a `switch` and not through the addresses of labels. | It is the form a compiler other than GCC and Clang gets. |
 | `-DCUFF_FAR_GLOBALS` | A statement of the top level reads and writes the program's variables with instructions of their own, and never takes one as an operand. | In a normal build that happens only when a variable's place in memory is more than 2 GB from the statement's registers. |
-| `-DCUFF_VM_CHECK` | The machine checks at every instruction and every call what its fast paths take for granted ([the rules](../internals/bytecode.md#rules-for-changing-the-machine)). It also joins texts and lists, and walks the keys of maps, in the way that is otherwise kept for large ones. | A broken assumption would otherwise show as memory that is not freed, or as an error reported at the wrong place. |
+| `-DCUFF_VM_CHECK` | The machine checks at every instruction and every call what its fast paths take for granted ([the rules](../internals/bytecode.md#rules-for-changing-the-machine)). It also joins texts and lists, and walks the keys of maps, in the way that is otherwise kept for large ones. With `--no-check` it also notes what the [check before a run](../internals/check.md#keeping-it-honest) would refuse, and stops when such code works. | A broken assumption would otherwise show as memory that is not freed, or as an error reported at the wrong place. |
 
 ```sh
 g++ -std=c++17 -O2 -DNDEBUG -DCUFF_DYNAMIC_NAMES -o cuffc-dynamic main.cpp
 CUFFC=./cuffc-dynamic UNIT_FLAGS="-O2 -DCUFF_DYNAMIC_NAMES" bash tests/run.sh
-g++ -std=c++17 -O2 -mfma -DNDEBUG -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS -o cuffc-switch main.cpp
-CUFFC=./cuffc-switch UNIT_FLAGS="-O2 -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS" bash tests/run.sh
+g++ -std=c++17 -O2 -mfma -DNDEBUG -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS -DCUFF_VM_CHECK -o cuffc-switch main.cpp
+CUFFC=./cuffc-switch UNIT_FLAGS="-O2 -DCUFF_VM_SWITCH -DCUFF_FAR_GLOBALS -DCUFF_VM_CHECK" bash tests/run.sh
 ```
 
-`-DCUFF_VM_CHECK` belongs with [AddressSanitizer](#sanitizers), whose build has it.
+The [AddressSanitizer](#sanitizers) build has `-DCUFF_VM_CHECK` too.
 
 The second build takes `-mfma` (or `-march=x86-64-v3`) as well. With it the compiler may join a product and a sum into one instruction
 that rounds once, as it does for ARM without being asked, and a last digit then depends on the processor. No result may: where the engine adds to a product
@@ -253,6 +256,8 @@ raise and catch at random, call with the wrong arguments.
 python3 tests/fuzz.py ./cuffc ./cuffc-dynamic                       # 2000 programs
 python3 tests/fuzz.py ./cuffc ./cuffc-asan --count 500 --seed 9000  # a release build against a sanitizer build
 ```
+
+The programs run with `--no-check`, since the check would refuse most of them. `--old` leaves out what a build before 7.0.0 does not have, to compare with one.
 
 A program on which the builds differ is written to `fuzz-failures/seed_<n>.cuff`, and `--seed <n> --count 1` makes it again. Run
 the comparison after any change to `engine/bytecode/Compiler.h` or to `Interpreter::runLoop`, against the build from before the
@@ -306,6 +311,19 @@ zones, texts with characters of one to four bytes, numbers at the edges of what 
 the script states the rule. Random numbers, the clock, files and the network are not in it.
 
 What differs is printed with both answers and the seed of the run; the same `--seed` and `--count` make it again. Add a function here when Python has the like of it. `Build and Test` runs the default number on Linux, macOS and Windows, and `Sanitizers` a third of it on the sanitizer build.
+
+## The check against runs
+
+```sh
+python3 tests/check_fuzz.py ./cuffc                          # the default number of programs
+python3 tests/check_fuzz.py ./cuffc --count 20000 --seed 7   # more of them
+python3 tests/check_fuzz.py ./cuffc --missed 5               # and five mistakes that only the run found
+```
+
+`tests/check_fuzz.py` makes programs that are right, or wrong in a few places, out of values of every type: at the top level, in a function and in a method. Every statement is reached and none is guarded, so a program that `cuffc --check` refuses has to fail with `--no-check`.
+One that runs is a mistake of the check, and is printed. What only the run found is counted; that is no mistake, since the check reports what is certain. Add a form of a value to `FORMS`, and a wrong one to `WRONG`, with a change to `engine/check/`.
+
+`Build and Test` runs the default number on Linux, macOS and Windows, and `Sanitizers` a part of it on the sanitizer build. The programs of `fuzz.py`, which have loops, handlers and modules around everything, test the check on [the checking build](#the-machines-other-routes).
 
 ## Very deep nesting
 

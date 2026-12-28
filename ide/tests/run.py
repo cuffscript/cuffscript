@@ -2,7 +2,7 @@
 """Drives the IDE's own window class for the faults that only show in a running IDE: a save that fails half way, a
 program that prints without end, a window closed while a program runs, a link to a folder that is deleted, and how the
 window is divided. It also checks what typing does to the text, the hint with a call's parameters, the Insert menu, the
-outline, and where a comment ends.
+outline, where a comment ends, the colours after an edit, and what is offered for a problem.
 
     python ide/tests/run.py
 
@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import tkinter as tk
 
 import ide
-from cuffide import files, functions, language, program
+from cuffide import files, fixes, functions, language, program
 
 LIMIT = 90  # seconds for the whole test
 failures = 0
@@ -44,7 +44,7 @@ def structure(_folder):
     twice = sorted({name for name in names if names.count(name) > 1})
     check(not twice, f"no two parts of the window define the same name {twice or ''}")
 
-    source = "import sys\nsys.modules['tkinter'] = None\nfrom cuffide import files, functions, language, program, reports, text_search\n"
+    source = "import sys\nsys.modules['tkinter'] = None\nfrom cuffide import files, fixes, functions, language, program, reports, text_search\n"
     done = subprocess.run([sys.executable, "-c", source], cwd=str(Path(ide.__file__).parent), capture_output=True, text=True)
     check(done.returncode == 0, "what needs no window does not load the window system" + done.stderr[-300:])
 
@@ -291,7 +291,7 @@ def editing(folder):
     check(done == ["save", "save", "save as", "save as"] and pressed == ["break"] * 4 and press("<Control-S>", 5) is None,
           "a shortcut is the same with Caps Lock on, and another one with Shift")
 
-    source = ("func area(\n    number w, note: wide\n    number h = (1 + 2)\n) do:\n"
+    source = ("func number area(\n    number w, note: wide\n    number h = (1 + 2)\n) do:\n"
               "    use a from ./end/end\nend\nnumber z = 1\n")
     saved = [folder / "one.cuff", folder / "two.cuff"]
     for path in saved:
@@ -315,7 +315,7 @@ def editing(folder):
 
 def hints(folder):
     (folder / "my lib").mkdir()
-    (folder / "my lib" / "tools.cuff").write_text("note: from the module\nfunc helper(str text) do: end\n", encoding="utf-8")
+    (folder / "my lib" / "tools.cuff").write_text("note: from the module\nfunc str helper(str text) do: return text end\n", encoding="utf-8")
     window = Editor(folder)
     app, editor = window.app, window.app.editor
     app.doc.path = folder / "main.cuff"
@@ -343,7 +343,7 @@ def hints(folder):
 
     program = (
         'use DLC:list\nuse tools from "./my lib"\nnote: how big it is\nfunc area(\n    number w,\n    list h = [1, 2]\n) do:\n    return 1\nend\n'
-        "class Shape do:\n    func init(str name) do: end\n    func grow(number by) do: end\nend\n"
+        "class Shape do:\n    func init(str name) do: end\n    func Shape grow(number by) do: return self end\nend\n"
         "class Box extends Shape do:\n    func upper(any x) do: end\n    func test() do:\n        self.grow(1)\n    end\nend\n"
         "Box b = Box(1)\nstr s = \"\"\n"
     )
@@ -364,6 +364,7 @@ def hints(folder):
         ("nothing(|)", None, "a function nobody knows"),
         ("if (|)", None, "a group after a keyword"),
         ("func fresh(|)", None, "a function being declared"),
+        ("func number fresh(|)", None, "a function being declared with the type it returns"),
         ("print(1) note: area(|", None, "a comment"),
         ("print(\nif area(1) is 1 do: |", None, "a line after one that was not finished"),
     ):
@@ -434,6 +435,140 @@ def hints(folder):
     tk.Menu.tk_popup, tk.Menu.grab_release = popup, grab
     check(not window.errors, f"nothing failed on the way {window.errors or ''}")
     window.close()
+
+
+def problems(folder):
+    window = Editor(folder)
+    app, editor = window.app, window.app.editor
+    app.schedule_problems = lambda: None  # the problems are put in here, as cuffc reports them
+
+    def colours():
+        """What the editor shows, as the scan of its text would have it."""
+        source = editor.get("1.0", "end-1c")
+        wanted = language.tag_indexes(source, language.scan_highlights(source))
+        return all([str(index) for index in editor.tag_ranges(tag)] == wanted.get(tag, [])
+                   for tag in ("keyword", "builtin", "type", "string", "pattern", "comment", "number", "function", "operator"))
+
+    window.set('number a = 1\nprint("text", a) note: why\nstr s = f"{a}"\n|')
+    right = colours()
+    for index, text in (("2.0", "note:\n"), ("2.0", 'print("open\n'), ("1.0", "x"), ("1.0", "\U0001F600 = 1\n"), ("2.3", "\n" * 3)):
+        editor.insert(index, text)
+        window.turn(0.2)
+        right = right and colours()
+        app.undo()
+        window.turn(0.2)
+        right = right and colours()
+    check(right, "after an edit and after Undo every colour is where the scan of the text has it")
+
+    numbers = app.line_numbers
+    window.set("a\n" * 30 + "|")
+    editor.delete("5.0", "20.0")
+    window.turn()
+    fewer = numbers.get("1.0", "end-1c")
+    editor.insert("1.0", "b\n" * 5)
+    window.turn()
+    check(fewer == "\n".join(map(str, range(1, 17))) and numbers.get("1.0", "end-1c") == "\n".join(map(str, range(1, 22))),
+          "the line numbers follow lines that are deleted and added")
+
+    window.set("line\n" * 300 + "|")
+    editor.yview("100.0")
+    window.turn(0.1)
+    if sys.platform == "win32":
+        def top_of(widget):
+            line = widget.index("@0,0")
+            return int(line.split(".")[0]) - widget.dlineinfo(line)[1] / widget.dlineinfo(line)[3]
+
+        event = tk.Event()
+        event.state, event.delta = 0, -120
+        before = top_of(editor)
+        for _ in range(4):
+            app.on_mouse_wheel(event, app.doc)
+        window.turn(0.1)
+        moved = top_of(editor) - before
+        check(5.5 < moved < 6.5 and abs(top_of(editor) - top_of(numbers)) < 0.1,
+              f"four steps of the wheel are six lines, for the line numbers too ({moved:.2f})")
+
+    def report(line, column, length, code, message, hint=""):
+        return {"line": line, "column": column, "length": length, "code": code, "message": message, "hint": hint}
+
+    def put(source, *found):
+        window.set(source)
+        app._finish_problems(app.doc, None, list(found))
+        window.turn()
+
+    put('number total = 1\n|print(totl)\nprint(str_upper("a"))\n', report(2, 7, 4, "E4-001", "undefined variable 'totl'"),
+        report(3, 7, 9, "E4-002", "undefined function 'str_upper'", "it comes from a library: add 'use DLC:string'"))
+    check([str(index) for index in numbers.tag_ranges("problem")] == ["2.0", "2.1", "3.0", "3.1"], "the numbers of the lines with a problem are marked")
+    editor.insert("1.0", "note: one more line\n")
+    window.turn()
+    app.next_problem()
+    where = [editor.index("insert")]
+    shown = [app.problem_tip_of[0]["code"] if app.problem_tip_of else None]
+    app.next_problem()
+    where.append(editor.index("insert"))
+    app.next_problem()
+    where.append(editor.index("insert"))
+    app.next_problem(-1)
+    where.append(editor.index("insert"))
+    shown.append(app.problem_tip_of[0]["code"] if app.problem_tip_of else None)
+    check(where == ["3.6", "4.6", "3.6", "4.6"] and shown == ["E4-001", "E4-002"],
+          f"F8 goes from one problem to the next and around, also after an edit above them, and shows it {where} {shown}")
+    app.escape()
+    check(app.problem_tip is None and app.find_visible is False, "Escape closes its box")
+
+    box = editor.bbox("3.7")
+    event = tk.Event()
+    event.widget, event.x, event.y = editor, box[0] + 2, box[1] + 3
+    app.on_editor_motion(event)
+    window.turn(0.6)
+    texts = [label.cget("text") for label in app.problem_tip.winfo_children()[0].winfo_children()] if app.problem_tip else []
+    check(texts[:1] == ["undefined variable 'totl'"] and "Quick Fix" in texts[-1], f"the pointer on an underline opens the box {texts}")
+    event.x, event.y = editor.bbox("1.0")[:2]
+    app.on_editor_motion(event)
+    check(app.problem_tip is None, "and off it closes it")
+
+    popup, tk.Menu.tk_popup = tk.Menu.tk_popup, lambda *_args: None
+    grab, tk.Menu.grab_release = tk.Menu.grab_release, lambda *_args: None
+    before = editor.get("1.0", "end-1c")
+    editor.mark_set("insert", "3.8")
+    app.quick_fix()
+    app.fix_menu.invoke(0)
+    fixed = editor.get("3.0", "3.end")
+    editor.mark_set("insert", "4.0")
+    app.quick_fix()
+    app.fix_menu.invoke(0)
+    check(fixed == "print(total)" and editor.get("1.0", "2.end") == "note: one more line\nuse DLC:string",
+          "Quick Fix corrects a name, and adds the use of a library")
+    app.undo()
+    app.undo()
+    check(editor.get("1.0", "end-1c") == before, "each of which one Undo takes back")
+    put("number total = 1\nprint(to|tl)\n", report(2, 7, 4, "E4-001", "undefined variable 'totl'"))
+    editor.insert("insert", "x")
+    app.quick_fix()
+    check(app.status_var.get() == "No quick fix for this problem", "nothing is offered for a name that has changed since")
+    tk.Menu.tk_popup, tk.Menu.grab_release = popup, grab
+    put("number total = 1\nprint(to|tl)\n", report(2, 7, 4, "E4-001", "undefined variable 'totl'"))
+    app.doc.checked_key = (editor.get("1.0", "end-1c"), app._engine_key())
+    editor.delete("2.0", "2.end")
+    app.undo()
+    lost = app.problem_places()
+    app.check_problems()
+    check(not lost and [place[:2] for place in app.problem_places()] == [("2.6", "2.10")], "a problem whose text comes back is marked again")
+    check(not window.errors, f"nothing failed on the way {window.errors or ''}")
+    window.close()
+
+    visible = "add 'global n' before using it"
+    for source, line, word, code, hint, wanted, what in (
+        ("number n = 1\nfunc f(\n    number a\n) do:\n    print(n)\nend\n", 5, "n", "E4-001", visible, [(5, "    global n")],
+         "a global is bridged below a header of several lines"),
+        ("number n = 1\nfunc f() do: print(n) end\n", 2, "n", "E4-001", visible, [], "but not in a function on one line"),
+        ("number count = 1\nfunc f(number cost) do:\n    print(cont)\nend\n", 3, "cont", "E4-001", "", [None],
+         "a name is looked for where the function can see it"),
+        ("print(max(1, 2))\n", 1, "max", "E4-002", "did you mean `math_max` of DLC:math?", [None], "a function of a library"),
+        ("print(zzz)\n", 1, "zzz", "E4-001", "", [], "nothing that is like it"),
+    ):
+        found = fixes.fixes_for({"code": code, "hint": hint}, word, source, line)
+        check([item["insert"] for item in found] == wanted, f"quick fixes: {what} {[item['label'] for item in found]}")
 
 
 def layout(_folder):
@@ -508,7 +643,7 @@ def main():
     timer = threading.Timer(LIMIT, give_up)
     timer.daemon = True
     timer.start()
-    for test in (structure, saving, deleting, highlighting, editing, hints, layout, running):
+    for test in (structure, saving, deleting, highlighting, editing, hints, problems, layout, running):
         folder = Path(tempfile.mkdtemp(prefix="cuffscript_ide_test_"))
         test(folder)
         for _ in range(20):  # a program that was stopped a moment ago may still hold its folder on Windows

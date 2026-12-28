@@ -1,0 +1,13 @@
+12 5 nothing <7> true [1, "b"] {"k": 2}
+<match "hello"> p"[num]3" 1 a empty
+["one", "two"] empty ["one", "two"]
+a function called number one called str
+4 16 0 shapes 8 shape Shape
+2 3 Task
+1 1 Square
+E4-045 wrong() must return number, got str 65 41
+E4-045 wrong() must return number, got empty
+E4-045 forgets() must return number, but it ends without a value 66 13
+E4-045 narrow() must return Square, got Shape
+12 -1
+3628800 30 1

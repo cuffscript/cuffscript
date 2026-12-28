@@ -46,7 +46,7 @@ func attempt(number what) do:
     else if what is 8 do:
         Team()
     else if what is 9 do:
-        string s = "a"
+        thing s = "a"
     else if what is 10 do:
         print(5 isa number)
     else if what is 11 do:

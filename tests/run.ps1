@@ -107,10 +107,19 @@ function Read-Text {
     return ([System.IO.File]::ReadAllText((Resolve-Path $Path).Path, $Utf8) -replace "`r`n", "`n").TrimEnd("`n")
 }
 
+# The options that a test runs with, from its .args file.
+function Get-ExtraArguments {
+    param([string]$CuffFile)
+    $argsFile = [System.IO.Path]::ChangeExtension($CuffFile, '.args')
+    if (Test-Path $argsFile) {
+        (Read-Text $argsFile) -split '\s+' | Where-Object { $_ -ne '' }
+    }
+}
+
 function Invoke-SuccessCase {
     param([string]$CuffFile)
     $expected = [System.IO.Path]::ChangeExtension($CuffFile, '.expected')
-    $r = Invoke-Program -FilePath $Bin -Arguments @($CuffFile)
+    $r = Invoke-Program -FilePath $Bin -Arguments (@(Get-ExtraArguments $CuffFile) + @($CuffFile))
     if ($r.ExitCode -ne 0) {
         Write-Host "FAIL (exit $($r.ExitCode)): $CuffFile"
         Write-Host $r.Output
@@ -132,15 +141,17 @@ function Invoke-SuccessCase {
     $script:Pass++
 }
 
+# Every one runs twice: the second time without the check before the run, which finds many of these mistakes first.
 function Invoke-ErrorCase {
     param([string]$CuffFile)
+    Invoke-ErrorCaseWith $CuffFile @()
+    Invoke-ErrorCaseWith $CuffFile @('--no-check')
+}
+
+function Invoke-ErrorCaseWith {
+    param([string]$CuffFile, [string[]]$Options)
     $codeFile = [System.IO.Path]::ChangeExtension($CuffFile, '.expected_code')
-    $argsFile = [System.IO.Path]::ChangeExtension($CuffFile, '.args')
-    $extra = @()
-    if (Test-Path $argsFile) {
-        $extra = @((Read-Text $argsFile) -split '\s+' | Where-Object { $_ -ne '' })
-    }
-    $r = Invoke-Program -FilePath $Bin -Arguments ($extra + @($CuffFile))
+    $r = Invoke-Program -FilePath $Bin -Arguments (@(Get-ExtraArguments $CuffFile) + $Options + @($CuffFile))
     if ($r.ExitCode -eq 0) {
         Write-Host "FAIL (expected nonzero exit): $CuffFile"
         Register-Failure $CuffFile

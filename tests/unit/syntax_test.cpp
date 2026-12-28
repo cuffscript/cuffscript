@@ -153,6 +153,17 @@ int main()
     rejects("set returnable func", "set returnable func f() do:\n    return 1\nend\n", "E2-001", "write `func name(...) do:` without 'set'; return works in every function");
     rejects("set async func", "set async func f() do:\nend\n", "E2-001", "write `func name(...) do:` without 'set'");
     rejects("returnable after the name", "func f() returnable do:\n    return 1\nend\n");
+    accepts("func with a return type", "func number f(number a) do: return a end\nasync pure func list g() do: return [1] end\nfunc empty h() do: end\n");
+    accepts("func with a class as its return type", kClass + "func Box f() do: return Box() end\n");
+    accepts("func that has the name of a type", "func number() do: return 1 end\nfunc str str() do: return \"a\" end\nprint(number(), str())\n");
+    rejects("a return type after the parameters", "func f() number do:\nend\n", "E2-001",
+            "the type that a function returns stands before its name: `func number f(...) do:`");
+    rejects("a return type behind an arrow", "func f() -> number do:\nend\n", "E2-001",
+            "the type that a function returns stands before its name: `func number f(...) do:`");
+    rejects("a return type without a name", "func empty() do:\nend\n");
+    rejects("a reserved name after a return type", "func number end() do:\nend\n", "E2-001", "'end' is a reserved word");
+    rejects("a constructor with a return type", "class A do:\n    func number init() do:\n    end\nend\n", "E2-001", "what its call gives is the object");
+    rejects("a parameter with its type behind", "func f(a: number) do:\nend\n", "E2-001", "write the type and then the name, for example: number a");
     rejects("repeated modifier", "async async func f() do:\nend\n");
     rejects("func without a body", "func f()\n");
     rejects("required parameter after a default", "func f(any a = 1, any b) do:\n    return a\nend\n");
@@ -255,6 +266,45 @@ int main()
     rejects("a line break after a closed bracket", "print(1)\n + 2\n");
     rejects("a bracket open at the end", "if true do:\n    print((1 + 2)\n", "E2-001", "", "expected ')' to close function call (got end of file)");
     rejects("a bracket open before the end of a block", "if true do:\n    print([1, 2)\nend\n", "E2-001", "", "expected ']' to close list literal (got ')')");
+
+    // ---- words and signs of other languages, with the hint that says what to write -----------------------------------
+    for (const auto &c : std::initializer_list<std::pair<const char *, const char *>>{
+             {"for i in [1] do:\nend\n", "a loop is written"},
+             {"while true do:\nend\n", "a loop is written `loop while condition do:`"},
+             {"if true do:\n    elif false do:\nend\n", "write `else if condition do:`"},
+             {"def f():\nend\n", "a function is written"},
+             {"try do:\nend\n", "write `or_else do: ... end`"},
+             {"throw \"a\"\n", "raise an error with `fail"},
+             {"import math\n", "a library is loaded with `use DLC:math`"},
+             {"use math\n", "write `use DLC:math` for a library, or `use math from ./folder` for a file"},
+             {"const number X = 1\n", "a declaration starts with its type"},
+             {"constant PI = 3\n", "a constant says its type too: `constant number PI = ...`"},
+             {"any a = new A()\n", "an object is made by calling its class"},
+             {"print \"hi\"\n", "write with `print(...)`, in parentheses"},
+             {"number x = 1\nx += 1\n", "there is no short form: write `x = x + 1`"},
+             {"number x = 1\nx++\n", "there is no short form: write `x = x + 1`"},
+             {"if 1 != 2 do:\nend\n", "to compare two values write `is not`"},
+             {"if 1 == 2 do:\nend\n", "`=` stores a value in a variable; to compare two values write `is`"},
+             {"if true:\n    print(1)\nend\n", "a block begins with `do:` and ends with `end`"},
+             {"# text\n", "a comment is written `note: ...`"},
+             {"// text\n", "a comment is written `note: ...`"},
+             {"print(1);\n", "a statement ends at the end of its line"}})
+        rejects(std::string("another language: ") + c.first, c.first, "E2-001", c.second);
+    for (const auto &c : std::initializer_list<std::pair<const char *, const char *>>{
+             {"any a = null\n", "E4-001 the value that stands for nothing, and its type, are `empty`"},
+             {"int a = 1\n", "E4-031 every number is of the type `number`"},
+             {"print(len(\"a\"))\n", "E4-002 the size of a str, a list or a map is `length(x)`"},
+             {"print(max(1, 2))\n", "E4-002 did you mean `math_max` of DLC:math?"},
+             {"print(join([], \"\"))\n", "E4-002 did you mean `list_join` of DLC:list or `path_join` of DLC:path?"},
+             {"[1].push(2)\n", "E4-033 write `add value to list`"},
+             {"num = 1\n", "E4-001 declare it first, for example 'number num = 0'"}, // a forgotten declaration, not a type
+             {"loop repeat number i = 1 ~ 2 do:\n    break\nend\n", "E4-001 `stop` ends a loop"},
+             {"func f() do: end\nany a = f\n", "E4-001 a function is not a value; call it: `f(...)`"}})
+    {
+        const auto r = Engine::execute(c.first);
+        const std::string code(c.second, 6), hint(c.second + 7);
+        check(contains(r.error, "[" + code + "]") && contains(r.error, "hint: " + hint), std::string("another language: ") + c.first + r.error.substr(0, 300));
+    }
 
     // ---- removed syntax, with the hint that says what to write ----------------------------------------------------
     rejects("find from", "print(find \"[num]\" from t)\n", "E2-001", "use find(text, p\"[num]\")");

@@ -1,0 +1,5 @@
+note: The function ends without a value on one of its ways, which only a run can tell.
+func number price(str name) do:
+    if name is "tea" do: return 3 end
+end
+print(price("milk"))

@@ -1,0 +1,86 @@
+note: A handler that names a class takes the errors of that class and its children. Any other error goes on as it is, to the
+note: next handler around it or out of the function, with its own code, place and backtrace.
+class NotFound extends Error do:
+    str key = ""
+end
+class Expired extends NotFound do: end
+class Denied extends Error do: end
+
+func find_user(str key) do:
+    if key is "gone" do:
+        NotFound e = NotFound("no user")
+        e.key = key
+        fail e
+    else if key is "old" do:
+        fail Expired("too old")
+    else if key is "secret" do:
+        fail Denied("not for you")
+    else if key is "bug" do:
+        return 1 / 0
+    end
+    return key + "!"
+end
+
+func look(str key) do:
+    any user = find_user(key) or_else as NotFound e do:
+        return f"{type_of(e)} {e.message} {e.key}"
+    end
+    return user
+end
+
+loop each str key in ["ann", "gone", "old", "secret", "bug"] do:
+    print(key, look(key)) or_else as Error e do:
+        print(key, "goes on:", type_of(e), e.code, e.message, "line", e.line, "calls", length(e.backtrace))
+    end
+end
+
+note: the nearest handler that takes it, also when several are inside one another
+if true do:
+    if true do:
+        fail Denied("inner") or_else as Expired e do: print("never") end
+    end or_else as NotFound e do:
+        print("never")
+    end
+end or_else as Denied e do:
+    print("the third takes it:", e.message)
+end
+
+note: a declaration that its handler does not take declares nothing here, and the program goes on with the next one
+func half(any n) do:
+    number result = n / 2 or_else as NotFound e do:
+        result = 0
+    end
+    return result
+end
+number kept = half("x") or_else as object problem do:
+    print(problem.code)
+    kept = -1
+end
+print(kept, half(8))
+
+note: object and any take every error; the loop around a handler that does not take one is left as well
+loop repeat number i = 1 ~ 3 do:
+    print(i, 6 / (i - 2)) or_else as any problem do: print(i, problem.code) end
+end
+loop repeat number i = 1 ~ 3 do:
+    print(i, 6 / (i - 2)) or_else as Denied problem do: print("never") end
+end or_else as Error problem do:
+    print("the loop ended:", problem.message)
+end
+
+note: raised again, an error is still of its class
+func again() do:
+    fail Expired("once") or_else as NotFound e do:
+        fail e
+    end
+end
+again() or_else as Expired e do: print(type_of(e), e.message) end
+
+note: a task's error where it is awaited
+async func work() do: fail Denied("task") end
+Task t = work()
+if true do:
+    await t or_else as NotFound e do: print("never") end
+end or_else as Denied e do:
+    print("awaited:", e.message)
+end

@@ -297,6 +297,7 @@ class DocumentsMixin:
             doc.editor.focus_set()
             return
         self.close_hint()
+        self.close_problem_tip()
         self.declared_cache = None  # a module may have changed in its own tab
         if self.doc is not None:
             if self.highlight_job is not None:

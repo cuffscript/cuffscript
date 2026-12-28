@@ -29,6 +29,8 @@ export interface CuffScriptModule {
   // Parses and executes CuffScript source. `scriptDir` is the virtual-FS
   // directory used to resolve `use <name> from <path>` imports.
   cuffRun(source: string, scriptDir: string): RunOutcome;
+  // Looks `source` through for mistakes, as cuffRun does before the program starts, and does not run it.
+  cuffCheck(source: string): RunOutcome;
   // Parses `source` only and writes a token/AST dump through `print`.
   cuffDump(source: string): RunOutcome;
   // Runs the script and writes each piece of bytecode through `print` as it is compiled, as `cuffc --bytecode` does.

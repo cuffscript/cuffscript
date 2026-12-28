@@ -19,8 +19,8 @@ All of them take their permissions from the workflow file: the checks only read 
 
 ## Build and Test
 
-- **Linux and macOS** (`ubuntu-latest`, `macos-latest`, not stopped by each other's failure): `make`, then `bash tests/run.sh`, the [sandbox on random paths](testing.md#the-sandbox-on-random-paths) the [patterns](testing.md#patterns-against-python) and the [libraries](testing.md#the-libraries-against-python) against Python, and [very deep nesting](testing.md#very-deep-nesting). macOS first installs GNU coreutils with Homebrew, because the test runner uses `timeout`, which a stock macOS does not have.
-- **Windows** (`windows-latest`): installs MSYS2 with the MinGW-w64 toolchain, puts it on `PATH`, builds with `mingw32-make -f Makefile.win`, runs `tests/run.ps1`, the sandbox on random paths, the patterns and the libraries against Python, and very deep nesting. It then finds Visual Studio with `vswhere`, compiles `main.cpp` as C++20 and the embedding example as C++17 with MSVC (`/W4 /WX /permissive-`), builds `cuffc` with it and runs `tests/run.ps1` on that build ([Building with MSVC](building.md#building-with-msvc)).
+- **Linux and macOS** (`ubuntu-latest`, `macos-latest`, not stopped by each other's failure): `make`, then `bash tests/run.sh`, the [sandbox on random paths](testing.md#the-sandbox-on-random-paths), the [patterns](testing.md#patterns-against-python) and the [libraries](testing.md#the-libraries-against-python) against Python, the [check before a run against runs](testing.md#the-check-against-runs), and [very deep nesting](testing.md#very-deep-nesting). macOS first installs GNU coreutils with Homebrew, because the test runner uses `timeout`, which a stock macOS does not have.
+- **Windows** (`windows-latest`): installs MSYS2 with the MinGW-w64 toolchain, puts it on `PATH`, builds with `mingw32-make -f Makefile.win`, runs `tests/run.ps1`, the sandbox on random paths, the patterns and the libraries against Python, the check against runs, and very deep nesting. It then finds Visual Studio with `vswhere`, compiles `main.cpp` as C++20 and the embedding example as C++17 with MSVC (`/W4 /WX /permissive-`), builds `cuffc` with it and runs `tests/run.ps1` on that build ([Building with MSVC](building.md#building-with-msvc)).
 - **Later C++ standards** (Linux): `cuffc` and the embedding example compiled as C++20 and as C++23 with GCC and Clang, warnings as errors, since a host that includes the engine may use either.
 - **Reduced builds**: on Linux, `cuffc` without every library that can be left out, with the suite run on it in its `EXCLUDED_DLC` mode (see [Testing](testing.md#a-reduced-build)); on Windows, `cuffc.exe` without `network` and `hardware`, checked to have dropped `--hardware` from its help.
 - **Android** (`ubuntu-latest`): `android/build.sh` with the NDK that the runner has, for the four ABIs, and once more for arm64-v8a without `network` and `hardware`. A runner with no NDK (a local `act` image) skips the job with a note.
@@ -35,8 +35,8 @@ To reproduce locally: `make && bash tests/run.sh` (Windows: `mingw32-make -f Mak
 
 Two jobs run side by side on `ubuntu-24.04-arm`, a machine with a 64-bit ARM processor (AArch64). `linux-arm64` builds `cuffc`
 and `cufffmt` with GCC, then runs `bash tests/run.sh`, the [sandbox on random paths](testing.md#the-sandbox-on-random-paths), the
-[patterns](testing.md#patterns-against-python) and the [libraries](testing.md#the-libraries-against-python) against Python,
-[very deep nesting](testing.md#very-deep-nesting) and [the formatter suite](testing.md#the-formatter-suite). `linux-arm64-shell`
+[patterns](testing.md#patterns-against-python) and the [libraries](testing.md#the-libraries-against-python) against Python, the
+[check against runs](testing.md#the-check-against-runs), [very deep nesting](testing.md#very-deep-nesting) and [the formatter suite](testing.md#the-formatter-suite). `linux-arm64-shell`
 builds `cuffc` and `cuffsh` and runs `cli/tests/run_tests.sh`, as [REPL Build and Test](#repl-build-and-test) does.
 
 The commands are those of an x86-64 machine, so a failure here alone points at something that depends on the processor. The usual
@@ -82,9 +82,13 @@ Builds `cuffc`, `cuffsh` and `cufffmt`, whose help text and examples the check n
 
 ## Sanitizers
 
-Builds `cuffc` with AddressSanitizer and UndefinedBehaviorSanitizer and runs the whole engine suite, unit tests included, under them, with leak detection on, and the [patterns](testing.md#patterns-against-python) and the [libraries](testing.md#the-libraries-against-python) against Python on that build. It runs the suite once more on a build that looks for cycles at nearly every step (`-DCUFF_CYCLE_STRESS`), and the tasks test under ThreadSanitizer. The command to run it by hand is in [Testing](testing.md#sanitizers). The workflow only runs when something it could affect changed.
+Three jobs run side by side.
 
-A second job, `other-routes`, builds `cuffc` twice more: with `-DCUFF_DYNAMIC_NAMES`, which looks every name up at run time, and with `-DCUFF_VM_SWITCH` and `-DCUFF_FAR_GLOBALS`, which jumps between instructions through a `switch` and reaches the program's variables by their address. It runs the whole suite on each, then runs random programs
+`address-and-undefined` builds `cuffc` with AddressSanitizer and UndefinedBehaviorSanitizer and runs the whole engine suite, unit tests included, under them, with leak detection on, and the [patterns](testing.md#patterns-against-python) and the [libraries](testing.md#the-libraries-against-python) against Python and the [check against runs](testing.md#the-check-against-runs) on that build.
+
+`cycles-and-threads` runs the suite under the same sanitizers on a build that looks for cycles at nearly every step (`-DCUFF_CYCLE_STRESS`), and the tasks test under ThreadSanitizer. The command to run it by hand is in [Testing](testing.md#sanitizers). The workflow only runs when something it could affect changed.
+
+`other-routes` builds `cuffc` twice more: with `-DCUFF_DYNAMIC_NAMES`, which looks every name up at run time, and with `-DCUFF_VM_SWITCH`, `-DCUFF_FAR_GLOBALS` and `-DCUFF_VM_CHECK`, which jumps between instructions through a `switch`, reaches the program's variables by their address and checks what the machine and the [check before a run](../internals/check.md#keeping-it-honest) take for granted. It runs the whole suite on each, then runs random programs
 through all three builds with `tests/fuzz.py` and fails if any two disagree; the programs that differed are kept as an artifact of the run. [Testing](testing.md#the-machines-other-routes) says what the two builds are for.
 
 ## Retry Unassigned Jobs

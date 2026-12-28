@@ -23,6 +23,8 @@ fails on an include that breaks this.
      |  Parser         tokens -> Program (AST)             parser/    |
      v                 each FunctionDecl remembers its SourceRef      |
  Program  <-- parseProgram() chains the three stages    parser/Parser.h
+     |  Checker        mistakes that are certain are reported      check/
+     v                 before anything runs
      |  Compiler       a function, or one statement of the top     bytecode/
      v                 level, becomes bytecode when it is first needed
  bytecode
@@ -37,6 +39,7 @@ fails on an include that breaks this.
 | `engine/lexer/` | `Tokenizer.h` scans characters into tokens and turns indentation into block tokens; `Lexer.h` classifies words as keywords and checks the rules for colons. |
 | `engine/parser/` | The expression parser and the statement parsers, over a shared `ParserCore`. The AST types are in `ASTNodes.h`. |
 | `engine/bytecode/` | The instruction set and what compiled code is, and the compiler from syntax tree to bytecode. |
+| `engine/check/` | [The check before a run](check.md), and the table of what every library function takes and gives. |
 | `engine/interpreter/` | The machine that runs bytecode, the values, classes and objects, the native function table, and the module loader. |
 | `engine/regex/` | The pattern language: parser, AST and matcher with step, time and recursion budgets. |
 | `engine/dlc/` | The libraries behind `use DLC:...`. One header per library. |

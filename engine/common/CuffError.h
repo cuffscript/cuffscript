@@ -22,7 +22,8 @@ namespace cuff
 // it draws the source line and caret from the text the location points into.
 //
 // `source` names that text when it is not the program being run (see SourceText.h);
-// `related` is an optional extra block shown under the snippet; `trace` is the backtrace.
+// `related` is an optional extra block shown under the snippet; `trace` is the backtrace; `more` holds
+// the reports of further errors found at the same time.
 
     // One frame of a backtrace: the function that was running (empty at the top level of a program or module) and
     // where in it the error was, which is where it was raised for the innermost frame and the call it came out of for
@@ -53,6 +54,7 @@ namespace cuff
         bool recoverable;
         SourceRef source;
         std::string related;
+        std::string more; // the reports of other errors, shown after this one's (see check/Checker.h)
 
         // The frames the error passed through, innermost first (Interpreter::handleError adds them): the first
         // kTraceHead, then the last kTraceTail in a ring, with the number left out between them. A run of the same

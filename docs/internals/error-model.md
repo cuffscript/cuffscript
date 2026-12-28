@@ -14,6 +14,7 @@ front end. It carries:
 | `hint` | An optional suggestion, shown last. |
 | `recoverable` | Whether `or_else` may catch it, from the code. |
 | `source`, `related` | The text the location points into, and an optional extra block; see [source locations](source-locations.md). |
+| `more` | The reports of further errors found at the same time, by the [check before a run](check.md); shown after this one's. |
 
 There are subclasses (`SyntaxError`, `CuffRuntimeError`, `ModuleError`, ...) that exist to make throw sites short and to fix the
 code's category; they add no fields.
@@ -47,7 +48,7 @@ the marks, and the class name before the message when the object is not a plain 
 
 ## Who catches what
 
-- `or_else` (the interpreter) catches errors whose code is recoverable, and runs its block. With `as NAME` the block's scope gets the error object first.
+- `or_else` (the interpreter) catches errors whose code is recoverable, and runs its block. With `as TYPE NAME` it takes only an error of that type (`handlerTakes`), before anything of the error is touched, and the block's scope gets the error object first; any other error goes on unchanged.
 - An error in a task that no `or_else` of the task catches is kept with the task, and raised again at each `await` of it,
   where an `or_else` around the `await` can catch it. Each `await` raises a copy, because the error collects the calls it goes
   out through. An error in a task that nothing can await (a call written as a statement of

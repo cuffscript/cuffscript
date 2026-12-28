@@ -1,0 +1,2 @@
+func Nope make() do: return 1 end
+make()

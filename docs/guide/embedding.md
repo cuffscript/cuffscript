@@ -76,7 +76,9 @@ the program has no file of its own.
 The pieces one engine runs are one program: a later piece uses what the earlier ones declared, and may not declare one of their
 functions, classes or top-level variables again (`E2-010`, or `E4-038` for a class), just as it could not further down one file; a
 piece whose declarations fail to be made leaves none of them behind. To start a different program, `reset()` the engine or make another.
-A function declared in one piece that fails while a later piece runs is reported against the piece that declared it. A run returns when
+A function declared in one piece that fails while a later piece runs is reported against the piece that declared it. Each
+piece is [checked](../reference/check.md) before it runs, against what is there at that moment; `run(text, dir, true)` says that it is the last, so that a name
+which only a later piece could declare is reported too. A run returns when
 its piece and every task that piece started have finished, and an error ends the run without leaving tasks behind. An `Engine` keeps every
 program it has run until it is reset, because the interpreter holds pointers into them, so an engine that runs unbounded amounts of code
 should be reset now and then.
@@ -133,6 +135,7 @@ wait while it runs) and it cannot use the engine that called it. The full list i
 | `allowPrivateNetworkTargets` | Whether `DLC:network` may reach loopback and private addresses. | `false` |
 | `filesystemEnabled` | Whether `DLC:filesystem` calls are allowed. | `true` |
 | `allowRead`, `allowWrite` | Folders and files outside `rootDir` that `DLC:filesystem` may read, or read and change (`std::vector<std::string>`); see [files outside the folder](../reference/dlc/filesystem.md#files-outside-the-folder). A relative one is taken from the process's current folder when the engine is made. | none |
+| `check` | Whether a program is [looked through for mistakes](../reference/check.md) before it runs, and refused when it has one. | `true` |
 | `collectCycles` | Whether the engine frees, as a program runs, lists, maps and objects that refer only to each other (see [memory](../reference/cpp-api.md#memory)). Off, they wait for `collectCycles()` or the engine's end. | `true` |
 | `arguments` | What the program's [`args()`](../reference/builtins.md#arguments-exit-and-assert) gives, in order (`std::vector<std::string>`, UTF-8). `cuffc` puts there every argument after the script. | empty |
 | `hardware` | The parts of the device that [`DLC:hardware`](../reference/dlc/hardware.md) reaches, each a function of the host; see [below](#giving-a-program-hardware). | none |
@@ -223,7 +226,7 @@ for other purposes may prefer its usual allocator. The header does nothing in a 
 ## WebAssembly and npm
 
 `make wasm` builds `wasm/bindings.cpp` with Emscripten into `npm/dist/`, and the [`cuffscript-wasm`](../../npm/README.md) package
-ships the result. The [package's README](../../npm/README.md) shows how to load the module and describes its calls: `cuffRun` runs a program, `cuffDump` prints its syntax tree and `cuffBytecode` its bytecode.
+ships the result. The [package's README](../../npm/README.md) shows how to load the module and describes its calls: `cuffRun` runs a program, `cuffCheck` looks for mistakes in one, `cuffDump` prints its syntax tree and `cuffBytecode` its bytecode.
 
 The binding does not expose the engine options, so a script runs with the defaults: no step or time budget, and every library enabled. A browser cannot open
 ordinary network connections, so do not expect `DLC:network` to work there, and a `time_sleep` keeps the processor busy for its length, because

@@ -37,8 +37,8 @@ struct Engine::Outcome
 | Member | Behaviour |
 | :--- | :--- |
 | `explicit Engine(Options options = Options())` | An engine with its own interpreter. `Options` is `EngineOptions`. |
-| `Outcome run(const std::string& source, const std::string& scriptDir = ".")` | Parses and runs one piece. `scriptDir` is the folder that `use ... from` resolves against. It returns when the piece and every [task](language.md#65-asynchronous-functions-and-tasks) it started have finished. The pieces of one engine are one program: a piece may not declare again a function, class or top-level variable that an earlier one declared (`E2-010`, `E4-038` for a class). |
-| `Outcome run(std::string&& source, const std::string& scriptDir = ".")` | The same, taking the text instead of copying it. A program can be as large as the [source limit](limits.md), so prefer this form for big text. |
+| `Outcome run(const std::string& source, const std::string& scriptDir = ".", bool last = false)` | [Checks](check.md) and runs one piece. `scriptDir` is the folder that `use ... from` resolves against. `last` says that no other piece follows, so that the check also reports a name that a function uses and nothing declares. It returns when the piece and every [task](language.md#65-asynchronous-functions-and-tasks) it started have finished. The pieces of one engine are one program: a piece may not declare again a function, class or top-level variable that an earlier one declared (`E2-010`, `E4-038` for a class). |
+| `Outcome run(std::string&& source, const std::string& scriptDir = ".", bool last = false)` | The same, taking the text instead of copying it. A program can be as large as the [source limit](limits.md), so prefer this form for big text. |
 | `Outcome run(const SourceRef& text, const std::string& scriptDir)` | Runs text that the caller also keeps (a shell keeps its entries for history). |
 | `Outcome call(const std::string& function, std::vector<Value> arguments = {})` | Calls a function an earlier `run` declared and gives its value in `Outcome::value`. The arguments are checked as a script's call is checked (`E4-010`, `E4-030`), a number that is not finite is `E4-025`, and default values fill in the missing ones. An `async` function runs to its end, as `await f()` does; tasks the function starts have finished when `call` returns. |
 | `std::optional<Value> get(const std::string& variable) const` | The value of a variable of the program's top level, or nothing when there is no such variable. A list, map or object is shared with the program. |
@@ -49,6 +49,7 @@ struct Engine::Outcome
 | `const Options& options() const` | The options the engine was made with. |
 | `static Outcome execute(const std::string& source, const std::string& scriptDir = ".", const Options& options = Options())` | Runs a whole program once, with an engine made for the call and discarded after it. |
 | `static Outcome execute(std::string&& source, const std::string& scriptDir, const Options& options = Options())` | The same, taking the text. |
+| `static Outcome check(const std::string& source, const Options& options = Options())` | Looks a whole program through as [before a run](check.md), without running it or loading its modules. It succeeds when there is nothing to report. |
 | `static Parsed parse(const std::string& source, bool keepTokens = true)` | Parses without running. On success `ast` holds the syntax tree; with `keepTokens` the token streams before and after the lexer are kept in `rawTokens` and `lexedTokens`. |
 | `static void dump(const Parsed& parsed)` | Prints what `cuffc --ast` prints: the token streams and the tree on standard output, or the error on standard error. |
 
@@ -62,6 +63,8 @@ shape (see [errors and debugging](../guide/errors-and-debugging.md)):
 1 | print(1 / 0)
   |         ^ division by zero
 ```
+
+When the [check before a run](check.md) finds several mistakes, `error` holds a report for each, with an empty line and `ERROR: ` before every one but the first.
 
 An error of `call` or `set` itself, such as a function that does not exist, has no source line to draw: its headline has no position and the message follows it.
 Running out of memory is reported the same way (`E6-003`), from memory the engine set aside for it, and the engine can be used again afterwards.
@@ -258,5 +261,5 @@ What each part of the number means for a program is in [Releasing](../contributi
 
 ## WebAssembly
 
-The Emscripten binding in `wasm/bindings.cpp` exposes `cuffRun(source, scriptDir)`, `cuffDump(source)` and `cuffBytecode(source, scriptDir)`, which return `{ success, error, exited, exitStatus }`, `cuffFormat(source)`, which returns `{ success, text, error }`, and `cuffVersion()`. See
+The Emscripten binding in `wasm/bindings.cpp` exposes `cuffRun(source, scriptDir)`, `cuffCheck(source)`, `cuffDump(source)` and `cuffBytecode(source, scriptDir)`, which return `{ success, error, exited, exitStatus }`, `cuffFormat(source)`, which returns `{ success, text, error }`, and `cuffVersion()`. See
 [Embedding the engine](../guide/embedding.md#webassembly-and-npm) and the [npm package](../../npm/README.md).

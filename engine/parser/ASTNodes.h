@@ -496,6 +496,7 @@ namespace cuff
         TypeKind kind = TypeKind::Any;
         std::string className; // kind == Class
         uint32_t classNameId = 0;
+        SourceLocation loc; // the type word, where an unknown class is reported
 
         const char *builtinName() const
         {
@@ -555,7 +556,6 @@ namespace cuff
         bool isConstant = false;
         std::unique_ptr<Expr> value;
         SourceLocation loc;
-        SourceLocation typeLoc; // the type word, where an unknown class is reported
         SourceLocation nameLoc; // the variable's name, where a wrong value or a bad constant name is reported
     };
 
@@ -628,6 +628,7 @@ namespace cuff
         std::vector<std::unique_ptr<Expr>> paramDefaults; // null where the parameter has no default
         size_t requiredParams = 0;
         bool hasTypedParams = false;
+        TypeSpec returnType; // `any` when none is written
         std::vector<std::unique_ptr<Stmt>> body;
         SourceLocation loc;
         SourceLocation nameLoc; // the function's name, where an error about the name is reported
@@ -656,7 +657,6 @@ namespace cuff
         LoopKind kind;
 
         TypeSpec varType;      // the type declared for the loop variable of Repeat and Each
-        SourceLocation typeLoc;
         std::string repeatVar; // the loop variable of Repeat and Each
         uint32_t repeatVarId = 0;
         std::unique_ptr<Expr> repeatStart;
@@ -757,7 +757,6 @@ namespace cuff
         std::string errorName; // empty when the handler takes no error
         uint32_t errorNameId = 0;
         SourceLocation loc;
-        SourceLocation typeLoc;
     };
 
     struct FieldDecl
@@ -814,10 +813,10 @@ namespace cuff
             DeclarationStmt,
             AssignStmt,
             GlobalStmt,
-            FunctionDecl,
-            ClassDecl,
+            std::unique_ptr<FunctionDecl>, // the largest are held apart, since every statement takes the room of the
+            std::unique_ptr<ClassDecl>,    // largest one here
             IfStmt,
-            LoopStmt,
+            std::unique_ptr<LoopStmt>,
             WithStmt,
             StopStmt,
             SkipStmt,
@@ -833,6 +832,23 @@ namespace cuff
         template <typename T>
         Stmt(StmtKind k, T &&v) : kind(k), data(std::forward<T>(v)) {}
 
+        // The node of a statement that is a function, a class or a loop.
+        template <typename T>
+        const T &apart() const
+        {
+            return **std::get_if<std::unique_ptr<T>>(&data);
+        }
+
+        struct LocationOf
+        {
+            template <typename T>
+            const SourceLocation &operator()(const T &node) const { return node.loc; }
+            template <typename T>
+            const SourceLocation &operator()(const std::unique_ptr<T> &node) const { return node->loc; }
+        };
+
+        const SourceLocation &location() const { return std::visit(LocationOf{}, data); }
+
         Stmt(const Stmt &) = delete;
         Stmt &operator=(const Stmt &) = delete;
         Stmt(Stmt &&) = default;
@@ -844,6 +860,11 @@ namespace cuff
         std::vector<std::unique_ptr<Stmt>> statements;
         SourceRef source;
         std::vector<uint32_t> declaredNames; // the variables its top level declares, outside any block
+        // For the check before the run (check/Checker.h):
+        std::vector<std::string> libraries;    // every library that a `use` of the text names
+        std::vector<uint32_t> blockFunctions;  // the functions declared in a block of the top level
+        size_t afterModules = 0;               // how many statements there are up to the last that loads a module
+        bool functionsLoadModules = false;
     };
 
     // Constructors of nodes that own an Expr: a constructor destroys what it took if it throws, and under C++20 and later
@@ -877,42 +898,37 @@ namespace cuff
     inline AwaitExpr::AwaitExpr(std::unique_ptr<Expr> c, SourceLocation l)
         : call(std::move(c)), loc(l) {}
 
+    // The expression that `e` begins with, for one that has others after it or an operator (a + b, items[1], obj.name,
+    // x isa C); null for one that begins with a token of its own.
+    inline const Expr *leftOperand(const Expr &e)
+    {
+        switch (e.kind)
+        {
+        case ExprKind::BinaryOp:
+            return std::get_if<BinaryOp>(&e.data)->left.get();
+        case ExprKind::IndexAccess:
+            return std::get_if<IndexAccess>(&e.data)->target.get();
+        case ExprKind::SliceAccess:
+            return std::get_if<SliceAccess>(&e.data)->target.get();
+        case ExprKind::Member:
+            return std::get_if<MemberAccess>(&e.data)->target.get();
+        case ExprKind::MethodCall:
+            return std::get_if<MethodCall>(&e.data)->target.get();
+        case ExprKind::Isa:
+            return std::get_if<IsaExpr>(&e.data)->target.get();
+        default:
+            return nullptr;
+        }
+    }
+
     // Where an expression begins in the text: its own location, or for one whose location is an operator or a name in
-    // its middle (a + b, items[1], obj.name, x isa C), where its leftmost part begins. Brackets around it are not
-    // part of the tree, so for (a + b) it is `a`.
+    // its middle, where its leftmost part begins. Brackets around it are not part of the tree, so for (a + b) it is `a`.
     inline const SourceLocation &startOf(const Expr &e)
     {
         const Expr *x = &e;
-        while (true)
-        {
-            const Expr *left = nullptr;
-            switch (x->kind)
-            {
-            case ExprKind::BinaryOp:
-                left = std::get_if<BinaryOp>(&x->data)->left.get();
-                break;
-            case ExprKind::IndexAccess:
-                left = std::get_if<IndexAccess>(&x->data)->target.get();
-                break;
-            case ExprKind::SliceAccess:
-                left = std::get_if<SliceAccess>(&x->data)->target.get();
-                break;
-            case ExprKind::Member:
-                left = std::get_if<MemberAccess>(&x->data)->target.get();
-                break;
-            case ExprKind::MethodCall:
-                left = std::get_if<MethodCall>(&x->data)->target.get();
-                break;
-            case ExprKind::Isa:
-                left = std::get_if<IsaExpr>(&x->data)->target.get();
-                break;
-            default:
-                break;
-            }
-            if (!left)
-                return x->location();
+        while (const Expr *left = leftOperand(*x))
             x = left;
-        }
+        return x->location();
     }
 
 }

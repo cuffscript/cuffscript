@@ -19,7 +19,7 @@ TRACE_ROW = re.compile(
 
 
 def parse_problems(text, returncode):
-    """The engine reports the first syntax error as
+    """The engine reports the first syntax error, or every mistake that the check before a run finds, as
         ERROR: [E2-001] Syntax Error at line 1, column 8
           | ... source line ...
           |        ^ message

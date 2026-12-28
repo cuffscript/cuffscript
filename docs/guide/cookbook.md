@@ -422,7 +422,6 @@ loop while !done and attempts < 3 do:
     attempts = attempts + 1
     number answer = 10 / (attempts - 2) or_else do:
         print("attempt", attempts, "failed")
-        answer = empty
     end
     if answer is not empty do:
         done = true

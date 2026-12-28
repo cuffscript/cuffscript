@@ -6,7 +6,9 @@ from .language import KEYWORDS, blank_literals, scan_highlights
 
 
 OUTLINE_BLOCK = re.compile(r"(?<![.\w])(?:do\s*:|end(?!\w))")
-OUTLINE_FUNC = re.compile(r"^(?:(private|pure|async)\s+)*func\s+([A-Za-z_]\w*)")
+# A function's name comes after the type it returns, if it says one.
+OUTLINE_FUNC = re.compile(r"^(?:(private|pure|async)\s+)*func\s+(?:[A-Za-z_]\w*\s+)?([A-Za-z_]\w*)")
+OUTLINE_ELSE = re.compile(r"else\b")
 OUTLINE_CLASS = re.compile(
     r"^class\s+([A-Za-z_]\w*)(?:\s+extends\s+([A-Za-z_]\w*))?"
 )
@@ -15,7 +17,7 @@ OUTLINE_DECL = re.compile(
 )
 DECLARED = re.compile(
     r"^class[ \t]+(?P<class>[A-Za-z_]\w*)(?:[ \t]+extends[ \t]+(?P<parent>[A-Za-z_]\w*))?"
-    r"|^(?P<indent>[ \t]*)(?:(?:private|pure|async)[ \t]+)*func[ \t]+(?P<func>[A-Za-z_]\w*)[ \t]*\(",
+    r"|^(?P<indent>[ \t]*)(?:(?:private|pure|async)[ \t]+)*func[ \t]+(?:[A-Za-z_]\w*[ \t]+)?(?P<func>[A-Za-z_]\w*)[ \t]*\(",
     re.MULTILINE,
 )
 MODULE = re.compile(
@@ -36,13 +38,16 @@ def outline_symbols(source, spans):
         text = masked.strip()
         if bracket <= 0 and text:
             pending = None
-            statement_is_else = re.match(r"else\b", text) is not None
+            statement_is_else = OUTLINE_ELSE.match(text) is not None
             lead = len(masked) - len(masked.lstrip())
             top = stack[-1] if stack else None
             in_class = top is not None and symbols[top]["kind"] == "class"
             found = None
-            match = OUTLINE_FUNC.match(text)
-            if match:
+            inside = bool(stack) and not in_class  # of a function or another block, where nothing is listed
+            match = None if inside else OUTLINE_FUNC.match(text)
+            if inside:
+                pass
+            elif match:
                 kind = "function" if not stack else "method" if in_class else None
                 if kind:
                     opening = masked.find("(", lead + match.end(2))
@@ -106,7 +111,7 @@ def outline_symbols(source, spans):
                 symbols.append(found)
                 if found["kind"] in ("class", "function", "method"):
                     pending = len(symbols) - 1
-        for token in OUTLINE_BLOCK.finditer(masked):
+        for token in OUTLINE_BLOCK.finditer(masked) if "do" in masked or "end" in masked else ():
             if token.group().startswith("do"):
                 if statement_is_else:
                     statement_is_else = False
@@ -117,12 +122,8 @@ def outline_symbols(source, spans):
                 closed = stack.pop()
                 if closed is not None:
                     symbols[closed]["end_line"] = number
-        bracket = max(
-            0,
-            bracket
-            + sum(masked.count(ch) for ch in "([{")
-            - sum(masked.count(ch) for ch in ")]}"),
-        )
+        count = masked.count
+        bracket = max(0, bracket + count("(") + count("[") + count("{") - count(")") - count("]") - count("}"))
         line_start += len(masked) + 1
     last = len(masked_lines)
     for index in stack:

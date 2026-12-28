@@ -6,8 +6,10 @@
 #include "../common/Arithmetic.h"
 #include "../common/Text.h"
 #include "../common/Attributes.h"
+#include "../common/CodeRef.h"
 #include "../common/Limits.h"
 #include "NativeFunctions.h"
+#include "../check/Signatures.h"
 #include "../common/CuffError.h"
 #include "../common/ErrorFormat.h"
 #include "../common/SourceText.h"
@@ -88,6 +90,8 @@ namespace cuff
             // The parts of the device that DLC:hardware reaches, each a function of the host (dlc/HardwareDLC.h). None
             // is given unless the host gives it, and a part that is not given is E4-044.
             Hardware hardware;
+            // Look a program through before it runs, and refuse one with a mistake that is certain (check/Checker.h).
+            bool check = true;
             // Called with each piece of code the compiler makes, as it is made (`cuffc --bytecode` prints them).
             std::function<void(const bc::Proto &)> onCompiled;
         };
@@ -140,9 +144,11 @@ namespace cuff
             return plan;
         }
 
-        // Runs a program against what earlier runs declared. Throws what the program raised.
-        void run(const Program &program, const std::string &scriptDir)
+        // Runs a program against what earlier runs declared. Throws what the program raised. `last`: no other text
+        // follows, so a name that a function uses and nothing declares is a mistake.
+        void run(const Program &program, const std::string &scriptDir, bool last = false)
         {
+            last_ = last;
             scriptDir_ = scriptDir.empty() ? std::string(".") : scriptDir;
             initModuleRoot();
             entered([&]
@@ -150,6 +156,39 @@ namespace cuff
                         execProgram(program, globals_, false, false, nullptr);
                         finishTasks();
                     });
+        }
+
+        // The check that comes before a run, by itself. Modules are not loaded, so names that nothing declares are only
+        // reported in a program that loads none. A text that does nothing but declare is taken for a module, whose names
+        // can come from the program that loads it.
+        void checkOnly(const Program &program)
+        {
+            const auto &all = program.statements;
+            const bool isModule = std::all_of(all.begin(), all.end(), [](const std::unique_ptr<Stmt> &s) { return declares(*s); });
+            if (isModule && std::any_of(all.begin(), all.end(), [&](const std::unique_ptr<Stmt> &s) { return extendsUnknown(*s, all); }))
+                return; // what its classes have is not known
+            last_ = !isModule;
+            entered([&]
+                    {
+                        declare(program, nullptr, false);
+                        check(program, globals_, 0, false, isModule || program.afterModules != 0);
+                    });
+        }
+
+        bool extendsUnknown(const Stmt &s, const std::vector<std::unique_ptr<Stmt>> &all) const
+        {
+            if (s.kind != StmtKind::ClassDecl || s.apart<ClassDecl>().parentName.empty())
+                return false;
+            const uint32_t parent = s.apart<ClassDecl>().parentNameId;
+            return !findClass(parent) && std::none_of(all.begin(), all.end(), [&](const std::unique_ptr<Stmt> &other)
+                                                      { return other->kind == StmtKind::ClassDecl && other->apart<ClassDecl>().nameId == parent; });
+        }
+
+        static bool declares(const Stmt &s)
+        {
+            if (s.kind == StmtKind::OrElse)
+                return declares(*std::get_if<OrElseStmt>(&s.data)->primaryStmt);
+            return s.kind == StmtKind::UseStmt || s.kind == StmtKind::FunctionDecl || s.kind == StmtKind::ClassDecl || s.kind == StmtKind::Declaration;
         }
 
         // ---- what a host program reaches besides running text (the Engine class is the public face of these) ------
@@ -365,8 +404,33 @@ namespace cuff
             Proto *init = nullptr;
         };
 
+        friend class Checker;
+
         Config config_;
         bool running_ = false;
+        bool last_ = false; // see run()
+        // What the texts so far say about the names of the program, for the check.
+        std::unordered_set<std::string> usedLibraries_;
+        std::unordered_set<uint32_t> blockFunctions_;
+        bool functionsLoadModules_ = false;
+        // A build for the tests holds the check to its word. Without the check before a run, what it would have reported is
+        // noted here, by syntax tree node, and an instruction of such a node that does its work is an internal error.
+#ifdef CUFF_VM_CHECK
+        static constexpr bool kHoldsCheck = true;
+#else
+        static constexpr bool kHoldsCheck = false;
+#endif
+        std::unordered_map<const void *, std::string> refused_; // with what is reported
+        const void *runningNode_ = nullptr;
+
+        static const void *guardOf(const void *node) { return static_cast<const char *>(node) + 1; }
+
+        CUFF_NOINLINE void refusedWorks()
+        {
+            const auto at = runningNode_ ? refused_.find(runningNode_) : refused_.end();
+            if (at != refused_.end())
+                throw InternalEngineError("the check before the run refuses what works: " + at->second);
+        }
         std::unordered_map<std::string, NativeFn> hostNatives_;
         bc::VarTable globals_;
         bc::Compiler compiler_{globals_};
@@ -490,8 +554,7 @@ namespace cuff
         // this machine) and runs `body`. An error ends the run: tasks that have not finished must not run later, and
         // what an error that is not the program's own (out of memory) left on the machine is cleared.
         // A one-shot interpreter is simply discarded, but a shell keeps one alive across entries.
-        template <typename Body>
-        void entered(Body &&body)
+        void entered(CodeRef body)
         {
             if (running_)
                 throw CuffRuntimeError(ErrorCode::UnsupportedOperation, "the engine is already running a program", noLocation(),
@@ -747,7 +810,7 @@ namespace cuff
                 throwClassError(ErrorCode::UnknownClass, "'" + name + "' is a type, not a class", loc,
                                 "`isa` and `extends` take a class; `type_of(value) is \"" + name + "\"` tests for a type");
             if (!(name[0] >= 'A' && name[0] <= 'Z'))
-                throwClassError(ErrorCode::UnknownClass, "unknown type '" + name + "'", loc,
+                throwClassError(ErrorCode::UnknownClass, "unknown type '" + name + "'", loc, hintForWord(name) ? hintForWord(name) :
                                 "the types are number, str, boolean, list, map, match, pattern, object, empty, any, and the classes, "
                                 "whose names start with a capital letter");
             throwClassError(ErrorCode::UnknownClass, "unknown class '" + name + "'", loc,
@@ -761,7 +824,7 @@ namespace cuff
             std::vector<const ClassDecl *> decls;
             for (const auto &s : program.statements)
                 if (s->kind == StmtKind::ClassDecl)
-                    decls.push_back(std::get_if<ClassDecl>(&s->data));
+                    decls.push_back(&s->apart<ClassDecl>());
             if (decls.empty())
                 return;
 
@@ -877,6 +940,7 @@ namespace cuff
                                 d.loc);
             if (parent)
             {
+                parent->isExtended = true;
                 info->fields = parent->fields;
                 info->fieldIndex = parent->fieldIndex;
                 info->methods = parent->methods;
@@ -913,7 +977,7 @@ namespace cuff
             }
             for (const auto &m : d.methods)
             {
-                const FunctionDecl &decl = *std::get_if<FunctionDecl>(&m->data);
+                const FunctionDecl &decl = m->apart<FunctionDecl>();
                 if (own.count(decl.nameId))
                     throwClassError(ErrorCode::DuplicateMember, "'" + decl.name + "' is declared twice in class '" + d.name + "'", decl.nameLoc);
                 if (info->findField(decl.nameId))
@@ -939,10 +1003,18 @@ namespace cuff
             state[index] = 2;
         }
 
-        // The functions and classes of a text, before any of its statements runs. When one of them cannot be
-        // declared, none is: the program is as it was, and the corrected text can be run.
-        void declare(const Program &program)
+        // Throws the mistakes found in the statements of `program` from `from` on and in all its functions
+        // (check/Checker.h). `missingModules`: it uses modules that have not been loaded.
+        void check(const Program &program, bc::VarTable &vars, size_t from, bool inFunction, bool missingModules = false);
+
+        // The functions and classes of a text, before any of its statements runs, and the check of the text against
+        // `vars`, the variables it runs with (null: later, or not at all). When one of them cannot be declared or the
+        // check finds something, none is declared: the program is as it was, and the corrected text can be run.
+        void declare(const Program &program, bc::VarTable *vars, bool inFunction)
         {
+            usedLibraries_.insert(program.libraries.begin(), program.libraries.end());
+            blockFunctions_.insert(program.blockFunctions.begin(), program.blockFunctions.end());
+            functionsLoadModules_ = functionsLoadModules_ || program.functionsLoadModules;
             std::vector<std::pair<uint32_t, UserFn>> before;
             const size_t classesBefore = classCount_;
             try
@@ -950,11 +1022,13 @@ namespace cuff
                 for (const auto &s : program.statements)
                     if (s->kind == StmtKind::FunctionDecl)
                     {
-                        const FunctionDecl &decl = *std::get_if<FunctionDecl>(&s->data);
+                        const FunctionDecl &decl = s->apart<FunctionDecl>();
                         before.emplace_back(decl.nameId, decl.nameId < userById_.size() ? userById_[decl.nameId] : UserFn{});
                         registerFunction(decl);
                     }
                 registerClasses(program);
+                if (vars)
+                    check(program, *vars, 0, inFunction);
             }
             catch (...)
             {
@@ -967,7 +1041,7 @@ namespace cuff
                     for (const auto &s : program.statements)
                         if (s->kind == StmtKind::ClassDecl)
                         {
-                            const uint32_t id = std::get_if<ClassDecl>(&s->data)->nameId;
+                            const uint32_t id = s->apart<ClassDecl>().nameId;
                             if (id < classById_.size() && classById_[id])
                             {
                                 classById_[id] = nullptr;
@@ -1211,25 +1285,28 @@ namespace cuff
                                 loc, "make a copy to change: `list mine = copy(...)`");
         }
 
-        [[noreturn]] CUFF_COLD void throwPureGlobalAccess(const std::string &name, const SourceLocation &loc) const
+        [[noreturn]] CUFF_COLD static void throwPureGlobalAccess(const std::string &name, const SourceLocation &loc)
         {
             throw CuffRuntimeError(ErrorCode::PureFunctionGlobalAccess,
                                    "cannot access global variable '" + name + "' from inside a pure function", loc,
                                    "remove the 'pure' keyword to allow this");
         }
 
-        [[noreturn]] CUFF_COLD void throwPureFieldWrite(const SourceLocation &loc) const
+        [[noreturn]] CUFF_COLD static void throwPureFieldWrite(const SourceLocation &loc)
         {
             throw CuffRuntimeError(ErrorCode::PureFunctionFieldWrite,
                                    "a pure function cannot change a field", loc,
                                    "remove the 'pure' keyword to allow this");
         }
 
-        [[noreturn]] CUFF_COLD static void throwNotAnObject(const std::string &what, const Value &v, const SourceLocation &loc)
+        [[noreturn]] CUFF_COLD static void throwNotAnObject(const std::string &name, const Value &v, const SourceLocation &loc)
         {
-            throw CuffRuntimeError(ErrorCode::NotAnObject,
-                                   "cannot " + what + " " + withArticle(v, " value") + ": it is not an object", loc,
-                                   "only objects made from a class have fields and methods");
+            const std::vector<MethodEntry> &methods = methodTable();
+            const bool isMethod = std::any_of(methods.begin(), methods.end(), [&](const MethodEntry &m) { return name == m.method && (m.receivers & receiverBit(v.type())); });
+            throw CuffRuntimeError(ErrorCode::NotAnObject, "cannot read '." + name + "' of " + withArticle(v, " value") + ": it is not an object", loc,
+                                   isMethod    ? "a method is called with parentheses: `." + name + "(...)`"
+                                   : v.isMap() ? "an entry of a map is read as `m[\"" + name + "\"]`"
+                                               : std::string("only objects made from a class have fields and methods"));
         }
 
         // The public members of a class, for the hint of an unknown-member error.
@@ -1374,7 +1451,7 @@ namespace cuff
                 if (isExactly(v, decl.type.classNameId))
                     return;
                 if (!findClass(decl.type.classNameId))
-                    throwUnknownClass(decl.type.className, decl.typeLoc);
+                    throwUnknownClass(decl.type.className, decl.type.loc);
             }
             checkDeclaredType(decl.type, v, decl.name, decl.nameLoc);
         }
@@ -1439,9 +1516,28 @@ namespace cuff
             std::string hint = "check the spelling; the functions of a module are there after its `use`";
             if (owner && owner->findMethod(internName(name)))
                 hint = "a method of the same object is called as `self." + name + "(...)`";
-            else if (const char *library = libraryOfFunction(name))
-                hint = needsLibrary(library);
+            else
+                hint = nameHint(name, hint);
             throw UndefinedFunctionError("undefined function '" + name + "'", loc, hint);
+        }
+
+        // For a function that is not there: one of a library, one that ends in the name (`max` for math_max), or what
+        // CuffScript has in place of a word of another language.
+        CUFF_COLD static std::string nameHint(const std::string &name, const std::string &otherwise)
+        {
+            if (const Signature *s = signatureOf(name.c_str()); s && dlcInBuild(s->library))
+                return needsLibrary(s->library);
+            if (const char *word = hintForWord(name))
+                return word;
+            std::string like;
+            for (const Signature &s : kSignatures)
+            {
+                const std::string full = s.name;
+                const size_t tail = full.size() - std::min(full.size(), name.size());
+                if (tail != 0 && full.compare(tail, name.size(), name) == 0 && full[tail - 1] == '_' && (*s.library == 0 || dlcInBuild(s.library)))
+                    like += (like.empty() ? "`" : " or `") + full + (*s.library ? "` of DLC:" + std::string(s.library) : "`");
+            }
+            return like.empty() ? otherwise : "did you mean " + like + "?";
         }
 
         static std::string needsLibrary(const std::string &library) { return "it comes from a library: add 'use DLC:" + library + "'"; }
@@ -1829,6 +1925,21 @@ namespace cuff
             throw e;
         }
 
+        // `v`: what it returned, or null for a function that returned without a value.
+        [[noreturn]] CUFF_COLD static void throwReturnMismatch(const FunctionDecl &decl, const Value *v, const SourceLocation &loc)
+        {
+            const std::string type = decl.returnType.name();
+            throw CuffRuntimeError(ErrorCode::ReturnTypeMismatch,
+                                   decl.name + "() must return " + type + ", " + (v ? "got " + typeNameOf(*v) : std::string("but it ends without a value")), loc,
+                                   "declared as `func " + type + " " + decl.name + "(...)`");
+        }
+
+        CUFF_NOINLINE void checkReturned(const FunctionDecl &decl, const Value &v, const ReturnStmt &r)
+        {
+            if (!typeAccepts(decl.returnType, v, decl.returnType.loc))
+                throwReturnMismatch(decl, &v, startOf(*r.value));
+        }
+
         [[noreturn]] CUFF_COLD static void throwCallDepth(const FunctionDecl &decl, const SourceLocation &loc)
         {
             throw StackOverflowError("maximum call depth (" + std::to_string(kMaxCallDepth) +
@@ -1855,7 +1966,9 @@ namespace cuff
         [[noreturn]] CUFF_COLD static void throwNoBuiltinMethod(const Value &receiver, const std::string &name,
                                                                 const SourceLocation &loc)
         {
+            const char *word = hintForWord(name);
             throw CuffRuntimeError(ErrorCode::UnknownMember, typeNameOf(receiver) + " has no method '" + name + "'", loc,
+                                   word ? word :
 #ifndef CUFF_EXCLUDE_DLC_STRING
                                    "a built-in method is a library function that takes the value first, "
                                    "such as text.upper() for str_upper(text)");
@@ -1887,7 +2000,7 @@ namespace cuff
         ObjectData &expectObject(const Value &v, const std::string &name, const SourceLocation &loc) const
         {
             if (!v.isObject())
-                throwNotAnObject("read '." + name + "' of", v, loc);
+                throwNotAnObject(name, v, loc);
             return *v.asObject();
         }
 
@@ -1921,7 +2034,7 @@ namespace cuff
                                         bc::FieldCache &cache)
         {
             if (!target.isObject())
-                throwNotAnObject("read '." + ma.name + "' of", target, ma.loc);
+                throwNotAnObject(ma.name, target, ma.loc);
             const ObjectData &o = *target.asObject();
             const size_t index = fieldIndexOrThrow(o, ma.nameId, ma.name, ma.loc);
             Value v = readField(o, index, owner, ma.loc);
@@ -2033,27 +2146,52 @@ namespace cuff
         // The class of the method that is running, or null: code outside a method can have an owner and has no `self`.
         static const ClassInfo *classOfMethod(const Frame &fr) { return fr.proto->kind == Proto::Kind::Function ? fr.owner : nullptr; }
 
-        // A global that isn't bridged into the running function resolves to nothing; say why instead of "undefined".
-        [[noreturn]] CUFF_COLD void throwUnresolved(const Frame &fr, uint32_t nameId, const std::string &name, const std::string &message,
-                                                    const SourceLocation &loc, const std::string &hint = "")
+        // Where a name was not found, as far as the message is concerned.
+        struct NameContext
         {
-            if (fr.flags.inFunction && globals_.isDeclared(nameId))
+            bool isGlobal = false;             // in a function, and a variable of the top level has the name
+            bool isFunction = false;           // a function has it
+            bool isPure = false;
+            bool fieldDefault = false;
+            const ClassInfo *method = nullptr; // the class of the method
+        };
+
+        CUFF_COLD NameContext contextOf(const Frame &fr, uint32_t nameId) const
+        {
+            return {fr.flags.inFunction && globals_.isDeclared(nameId), findUser(nameId) != nullptr, fr.flags.isPure, fr.proto->kind == Proto::Kind::Thunk,
+                    classOfMethod(fr)};
+        }
+
+        // A global that isn't bridged into the running function resolves to nothing; say why instead of "undefined".
+        [[noreturn]] CUFF_COLD static void throwUnresolved(const NameContext &where, uint32_t nameId, const std::string &name,
+                                                           const std::string &message, const SourceLocation &loc, const std::string &hint = "")
+        {
+            if (where.isGlobal)
             {
-                if (fr.flags.isPure)
+                if (where.isPure)
                     throwPureGlobalAccess(name, loc);
                 throw UndefinedVariableError("global variable '" + name + "' is not visible inside a function unless it is bridged",
                                              loc, "add 'global " + name + "' before using it");
             }
-            if (fr.proto->kind == Proto::Kind::Thunk)
+            if (where.fieldDefault)
                 throw UndefinedVariableError(message, loc, "the default value of a field can use no variables; give the field its value in `init`");
-            if (const ClassInfo *cls = classOfMethod(fr); cls && cls->fieldIndex.count(nameId))
+            if (where.method && where.method->fieldIndex.count(nameId))
                 throw UndefinedVariableError(message, loc, "inside a method a field is written `self." + name + "`");
-            throw UndefinedVariableError(message, loc, hint);
+            if (where.isFunction)
+                throw UndefinedVariableError(message, loc, "a function is not a value; call it: `" + name + "(...)`");
+            const char *word = hintForWord(name, true);
+            throw UndefinedVariableError(message, loc, word ? word : hint);
         }
 
-        [[noreturn]] CUFF_COLD void throwUndefinedVariable(const Frame &fr, const IdentifierExpr &id)
+        [[noreturn]] CUFF_COLD static void throwUndefinedVariable(const NameContext &where, uint32_t nameId, const std::string &name,
+                                                                  const SourceLocation &loc)
         {
-            throwUnresolved(fr, id.nameId, id.name, "undefined variable '" + id.name + "'", id.loc);
+            throwUnresolved(where, nameId, name, "undefined variable '" + name + "'", loc);
+        }
+
+        [[noreturn]] CUFF_COLD void throwUndefinedVariable(const Frame &fr, const IdentifierExpr &id) const
+        {
+            throwUndefinedVariable(contextOf(fr, id.nameId), id.nameId, id.name, id.loc);
         }
 
         CUFF_NOINLINE void getName(Frame &fr, const bc::NameRec &rec, Value &out, const IdentifierExpr &id)
@@ -2178,15 +2316,15 @@ namespace cuff
             if (!r.var)
             {
                 if (!collection)
-                    throwUndefinedTarget(fr, pl);
-                throwUnresolved(fr, pl.nameId, pl.name, "undefined variable '" + pl.name + "'", pl.loc);
+                    throwUndefinedTarget(contextOf(fr, pl.nameId), pl);
+                throwUndefinedVariable(contextOf(fr, pl.nameId), pl.nameId, pl.name, pl.loc);
             }
             return r;
         }
 
-        [[noreturn]] CUFF_COLD void throwUndefinedTarget(Frame &fr, const Place &pl)
+        [[noreturn]] CUFF_COLD static void throwUndefinedTarget(const NameContext &where, const Place &pl)
         {
-            throwUnresolved(fr, pl.nameId, pl.name, "cannot assign to undefined variable '" + pl.name + "'", pl.loc,
+            throwUnresolved(where, pl.nameId, pl.name, "cannot assign to undefined variable '" + pl.name + "'", pl.loc,
                             "declare it first, for example 'number " + pl.name + " = 0'");
         }
 
@@ -2477,7 +2615,7 @@ namespace cuff
 
         CUFF_NOINLINE void checkLoopValue(const LoopStmt &loop, const Value &v)
         {
-            checkDeclaredType(loop.varType, v, loop.repeatVar, loop.typeLoc, "loop variable");
+            checkDeclaredType(loop.varType, v, loop.repeatVar, loop.varType.loc, "loop variable");
         }
 
         // `loop repeat T name = start ~ end`: the bounds are in the first two of three registers; the third gets the
@@ -2491,7 +2629,7 @@ namespace cuff
                                 whereIs(startV.isNumber() ? loop.repeatEnd.get() : loop.repeatStart.get(), loop.loc));
             const long long start = expectWholeNumber(startV.asNumber(), "'loop repeat' start bound", loop.loc, loop.repeatStart.get());
             const long long end = expectWholeNumber(endV.asNumber(), "'loop repeat' end bound", loop.loc, loop.repeatEnd.get());
-            checkDeclaredType(loop.varType, startV, loop.repeatVar, loop.typeLoc, "loop variable");
+            checkDeclaredType(loop.varType, startV, loop.repeatVar, loop.varType.loc, "loop variable");
             base[2].v.setNumber(start <= end ? 1.0 : -1.0);
         }
 
@@ -2790,7 +2928,7 @@ namespace cuff
                     const uint32_t pc = static_cast<uint32_t>(f.ip - p.code.data()) - 1;
                     for (const bc::Handler &h : p.handlers)
                     {
-                        if (pc < h.start || pc >= h.end)
+                        if (pc < h.start || pc >= h.end || (h.type != 0 && !handlerTakes(h.type, e)))
                             continue;
                         if (!f.flags.noStamp)
                             e.attachSource(p.source);
@@ -2812,6 +2950,18 @@ namespace cuff
                 dropFrame(f);
             }
             return false;
+        }
+
+        // Whether the handler of an `or_else as` of this type is for the error. One that names a class that does not exist
+        // takes it, and says so (ErrChk).
+        CUFF_NOINLINE bool handlerTakes(uint32_t type, const CuffError &e) const
+        {
+            if (type < bc::kClassTypeBase)
+                return type == static_cast<uint32_t>(TypeKind::Object);
+            const ClassInfo *wanted = findClass(type - bc::kClassTypeBase);
+            const auto *raised = dynamic_cast<const ProgramError *>(&e);
+            const ClassInfo *cls = raised ? raised->payload.asObject()->cls.get() : errorClass_.get();
+            return !wanted || cls->isSubclassOf(wanted);
         }
 
         // ---- backtraces ----------------------------------------------------------------------------------------------
@@ -3159,7 +3309,11 @@ namespace cuff
                 // Offered to the handlers here rather than in runLoop: unwinding a frame as large as runLoop's is
                 // most of what an error costs. True, as for a frame entered, has the loop load the handler's frame.
                 if (catchInLoop(e))
+                {
+                    if (kHoldsCheck)
+                        runningNode_ = nullptr;
                     return true;
+                }
                 throw;
             }
             if (CUFF_UNLIKELY(pendingWait_ != nullptr))
@@ -3580,8 +3734,7 @@ namespace cuff
             if (!init)
             {
                 if (argc != 0)
-                    throw ArgumentError(cls.name + "() expects 0 argument(s), got " + std::to_string(argc), at(),
-                                        "the class has no 'init' method to take arguments");
+                    throwNoInit(cls, argc, at());
                 *ret = std::move(object);
                 return false;
             }
@@ -3604,6 +3757,12 @@ namespace cuff
             f->flags.kind = bc::FrameKind::Construct;
             obj->constructing = true;
             return true;
+        }
+
+        [[noreturn]] CUFF_COLD static void throwNoInit(const ClassInfo &cls, size_t argc, const SourceLocation &loc)
+        {
+            throw ArgumentError(cls.name + "() expects 0 argument(s), got " + std::to_string(argc), loc,
+                                "the class has no 'init' method to take arguments");
         }
 
         // A call by the name of a class. The object is the receiver of `init`, so it goes in front of the arguments, which
@@ -4409,6 +4568,11 @@ namespace cuff
                 throwPureFieldWrite(static_cast<const CollectionOpStmt *>(node)->loc);
             case bc::RaiseKind::LoopConstant:
                 throwLoopConstant(*static_cast<const LoopStmt *>(node));
+            case bc::RaiseKind::NothingReturned:
+            {
+                const FunctionDecl &decl = *fr.proto->decl;
+                throwReturnMismatch(decl, nullptr, node ? static_cast<const ReturnStmt *>(node)->loc : decl.nameLoc);
+            }
             case bc::RaiseKind::StopOutsideLoop:
             case bc::RaiseKind::SkipOutsideLoop:
             case bc::RaiseKind::ReturnOutsideFunction:
@@ -4417,21 +4581,28 @@ namespace cuff
             // `return`, `stop` or `skip` with no function or loop to take it ends the function or program it is in:
             // an `or_else` of that same code does not catch it, one around the call does.
             uncatchable_ = top_->number - 1;
-            (void)fr;
             if (kind == bc::RaiseKind::ReturnOutsideFunction)
-                throw CuffRuntimeError(ErrorCode::ReturnOutsideFunction, "'return' cannot be used outside of a function",
-                                       static_cast<const ReturnStmt *>(node)->loc);
-            const bool skip = kind == bc::RaiseKind::SkipOutsideLoop;
-            throw CuffRuntimeError(ErrorCode::StopOutsideLoop, std::string("'") + (skip ? "skip" : "stop") + "' cannot be used outside of a loop",
-                                   skip ? static_cast<const SkipStmt *>(node)->loc : static_cast<const StopStmt *>(node)->loc);
+                throwOutsideOf(ErrorCode::ReturnOutsideFunction, kReturnOutsideFunction, static_cast<const ReturnStmt *>(node)->loc);
+            if (kind == bc::RaiseKind::SkipOutsideLoop)
+                throwOutsideOf(ErrorCode::StopOutsideLoop, kSkipOutsideLoop, static_cast<const SkipStmt *>(node)->loc);
+            throwOutsideOf(ErrorCode::StopOutsideLoop, kStopOutsideLoop, static_cast<const StopStmt *>(node)->loc);
         }
 
-        CUFF_NOINLINE void globalCheck(const Frame &fr, const GlobalStmt &g)
+        static constexpr const char *kReturnOutsideFunction = "'return' cannot be used outside of a function";
+        static constexpr const char *kStopOutsideLoop = "'stop' cannot be used outside of a loop";
+        static constexpr const char *kSkipOutsideLoop = "'skip' cannot be used outside of a loop";
+
+        [[noreturn]] CUFF_COLD static void throwOutsideOf(ErrorCode code, const char *message, const SourceLocation &loc)
         {
-            if (!fr.flags.inFunction)
+            throw CuffRuntimeError(code, message, loc);
+        }
+
+        CUFF_NOINLINE static void globalCheck(bool inFunction, bool isPure, const GlobalStmt &g)
+        {
+            if (!inFunction)
                 throw CuffRuntimeError(ErrorCode::InvalidGlobalDeclaration, "'global' can only be used inside a function body", g.loc,
                                        "at the top level, every variable is already global");
-            if (fr.flags.isPure)
+            if (isPure)
                 throwPureGlobalAccess(g.names.front().name, g.names.front().loc);
         }
 
@@ -4614,6 +4785,8 @@ namespace cuff
         {
             return compareOrdered(b.op, l, r, b.loc).asBool();
         }
+
+        [[noreturn]] CUFF_COLD static void throwMapKey(const SourceLocation &loc) { throw TypeError("map keys must be strings", loc); }
 
         [[noreturn]] CUFF_COLD static void throwNegate(const Value &v, const UnaryOp &u)
         {
@@ -4843,7 +5016,8 @@ namespace cuff
 // CUFF_VM_NEXT is written: a Value or a Ref an instruction needs lives in an inner block that ends before it. Clang
 // refuses code that breaks this; GCC would compile it and skip the destructor.
 #define CUFF_VM_LABEL(name)                                                                                            \
-    L_##name : i = ip - 1;
+    L_##name : i = ip - 1;                                                                                             \
+    CUFF_VM_NOTE()
 #define CUFF_VM_NEXT()                                                                                                 \
     do                                                                                                                 \
     {                                                                                                                  \
@@ -4855,7 +5029,9 @@ namespace cuff
 #else
             if (stopCount == kTellMachineCode)
                 return true;
-#define CUFF_VM_LABEL(name) case Op::name:
+#define CUFF_VM_LABEL(name)                                                                                            \
+    case Op::name:                                                                                                     \
+        CUFF_VM_NOTE()
 #define CUFF_VM_NEXT()                                                                                                 \
     do                                                                                                                 \
     {                                                                                                                  \
@@ -4867,9 +5043,18 @@ namespace cuff
 // CUFF_VM_CHECK leaves no old place in the frame, so a way that needed one and did not save it shows itself.
 #define CUFF_VM_CASE(name) CUFF_VM_LABEL(name) CUFF_SAVE();
 #define CUFF_VM_FAST(name) CUFF_VM_LABEL(name)
+// It also asks about each instruction that did its work (refusedWorks), except for one that is to be done again. An
+// instruction that only looks at the target of a statement, or at the function of an `await`, before the rest is worked out
+// goes by guardOf its node.
 #ifdef CUFF_VM_CHECK
-#define CUFF_VM_FORGET() (fr->ip = nullptr)
+#define CUFF_VM_NOTE() runningNode_ = P->nodes[static_cast<size_t>(i - P->code.data())];
+#define CUFF_VM_AGAIN() (runningNode_ = nullptr)
+#define CUFF_VM_GUARDS() (runningNode_ = guardOf(runningNode_))
+#define CUFF_VM_FORGET() (refusedWorks(), fr->ip = nullptr)
 #else
+#define CUFF_VM_NOTE()
+#define CUFF_VM_AGAIN() ((void)0)
+#define CUFF_VM_GUARDS() ((void)0)
 #define CUFF_VM_FORGET() ((void)0)
 #endif
 
@@ -5046,6 +5231,7 @@ namespace cuff
                     CUFF_SAVE();
                     if (CUFF_UNLIKELY(resumeError_ != nullptr))
                         raiseResumeError();
+                    CUFF_VM_AGAIN();
 #if CUFF_VM_LABELS
                     CUFF_VM_NEXT();
 #else
@@ -5123,10 +5309,11 @@ namespace cuff
                     }
                     CUFF_VM_CASE(CheckG)
                     {
+                        CUFF_VM_GUARDS();
                         const Reg *g = P->gcells[static_cast<size_t>(i->a)];
                         const AssignStmt &c = *CUFF_NODE(AssignStmt);
                         if (!(g->meta() & bc::kMetaDeclared))
-                            throwUndefinedTarget(*fr, c.target);
+                            throwUndefinedTarget(contextOf(*fr, c.target.nameId), c.target);
                         if (g->meta() & bc::kMetaConst)
                             throwConstantChange(c.target.name, c.loc);
                         CUFF_VM_NEXT();
@@ -5398,7 +5585,7 @@ namespace cuff
                     CUFF_VM_CASE(ChkKey)
                     {
                         if (CUFF_UNLIKELY(!CUFF_RA.v.isStr()))
-                            throw TypeError("map keys must be strings", CUFF_NODE(MapLiteral)->loc);
+                            throwMapKey(CUFF_NODE(MapLiteral)->loc);
                         CUFF_VM_NEXT();
                     }
                     CUFF_INDEX(Index, CUFF_RC.v)
@@ -5566,6 +5753,7 @@ namespace cuff
                             {
                                 become(const_cast<Instr &>(*i), Op::Call);
                                 ip = i;
+                                CUFF_VM_AGAIN();
                                 CUFF_VM_NEXT();
                             }
                         }
@@ -5583,6 +5771,7 @@ namespace cuff
                         {
                             become(const_cast<Instr &>(*i), Op::Call);
                             ip = i;
+                            CUFF_VM_AGAIN();
                             CUFF_VM_NEXT();
                         }
                         if (callLibrary(*fn, &CUFF_RA, static_cast<uint32_t>(i->b), &CUFF_RA.v, CUFF_NODE(FunctionCall)->loc))
@@ -5650,11 +5839,13 @@ namespace cuff
                     }
                     CUFF_VM_CASE(AwaitF)
                     {
+                        CUFF_VM_GUARDS();
                         awaitCheck(*fr, *i, *CUFF_NODE(AwaitExpr));
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(AwaitM)
                     {
+                        CUFF_VM_GUARDS();
                         const MethodCall &mc = *std::get_if<MethodCall>(&CUFF_NODE(AwaitExpr)->call->data);
                         const Value &receiver = CUFF_RA.v;
                         const ClassInfo::Method *m = receiver.isObject() ? receiver.asObject()->cls->findMethod(mc.nameId) : nullptr;
@@ -5664,6 +5855,7 @@ namespace cuff
                     }
                     CUFF_VM_CASE(AwaitS)
                     {
+                        CUFF_VM_GUARDS();
                         const SuperCall &sc = *std::get_if<SuperCall>(&CUFF_NODE(AwaitExpr)->call->data);
                         const ClassInfo::Method *m = parentOf(*fr, sc.loc).findMethod(sc.nameId);
                         if (m && !m->decl->isAsync)
@@ -5749,7 +5941,7 @@ namespace cuff
                     // ---- statements ----
                     CUFF_VM_CASE(GlobalChk)
                     {
-                        globalCheck(*fr, *CUFF_NODE(GlobalStmt));
+                        globalCheck(fr->flags.inFunction, fr->flags.isPure, *CUFF_NODE(GlobalStmt));
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(Bridge)
@@ -5776,6 +5968,7 @@ namespace cuff
                     }
                     CUFF_VM_CASE(PlaceChk)
                     {
+                        CUFF_VM_GUARDS();
                         placeCheck(*fr, *i, P->nodes[static_cast<size_t>(i - P->code.data())]);
                         CUFF_VM_NEXT();
                     }
@@ -5832,7 +6025,13 @@ namespace cuff
                     CUFF_VM_CASE(ErrChk)
                     {
                         const OrElseStmt &oe = *CUFF_NODE(OrElseStmt);
-                        checkDeclaredType(oe.errorType, CUFF_RA.v, oe.errorName, oe.typeLoc);
+                        checkDeclaredType(oe.errorType, CUFF_RA.v, oe.errorName, oe.errorType.loc);
+                        CUFF_VM_NEXT();
+                    }
+                    CUFF_VM_CASE(ChkRet)
+                    {
+                        if (!isKind(CUFF_RA.v, i->x))
+                            checkReturned(*P->decl, CUFF_RA.v, *CUFF_NODE(ReturnStmt));
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(RetChk)
@@ -5938,6 +6137,9 @@ namespace cuff
 #undef CUFF_VM_CASE
 #undef CUFF_VM_FAST
 #undef CUFF_VM_FORGET
+#undef CUFF_VM_NOTE
+#undef CUFF_VM_AGAIN
+#undef CUFF_VM_GUARDS
 #undef CUFF_VM_NEXT
 #undef CUFF_CLEAR_LITTER
 #undef CUFF_ARITH
@@ -5996,11 +6198,17 @@ namespace cuff
         // program, the function that wrote `use` for a module.
         void execProgram(const Program &program, bc::VarTable &vars, bool inFunction, bool pure, const ClassInfo *owner)
         {
-            declare(program);
+            // A program that loads modules is checked once the last of them is there, when it is known what they declare.
+            const bool checks = config_.check || kHoldsCheck;
+            declare(program, checks && program.afterModules == 0 ? &vars : nullptr, inFunction);
 
             Proto proto;
+            size_t done = 0;
             for (const auto &s : program.statements)
             {
+                if (CUFF_UNLIKELY(done == program.afterModules) && done != 0 && checks)
+                    check(program, vars, done, inFunction);
+                ++done;
                 if (s->kind == StmtKind::FunctionDecl || s->kind == StmtKind::ClassDecl)
                     continue;
                 const Reg *frame = freeCells();
@@ -6176,3 +6384,5 @@ namespace cuff
     };
 
 }
+
+#include "../check/Checker.h"

@@ -88,6 +88,7 @@ namespace cuff
         HostFunctionFailed = 4042, // A function that the host program added reported a failure.
         TaskDeadlock = 4043, // A task waits for something that can no longer happen: every task is waiting.
         HardwareUnsupported = 4044, // A part of the device that this device does not have, or that the host did not give (DLC:hardware).
+        ReturnTypeMismatch = 4045, // A function that returns a value of another type than it declares, or nothing.
         ModuleNotFound = 5001, // A module file that does not exist or cannot be read.
         ModuleParseFailed = 5002, // A module file that does not parse.
         CircularImport = 5003, // Modules that import each other in a cycle.

@@ -20,6 +20,7 @@ Only the Python standard library is used.
 """
 import argparse
 import concurrent.futures
+import functools
 import os
 import random
 import shutil
@@ -46,7 +47,8 @@ class Fn:
 
 
 class Gen:
-    def __init__(self, seed):
+    def __init__(self, seed, old=False):
+        self.old = old
         self.r = random.Random(seed)
         self.out = []
         self.ind = 0
@@ -301,7 +303,7 @@ class Gen:
         if self.chance(0.6):
             name = self.uid('e') if self.chance(0.8) else self.fresh(fn)
             if name:
-                ty = self.r.choice(['Error', 'Error', 'Error', 'any', 'object', 'Oops'])
+                ty = self.r.choice(['Error', 'Error', 'Error', 'any', 'object', 'Error' if self.old else 'Oops'])
                 head += f' as {ty} {name}'
                 fn.declared.append(name)
                 fn.seen[name] = 'any'
@@ -510,7 +512,8 @@ class Gen:
         mods = ('pure ' if fn.pure else '') + ('async ' if fn.is_async else '')
         ps = ', '.join(f'{t} {n}' + (f' = {self.of(Fn("func"), t, 2)}' if d else '') for t, n, d in params)
         name = f'f{i}'
-        self.line(f'{mods}func {name}({ps}) do:')
+        gives = '' if self.old else self.r.choice(['', '', 'number ', 'any ', 'str '])
+        self.line(f'{mods}func {gives}{name}({ps}) do:')
         self.body(fn, 0, 2, 6, prelude=self.chance(0.85))
         self.ind += 1
         if self.chance(0.8):
@@ -629,9 +632,18 @@ def write_modules(directory):
             f.write(text)
 
 
+@functools.lru_cache(maxsize=None)
+def unchecked(binary):
+    """The option that runs a program without the check before the run, which would refuse most of these; a build before 7.0.0
+    has none."""
+    usage = subprocess.run([binary, '--help'], capture_output=True, stdin=subprocess.DEVNULL).stdout
+    return ('--no-check',) if b'--no-check' in usage else ()
+
+
 def run(binary, path, max_steps, timeout):
     try:
-        p = subprocess.run([binary, '--max-steps', str(max_steps), path], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        p = subprocess.run([binary, *unchecked(binary), '--max-steps', str(max_steps), path], capture_output=True, timeout=timeout,
+                           stdin=subprocess.DEVNULL)
         return p.returncode, p.stdout, p.stderr
     except subprocess.TimeoutExpired:
         return None
@@ -646,7 +658,7 @@ def compare(seeds, a, b, args, keep):
         write_modules(work)
         path = os.path.join(work, 'case.cuff')
         for seed in seeds:
-            text = Gen(seed).program()
+            text = Gen(seed, args.old).program()
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(text)
             first = run(a, path, args.max_steps, args.timeout)
@@ -672,6 +684,8 @@ def main():
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 1, help='how many programs to run at once')
     ap.add_argument('--max-steps', type=int, default=200000, help='the step budget of each run (default 200000)')
     ap.add_argument('--timeout', type=int, default=120, help='seconds one run may take (default 120); a sanitizer build is slow')
+    ap.add_argument('--old', action='store_true',
+                    help='leave out what a build before 7.0.0 does not have: return types, and handlers that let other errors pass')
     ap.add_argument('--keep', default='fuzz-failures', help='where to write the programs that differ')
     args = ap.parse_args()
     a, b = os.path.abspath(args.a), os.path.abspath(args.b)

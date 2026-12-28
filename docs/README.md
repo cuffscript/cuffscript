@@ -34,6 +34,7 @@ The documentation is organised by what you are trying to do. If you are new, sta
 | [`cuffc`](reference/cuffc.md), [`cuffsh`](reference/cuffsh.md) | The script runner and the interactive shell |
 | [`cufffmt`](reference/cufffmt.md) | The formatter: its options, its style rules and how each result is checked |
 | [C++ API](reference/cpp-api.md) | `Engine`, host functions, options and error reports |
+| [The check before a run](reference/check.md) | Which mistakes are reported before a program starts, and how to switch that off |
 | [Error catalogue](reference/errors.md) | Every error code, with an example and a fix |
 | [Limits](reference/limits.md) | Every limit and the error it raises |
 | [Known limitations](reference/known-limitations.md) | What the language does not do, and what surprises people |

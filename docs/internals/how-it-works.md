@@ -8,17 +8,17 @@ A program goes through the same four steps every time (`Interpreter::run` and `e
 
 ```text
  1. Read     the whole text becomes a tree; nothing has run yet
- 2. Collect  every top-level function, then every class, is put in its table
+ 2. Collect  every top-level function, then every class, is put in its table, and the program is checked
  3. Run      the other top-level statements, one after another, in the order written
  4. Finish  the tasks that are still alive run to their end
 ```
 
 - **Step 1** is why a syntax error anywhere, even in a function nobody calls, stops the program before its first line.
-- **Step 2** is why a function or a class can be used above the place it is written. It is a pass over the top level of the tree, not a feature of calls. Functions are recorded under their name, one entry per name; two of one name in a program, a later shell entry included, are refused while it is read (`E2-010`), and a module may replace one. Classes are built after their parents, whatever the order in the file. A statement such as `number total = 5` is not a declaration in this sense: it is run in step 3, when its line is reached.
+- **Step 2** is why a function or a class can be used above the place it is written. It is a pass over the top level of the tree, not a feature of calls. Functions are recorded under their name, one entry per name; two of one name in a program, a later shell entry included, are refused while it is read (`E2-010`), and a module may replace one. Classes are built after their parents, whatever the order in the file. A statement such as `number total = 5` is not a declaration in this sense: it is run in step 3, when its line is reached. With the tables filled, [the check](../reference/check.md) looks the whole program through for mistakes that are certain; in a program that loads modules it waits until the last of them has been loaded, in step 3.
 - **Step 3** runs `use` as the statement it is, so a module's functions are collected when execution reaches its line, not before. A module is itself a program, run through the same steps, once.
 - **Step 4** is the end of the program text, not the end of the process. Tasks may have run long before it, whenever the program waited ([tasks](#tasks)); here the ones still alive run until each has finished. If an error ends the run at any step, the tasks that are left are dropped without running any further.
 
-In step 3 each statement is compiled to bytecode just before it runs, and a function is compiled the first time it is called. Compiling happens piece by piece and only for what is reached, so it changes nothing about when things happen: a statement still runs when its line is reached, with everything above it done, and a mistake that can only be found by running (an undefined name, a value of the wrong type) is still reported when the line that makes it runs, even in a function that was compiled long before.
+In step 3 each statement is compiled to bytecode just before it runs, and a function is compiled the first time it is called. Compiling happens piece by piece and only for what is reached, so it changes nothing about when things happen: a statement still runs when its line is reached, with everything above it done, and a mistake that can only be found by running (a division by zero, the wrong type in an `any` variable) is reported when the line that makes it runs, even in a function that was compiled long before.
 
 ## Names
 

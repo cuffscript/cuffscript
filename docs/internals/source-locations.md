@@ -72,6 +72,7 @@ marks to the right column, and the `^` marks. The padding is built, not counted:
 - every other character contributes its display width: two for wide characters (Hangul, CJK, many emoji), none for
   combining marks, one otherwise. The width tables are `cuff::width` in `common/Text.h`, shared with the shell's line editor;
 - a CR left over from a CRLF line ending, and a byte order mark, are not drawn;
+- of a line of more than 300 bytes, such as one that a program made, the part around the place is shown, with `...` where it was cut, so a report stays short however long the line is;
 - an error that points at a combining mark is drawn under the letter the mark sits on.
 
 Where an error points is decided before it is drawn: at the argument an error is about (`CuffError::argument`), at the value

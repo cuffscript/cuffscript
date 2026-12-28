@@ -31,6 +31,7 @@ namespace
             << "  arguments...           given to the script as args(): every word after the script,\n"
             << "                         even one that starts with -\n"
             << "  --ast                  print tokens + AST instead of running the script\n"
+            << "  --check                look the script through as before a run, and do not run it\n"
             << "  --bytecode             run the script, printing each piece of bytecode as it is compiled\n"
             << "  -h, --help             show this help and exit\n"
             << "  --version              show the version and exit\n"
@@ -281,11 +282,11 @@ static cuff::Engine::Outcome runOnce(std::string &&source, const std::string &sc
     {
 #ifdef CUFF_CLI_TEAR_DOWN
         cuff::Engine engine(options);
-        return engine.run(std::move(source), scriptDir);
+        return engine.run(std::move(source), scriptDir, true);
 #else
         static cuff::Engine *kept = nullptr;
         kept = new cuff::Engine(options);
-        return kept->run(std::move(source), scriptDir);
+        return kept->run(std::move(source), scriptDir, true);
 #endif
     }
     catch (...)
@@ -330,6 +331,7 @@ static int runCli(int argc, char *argv[])
 #endif
 
     bool debugMode = false;
+    bool checkOnly = false;
     bool onlyPaths = false; // after "--" every argument is a file name, even one that starts with '-'
     std::string path;
     bool fromFile = false; // else the program is read from standard input
@@ -349,6 +351,11 @@ static int runCli(int argc, char *argv[])
             if (arg == "--ast" || arg == "--tokens" || arg == "--debug")
             {
                 debugMode = true;
+                continue;
+            }
+            if (arg == "--check")
+            {
+                checkOnly = true;
                 continue;
             }
             if (arg == "--bytecode")
@@ -433,7 +440,7 @@ static int runCli(int argc, char *argv[])
         return finishOutput(parsed.success ? 0 : 1);
     }
 
-    cuff::Engine::Outcome result = runOnce(std::move(source), scriptDir, options);
+    cuff::Engine::Outcome result = checkOnly ? cuff::Engine::check(source, options) : runOnce(std::move(source), scriptDir, options);
     if (!result.success)
     {
         // A report that is empty could not be written: there was no memory left for it.

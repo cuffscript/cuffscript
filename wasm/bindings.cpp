@@ -35,6 +35,12 @@ RunOutcome cuffRun(const std::string &source, const std::string &scriptDir)
     return toOutcome(cuff::Engine::execute(source, scriptDir));
 }
 
+// Looks `source` through as a run does before it starts, and does not run it, mirroring `cuffc --check`.
+RunOutcome cuffCheck(const std::string &source)
+{
+    return toOutcome(cuff::Engine::check(source));
+}
+
 // Parses `source` only and writes the token/AST dump to stdout, mirroring
 // `cuffc --ast`. Used by the IDE's AST view panel.
 RunOutcome cuffDump(const std::string &source)
@@ -98,6 +104,7 @@ EMSCRIPTEN_BINDINGS(cuffscript_wasm)
         .field("error", &FormatOutcome::error);
 
     function("cuffRun", &cuffRun);
+    function("cuffCheck", &cuffCheck);
     function("cuffDump", &cuffDump);
     function("cuffBytecode", &cuffBytecode);
     function("cuffFormat", &cuffFormat);
