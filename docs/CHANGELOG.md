@@ -1,3 +1,32 @@
+## v7.0.0 - 2026-12-28
+
+## Description
+
+This version looks a program through before it runs and refuses one with a mistake that is certain, lets a function say what it returns, and lets an error pass a handler that is not for it.
+
+- **New: the check before a run.** A name that nothing declares, a `str` stored in a `number`, a call with the wrong number of arguments: such mistakes are found before the program does anything, also in a function that is rarely called. Every mistake is reported, not only the first, with the code and the text that the run would have given, and `Check Error` in the headline.
+    - Only what fails whenever it is run is reported. A value of the type `any`, an item of a list and the result of a function without a return type can be anything, so nothing is said about them, and values are left to the run: `1 / 0` is no mistake of the check. Neither is what an `or_else` would catch.
+    - A program that uses modules is checked once the last of them is loaded, and each module when it is loaded. In `cuffsh` every entry is checked.
+    - `--no-check` (`cuffc` and `cuffsh`) switches it off. `cuffc --check` does the check alone and does not run the program; a file that only declares things is taken for a module there, whose names may come from the program that loads it. A program of 48,000 lines takes 5 ms longer to start; for a small one there is no difference that can be measured. Programs run as fast as in 6.14.0.
+    - [The check before a run](https://github.com/cuffscript/cuffscript/blob/main/docs/reference/check.md) lists what it finds.
+- **New: return types.** `func number area(number width, number height) do:` says that the function gives a number, with the type before the name as in every other declaration. Another value, or none, is `E4-045`. The type can be left out, and `any` is the same as none. For an `async` function it is what `await` gives. `init` has none.
+- **Changed: an error passes a handler that is not for it.** `print(1 / 0) or_else as NotFound e do:` raised `E4-020` about the type of `e`, and the division by zero was lost. The error now goes on as it was, with its place and its backtrace, to the next handler that takes it.
+- **Changed: a program that has always had a certain mistake in it no longer starts,** where it used to run up to that line. Correct the line, or run the program with `--no-check`, with which every error comes when its line runs, as before.
+- **Better hints.** Words and signs of other languages (`null`, `for`, `elif`, `len(x)`, `xs.push(1)`, `x += 1`, `!=`, `# text`, `-> number`) are answered with what to write in CuffScript, a function whose library is missing with the library, `max` with `math_max`, and a variable of the form `a: number` with the right order.
+- **Fixed: the report of an error in a very long line held the whole line,** however many megabytes a program written by a tool has in one. Of a line of more than 300 bytes the part around the place is shown.
+- **Less memory:** a statement of a program takes 152 bytes of the syntax tree instead of 240. A program with 1.5 million statements needs 8% less memory in all.
+- **The IDE** shows every mistake of the check while you type, not only the first syntax error, and knows return types in its outline, hints and jumps.
+- **New in the IDE: the check at hand while you write.** Resting the pointer on an underline shows the message and the hint. F8 and Shift+F8 go from problem to problem, and the numbers of their lines are red. **Quick Fix** (Ctrl+.) adds a missing `use` or `global`, corrects a misspelt name, puts in `self.` or parentheses, and turns `null`, `int` or `len` into the word that CuffScript has.
+- **Faster: the IDE in larger files.** Colouring after a pause in typing takes less than half the time (4,500 lines: 0.1 seconds instead of 0.26), because only what changed is coloured again. Problems appear 0.3 seconds sooner, and a step of the wheel scrolls one and a half lines instead of one on Windows.
+- **Fixed in the IDE: an underline did not come back** when Undo restored the text it was on.
+- **For C++ hosts:** `Engine::run` and `execute` check a program first; `Options::check` switches that off. `Engine::check(source)` checks without running. `run(source, dir, true)` says that no other text follows, so that names that only a function uses are checked as well. The npm package has `cuffCheck(source)`. `libraryOfFunction` is gone (`signatureOf` in `check/Signatures.h` has more), and in the syntax tree the place of a type is `TypeSpec::loc`.
+- **Tests.** A unit test calls every library function with every type of value and compares the outcome with what the check knows about it. `tests/check_fuzz.py` makes programs in which every line is reached and wants each one that is refused to fail; it runs in CI. A build with `CUFF_VM_CHECK` lets a program run in spite of the check and stops when something works that was refused. Every error case runs with the check and without it.
+- **Documentation.** New pages for the check in the reference and the internals; the language reference, the guide and the error catalogue follow the changes. Design notes, item 100.
+- **Checked:** the whole suite (697 tests, the error cases with the check and without it) on Windows with GCC and Visual C++, on Linux with GCC and Clang and on Linux on ARM64, under AddressSanitizer and UndefinedBehaviorSanitizer, looking for cycles at nearly every step, on the machine's other routes, for processors with fused multiply-add, without the libraries that can be left out, and on macOS in CI. The cases on 32-bit Linux, and the new calls of the WebAssembly module. 65,000 random programs in which every line is reached: the check refused none that runs. 39,500 random programs on five builds, most with `CUFF_VM_CHECK`: no difference. 3,000 against 6.14.0: the same output and the same errors, but for one line of a hint. The largest programs (16 MB), and programs made to slow the check down: its time grows with the size of the program. LogSieve, a program of four files, gives the same reports and passes its 153 tests.
+- **Not checked:** running on Android and ARM Windows.
+
+---
+
 ## v6.14.0 - 2026-12-27
 
 ## Description
