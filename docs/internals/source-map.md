@@ -32,7 +32,7 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | File | What it does |
 | :--- | :--- |
 | `lexer/Tokenizer.h` | Turns source text into raw tokens: words, numbers (with their exponent), strings and f-strings and what each escape stands for, pattern literals, operators, comments, newlines and indentation. The cursor over the text skips a byte order mark. |
-| `lexer/Lexer.h` | Classifies words as keywords or identifiers (the table of reserved words) and rejects a space before a `:`. |
+| `lexer/Lexer.h` | Classifies words as reserved words or identifiers and rejects a space before a `:`. |
 | `parser/ParserCore.h` | The token cursor, error construction and the helpers shared by the parsers, among them the hint for a reserved word used as a name. |
 | `parser/ExpressionParser.h` | Expressions by precedence, indexing, slicing, member access, method calls and `super` calls, `matches`, `isa` and `await`; literals, f-strings (with the true position of each embedded expression), pattern literals, list and map literals, `self` and `.name`. |
 | `parser/Parser.h` | Every statement: declarations, assignments and `global` (with the type and place parsers they share), `add` and `remove`, `if` and `with`, the loops, `[async] [pure] func` with its parameters and default values, `class`, `use`, `or_else`, and the bodies of blocks; then the program, which also refuses two functions of one name. |
@@ -68,12 +68,12 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `common/CuffError.h` | The error classes the engine throws. |
 | `common/ErrorFormat.h` | Turns an error into the report with the source line and caret, also when memory has run out. |
 | `common/WordHints.h` | The hints for words of other languages (`null`, `len`, `for`), wherever such a word leads to an error. |
-| `common/SourceText.h`, `Token.h` | Positions and the program text a position points into; the token types and the token. |
+| `common/SourceText.h`, `Token.h` | Positions and the program text a position points into; the lists of signs and reserved words, the token types made from them, and the token. |
 | `common/Limits.h` | Every limit the engine enforces. The limits page is generated from it. |
 | `common/Attributes.h` | Compiler attributes (`CUFF_NOINLINE` and friends), the Windows macro guards, and the little the engine needs from the platform: the stack it runs on, sleeping, waiting on sockets. |
 | `CuffEngine.h` | The public API, `Engine`: [C++ API](../reference/cpp-api.md). |
 | `Version.h` | `kVersion`, the version (a copy of `VERSION.txt` that `sync-version.py` writes), and its three parts. |
-| `EngineOptionsCli.h` | The command-line flags that fill the options, shared by `cuffc` and `cuffsh`. |
+| `EngineOptionsCli.h` | The list of command-line flags that fill the options, with their lines in `--help`, shared by `cuffc` and `cuffsh`. |
 
 ## `engine/`: patterns, libraries and the network
 
@@ -152,6 +152,7 @@ A new part is a file with a class that `app.py` adds to the list. What it works 
 | `tests/regex_fuzz.py` | Compares the pattern engine with Python's `re` on random patterns and texts; see [Testing](../contributing/testing.md#patterns-against-python). |
 | `tests/library_fuzz.py` | Compares the libraries with Python's own on random values; see [Testing](../contributing/testing.md#the-libraries-against-python). |
 | `tests/check_fuzz.py` | Compares the check before a run with runs, on random programs; see [Testing](../contributing/testing.md#the-check-against-runs). |
+| `tests/reference_fuzz.py` | Compares `cuffc` with a second interpreter, written in Python from the language reference, on random programs; see [Testing](../contributing/testing.md#programs-against-a-second-interpreter). |
 | `tests/depth.py` | Nests values and source text very deep and wants no crash; see [Testing](../contributing/testing.md#very-deep-nesting). |
 | `tests/fuzz.py` | Runs random programs on two builds of `cuffc` and reports where they differ; see [Testing](../contributing/testing.md#the-machines-other-routes). |
 | `cli/tests/` | The shell suites: `run_tests.sh`, `run_tests.ps1`, the Python harness and tests. |

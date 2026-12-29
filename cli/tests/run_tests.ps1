@@ -508,9 +508,6 @@ if ($runNative) {
   } elseif (-not $Cuffc) {
     Skip 'cuffc vs cuffsh over the shipped scripts' 'cuffc not found; build it (make -f Makefile.win) or pass -Cuffc'
   } else {
-    # Not comparable by design: a stack-exhaustion error
-    # whose column depends on exactly how much stack each program's frames use.
-    $nondeterministic = @('stack_budget_nested_recursion.cuff')
     $groups = @(
       @{ Dir = 'tests/cases'; Stdin = $true },
       @{ Dir = 'tests/errors'; Stdin = $false },
@@ -520,24 +517,27 @@ if ($runNative) {
     # How many times a recursion that ran out of native stack repeated depends on the program's own stack, which is
     # not the same in cuffc and cuffsh: the backtrace's count is left out of the comparison.
     function Fold([string]$t) { return ($t -replace '\((and )?\d+ (more )?times?\)', '(N times)') }
+    function Differ($a, $b) { return ($a.ExitCode -ne $b.ExitCode) -or ($a.Out -cne $b.Out) -or ((Fold $a.Err) -cne (Fold $b.Err)) }
     $nFile = 0; $nStdin = 0; $diffs = New-Object System.Collections.ArrayList
     foreach ($g in $groups) {
       $dir = Join-Path $root $g.Dir
       if (-not (Test-Path -LiteralPath $dir)) { continue }
       Get-ChildItem -LiteralPath $dir -Filter '*.cuff' -File -Recurse | Where-Object { $_.FullName -notmatch '[\\/]fixtures[\\/]' } | Sort-Object FullName | ForEach-Object {
-        if ($nondeterministic -contains $_.Name) { return }
-        # as a script file, run from its own folder, no stdin
-        $a = Invoke-Proc $Cuffc @($_.Name) $null $_.DirectoryName
-        $b = Invoke-Proc $Cuffsh @('--timeout', '0', $_.Name) $null $_.DirectoryName
+        # as a script file, run from its own folder with the options of its .args file, no stdin
+        $argsFile = [System.IO.Path]::ChangeExtension($_.FullName, '.args')
+        $options = @()
+        if (Test-Path -LiteralPath $argsFile) { $options = @([System.IO.File]::ReadAllText($argsFile) -split '\s+' | Where-Object { $_ -ne '' }) }
+        $a = Invoke-Proc $Cuffc ($options + @($_.Name)) $null $_.DirectoryName
+        $b = Invoke-Proc $Cuffsh (@('--timeout', '0') + $options + @($_.Name)) $null $_.DirectoryName
         $nFile++
-        if (($a.Out -cne $b.Out) -or ((Fold $a.Err) -cne (Fold $b.Err))) { [void]$diffs.Add(($g.Dir + '/' + $_.Name + '  (as a file)')) }
+        if (Differ $a $b) { [void]$diffs.Add(($g.Dir + '/' + $_.Name + '  (as a file)')) }
         # as a script on stdin (how cuffc reads a script when given no file)
         if ($g.Stdin) {
           $bytes = [System.IO.File]::ReadAllBytes($_.FullName)
           $a = Invoke-Proc $Cuffc @() $bytes $root
           $b = Invoke-Proc $Cuffsh @('--timeout', '0') $bytes $root
           $nStdin++
-          if (($a.Out -cne $b.Out) -or ((Fold $a.Err) -cne (Fold $b.Err))) { [void]$diffs.Add(($g.Dir + '/' + $_.Name + '  (on stdin)')) }
+          if (Differ $a $b) { [void]$diffs.Add(($g.Dir + '/' + $_.Name + '  (on stdin)')) }
         }
       }
     }

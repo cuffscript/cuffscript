@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -229,15 +230,17 @@ namespace cuff
             tag_ = ValueType::Number;
             u_.num = d;
         }
-        // The same where the old content is known to be plain.
+        // The same where the old content is known to be plain. (A build with CUFF_VM_CHECK ends when it is not.)
         CUFF_ALWAYS_INLINE void setNumberOverPlain(double d) noexcept
         {
+            holdPlain();
             tag_ = ValueType::Number;
             u_.num = d;
         }
         // Copies a plain value over a plain one.
         CUFF_ALWAYS_INLINE void putPlain(const Value &o) noexcept
         {
+            holdPlain();
             tag_ = o.tag_;
             u_.bits = o.u_.bits;
         }
@@ -257,6 +260,17 @@ namespace cuff
         }
 
         bool isPlain() const { return isPlain(tag_); }
+
+        CUFF_ALWAYS_INLINE void holdPlain() const noexcept
+        {
+#ifdef CUFF_VM_CHECK
+            if (!isPlain(tag_))
+            {
+                std::fputs("a value that is counted was written over as a plain one\n", stderr);
+                std::abort();
+            }
+#endif
+        }
 
         // For a register that is done with: lets go of what is counted, and leaves a number or a boolean where it is.
         CUFF_ALWAYS_INLINE void release() noexcept

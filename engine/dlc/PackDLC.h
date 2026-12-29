@@ -44,18 +44,10 @@ namespace cuff
 
         inline bool parseCount(const std::string &name, size_t from, size_t &count)
         {
-            if (from == name.size())
+            uint64_t n = 0;
+            if (!numtext::readCount(std::string_view(name).substr(from), limits::kMaxStringBytes, n))
                 return false;
-            count = 0;
-            for (size_t k = from; k < name.size(); ++k)
-            {
-                const unsigned char c = static_cast<unsigned char>(name[k]);
-                if (!ascii::isDigit(c))
-                    return false;
-                count = count * 10 + (c - '0');
-                if (count > limits::kMaxStringBytes)
-                    return false;
-            }
+            count = static_cast<size_t>(n);
             return count > 0;
         }
 

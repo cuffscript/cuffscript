@@ -199,6 +199,24 @@ int main()
                    }, true);
     }
 
+    // A call that is refused lets go of its arguments, wherever they had been put by then. Such a call stands in a loop: what it
+    // leaves in a register that is known to hold numbers only is written over by the next pass.
+    const std::string head = "class Bare do: end\nclass Two do:\n    func init(number a, str b = \"\") do: end\n    func m(number a) do: end\nend\nclass Never do: any v = 1 / 0 end\n"
+                             "func f(any a, any b) do: return a end\nfunc number wrong(any a) do: return [a] end\nnumber c = 1\nTwo two = Two(1)\n";
+    for (const char *call : {"f(c, Bare([c, c], c, c))", "Bare([c], c)", "Two([c], c)", "Two(c, c, [c])", "Never([c], c)", "Two(c, [c], c)", "two.m([c], c)", "two.none([c], c)", "f([c], c, c)",
+                             "wrong([c])", "length([c], c)", "f(Two(1, [c]), c)", "print([c], Bare([c, c], c))"})
+        for (const char *where : {"", "func run() do:\n    global c, two\n"})
+        {
+            const std::string program = head + where + "loop repeat number i = 1 ~ 20 do:\n    number before = c * 2 + c\n    any x = " + call + " or_else do: end\nend\n" + (*where ? "end\nrun()\n" : "");
+            Engine::Options options;
+            options.check = false;
+            Engine::execute(program, ".", options); // what is made once and kept, such as the names
+            const long before = held;
+            const bool ran = Engine::execute(program, ".", options).success;
+            const long left = held - before;
+            check(ran && (left == 0 || !countsEverything()), std::string("a refused call leaves nothing behind: ") + call + ": " + std::to_string(left) + " blocks");
+        }
+
     std::cout << "\n" << pass << " passed, " << fail << " failed\n";
     return fail == 0 ? 0 : 1;
 }

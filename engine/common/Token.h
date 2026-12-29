@@ -1,255 +1,63 @@
 #pragma once
 
 #include "SourceText.h"
-#include <string>
+#include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace cuff
 {
 
-    // Raw tokens are classified into keywords and identifiers by the lexer.
+    // Every sign and every reserved word of the language, once: the name of its token and how it is written. The kinds of
+    // tokens, their names in a listing and the words the lexer knows are all made from these two lists.
+#define CUFF_SIGNS(X)                                                                                                  \
+    X(PLUS, "+") X(MINUS, "-") X(STAR, "*") X(SLASH, "/") X(PERCENT, "%") X(POWER, "**")                               \
+    X(GE, ">=") X(LE, "<=") X(GT, ">") X(LT, "<") X(BANG, "!")                                                         \
+    X(LPAREN, "(") X(RPAREN, ")") X(LBRACKET, "[") X(RBRACKET, "]") X(LBRACE, "{") X(RBRACE, "}")                      \
+    X(COMMA, ",") X(COLON, ":") X(DOT, ".") X(TILDE, "~") X(ASSIGN, "=")
+
+    // KW_IN, KW_TRUE and KW_FALSE: IN, TRUE and FALSE are macros of <windows.h>.
+#define CUFF_RESERVED_WORDS(X)                                                                                         \
+    X(CONSTANT, "constant") X(GLOBAL, "global") X(ADD, "add") X(REMOVE, "remove") X(TO, "to") X(AT, "at")              \
+    X(IF, "if") X(ELSE, "else") X(DO, "do") X(END, "end") X(WITH, "with") X(OR_ELSE, "or_else")                        \
+    X(LOOP, "loop") X(REPEAT, "repeat") X(WHILE, "while") X(EACH, "each") X(KW_IN, "in")                               \
+    X(STOP, "stop") X(SKIP, "skip") X(RETURN, "return") X(FAIL, "fail") X(AWAIT, "await")                              \
+    X(USE, "use") X(FROM, "from") X(NOTE, "note") X(ENDNOTE, "endnote")                                                \
+    X(FUNCTION, "func") X(ASYNC, "async") X(PURE, "pure") X(PRIVATE, "private")                                        \
+    X(CLASS, "class") X(EXTENDS, "extends") X(SELF, "self") X(SUPER, "super")                                          \
+    X(NOT, "not") X(AND, "and") X(OR, "or") X(IS, "is") X(MATCHES, "matches") X(ISA, "isa")                            \
+    X(KW_TRUE, "true") X(KW_FALSE, "false") X(EMPTY, "empty")
+
+    // The tokenizer gives every word as WORD; the lexer makes it a reserved word or an IDENTIFIER.
     enum class TokenType
     {
+#define CUFF_TOKEN_ENUM(name, text) name,
         WORD,
         NUMBER,
         STRING,
         FSTRING,
         PATTERN,
-
-        PLUS,  // +
-        MINUS,  // -
-        STAR,  // *
-        SLASH,  // /
-        PERCENT,  // %
-        POWER,  // **
-        GE,  // >=
-        LE,  // <=
-        GT,  // >
-        LT,  // <
-        BANG,  // ! (negation operator)
-
-        LPAREN,  // (
-        RPAREN,  // )
-        LBRACKET,  // [
-        RBRACKET,  // ]
-        LBRACE,  // {
-        RBRACE,  // }
-        COMMA,  // ,
-        COLON,  // :
-        DOT,  // .
-        TILDE,  // ~
-        ASSIGN,  // =
-
+        CUFF_SIGNS(CUFF_TOKEN_ENUM)
         NEWLINE,
         INDENT,
         DEDENT,
         EOF_TOKEN,
-
-        CONSTANT,
-        IF,
-        ELSE,
-        LOOP,
-        REPEAT,
-        WHILE,
-        EACH,
-        DO,
-        END,
-        STOP,
-        SKIP,
-        RETURN,
-        FAIL,
-        AWAIT,
-        USE,
-        FROM,
-        NOTE,
-        ENDNOTE,
-        EMPTY,
-        ASYNC,
-        PURE,
-        PRIVATE,
-        FUNCTION,
-        CLASS,
-        EXTENDS,
-        WITH,
-        SELF,
-        SUPER,
-        ADD,
-        REMOVE,
-        TO,
-        AT,
-        OR_ELSE,
-        GLOBAL,
-        NOT,
-        AND,
-        OR,
-        KW_IN,
-
-        KW_TRUE,  // true (TRUE, FALSE and IN are macros of <windows.h>)
-        KW_FALSE, // false
-
-        IS,
-        MATCHES,
-        ISA,
-
+        CUFF_RESERVED_WORDS(CUFF_TOKEN_ENUM)
         IDENTIFIER,
+#undef CUFF_TOKEN_ENUM
     };
 
-    inline std::string tokenTypeName(TokenType t)
+    inline bool isReservedWord(TokenType t) { return t > TokenType::EOF_TOKEN && t < TokenType::IDENTIFIER; }
+
+    inline const char *tokenTypeName(TokenType t)
     {
-        switch (t)
-        {
-        case TokenType::WORD:
-            return "WORD";
-        case TokenType::NUMBER:
-            return "NUMBER";
-        case TokenType::STRING:
-            return "STRING";
-        case TokenType::FSTRING:
-            return "FSTRING";
-        case TokenType::PATTERN:
-            return "PATTERN";
-        case TokenType::PLUS:
-            return "+";
-        case TokenType::MINUS:
-            return "-";
-        case TokenType::STAR:
-            return "*";
-        case TokenType::SLASH:
-            return "/";
-        case TokenType::PERCENT:
-            return "%";
-        case TokenType::POWER:
-            return "**";
-        case TokenType::GE:
-            return ">=";
-        case TokenType::LE:
-            return "<=";
-        case TokenType::GT:
-            return ">";
-        case TokenType::LT:
-            return "<";
-        case TokenType::BANG:
-            return "!";
-        case TokenType::LPAREN:
-            return "(";
-        case TokenType::RPAREN:
-            return ")";
-        case TokenType::LBRACKET:
-            return "[";
-        case TokenType::RBRACKET:
-            return "]";
-        case TokenType::LBRACE:
-            return "{";
-        case TokenType::RBRACE:
-            return "}";
-        case TokenType::COMMA:
-            return ",";
-        case TokenType::COLON:
-            return ":";
-        case TokenType::DOT:
-            return ".";
-        case TokenType::TILDE:
-            return "~";
-        case TokenType::ASSIGN:
-            return "=";
-        case TokenType::NEWLINE:
-            return "NEWLINE";
-        case TokenType::INDENT:
-            return "INDENT";
-        case TokenType::DEDENT:
-            return "DEDENT";
-        case TokenType::EOF_TOKEN:
-            return "EOF";
-        case TokenType::CONSTANT:
-            return "constant";
-        case TokenType::IF:
-            return "if";
-        case TokenType::ELSE:
-            return "else";
-        case TokenType::LOOP:
-            return "loop";
-        case TokenType::REPEAT:
-            return "repeat";
-        case TokenType::WHILE:
-            return "while";
-        case TokenType::EACH:
-            return "each";
-        case TokenType::DO:
-            return "do";
-        case TokenType::END:
-            return "end";
-        case TokenType::STOP:
-            return "stop";
-        case TokenType::SKIP:
-            return "skip";
-        case TokenType::RETURN:
-            return "return";
-        case TokenType::FAIL:
-            return "fail";
-        case TokenType::AWAIT:
-            return "await";
-        case TokenType::USE:
-            return "use";
-        case TokenType::FROM:
-            return "from";
-        case TokenType::NOTE:
-            return "note";
-        case TokenType::ENDNOTE:
-            return "endnote";
-        case TokenType::EMPTY:
-            return "empty";
-        case TokenType::ASYNC:
-            return "async";
-        case TokenType::PURE:
-            return "pure";
-        case TokenType::PRIVATE:
-            return "private";
-        case TokenType::FUNCTION:
-            return "func";
-        case TokenType::CLASS:
-            return "class";
-        case TokenType::EXTENDS:
-            return "extends";
-        case TokenType::WITH:
-            return "with";
-        case TokenType::SELF:
-            return "self";
-        case TokenType::SUPER:
-            return "super";
-        case TokenType::ADD:
-            return "add";
-        case TokenType::REMOVE:
-            return "remove";
-        case TokenType::TO:
-            return "to";
-        case TokenType::AT:
-            return "at";
-        case TokenType::OR_ELSE:
-            return "or_else";
-        case TokenType::GLOBAL:
-            return "global";
-        case TokenType::NOT:
-            return "not";
-        case TokenType::AND:
-            return "and";
-        case TokenType::OR:
-            return "or";
-        case TokenType::KW_IN:
-            return "in";
-        case TokenType::KW_TRUE:
-            return "true";
-        case TokenType::KW_FALSE:
-            return "false";
-        case TokenType::IS:
-            return "is";
-        case TokenType::MATCHES:
-            return "matches";
-        case TokenType::ISA:
-            return "isa";
-        case TokenType::IDENTIFIER:
-            return "IDENTIFIER";
-        }
-        return "UNKNOWN";
+#define CUFF_TOKEN_TEXT(name, text) text,
+        static const char *const names[] = {"WORD", "NUMBER", "STRING", "FSTRING", "PATTERN",
+                                            CUFF_SIGNS(CUFF_TOKEN_TEXT) "NEWLINE", "INDENT", "DEDENT", "EOF",
+                                            CUFF_RESERVED_WORDS(CUFF_TOKEN_TEXT) "IDENTIFIER"};
+#undef CUFF_TOKEN_TEXT
+        static_assert(sizeof names / sizeof *names == static_cast<size_t>(TokenType::IDENTIFIER) + 1, "a name for every kind of token");
+        return names[static_cast<size_t>(t)];
     }
 
     // Flag bits of a PATTERN token (the letters written after the closing quote of p"...").

@@ -175,6 +175,7 @@ namespace cuff
             return false;
         if (isAlphaNum(s.peek(4)))
             return false;
+        const SourceLocation start = s.here();
 
         for (int i = 0; i < 4; ++i)
             s.advance();
@@ -204,7 +205,8 @@ namespace cuff
                 }
                 s.advance();
             }
-            throw SyntaxError("unterminated multi-line comment — missing 'endnote'", s.here());
+            throw SyntaxError(ErrorCode::UnexpectedToken, "unterminated multi-line comment — missing 'endnote'", start,
+                              "`note:` at the end of a line begins a comment that goes on until the word `endnote`");
         }
 
         while (!s.atEnd() && !isNewline(s.peek()))
@@ -274,7 +276,8 @@ namespace cuff
             value += static_cast<char>(c);
         }
 
-        throw SyntaxError("unterminated string literal", start);
+        throw SyntaxError(ErrorCode::UnexpectedToken, "unterminated string literal", start,
+                          "a string goes on over line breaks, so the quote that is missing can be further up");
     }
 
     // ---- pattern literals -----------------------------------------------------------------------------------------
@@ -502,11 +505,24 @@ namespace cuff
         default:
         {
             // Show the whole character: its first byte alone is not valid UTF-8.
-            size_t len = utf8::seqLen(static_cast<unsigned char>(c));
-            throw SyntaxError(ErrorCode::UnexpectedToken, "Unexpected character '" + s.source.substr(static_cast<size_t>(s.offset), len) + "'", start,
-                              c == '#'   ? "a comment is written `note: ...`"
-                              : c == ';' ? "a statement ends at the end of its line"
-                                         : "");
+            const std::string character = s.source.substr(static_cast<size_t>(s.offset), utf8::seqLen(static_cast<unsigned char>(c)));
+            size_t at = static_cast<size_t>(s.offset);
+            const char32_t point = c >= 0x80 ? utf8::decode(s.source, at) : c;
+            // The spaces of web pages, word processors and input methods, and characters without any width.
+            if (point == 0xA0 || (point >= 0x2000 && point <= 0x200F) || (point >= 0x2028 && point <= 0x202F) || (point >= 0x205F && point <= 0x2064) || point == 0x3000 || point == 0xFEFF)
+            {
+                char code[8];
+                std::snprintf(code, sizeof code, "U+%04X", static_cast<unsigned>(point));
+                throw SyntaxError(ErrorCode::UnexpectedToken, std::string("Unexpected character ") + code, start,
+                                  "it looks like a space, or like nothing, and is neither: delete it, and type a space where one belongs");
+            }
+            const bool curved = character == "\xE2\x80\x9C" || character == "\xE2\x80\x9D" || character == "\xE2\x80\x98" || character == "\xE2\x80\x99";
+            throw SyntaxError(ErrorCode::UnexpectedToken, "Unexpected character '" + character + "'", start,
+                              c == '#'    ? "a comment is written `note: ...`"
+                              : c == ';'  ? "a statement ends at the end of its line"
+                              : curved    ? "a string stands between straight quotes: \"...\" or '...'"
+                              : c >= 0x80 ? "names and signs are written in English letters and ASCII characters; any other text stands in quotes"
+                                          : "");
         }
         }
     }

@@ -445,18 +445,21 @@ class DocumentsMixin:
             and not current.editor.get("1.0", "end-1c")
         )
         self.select_document(current if reusable else self._create_document())
-        self.line_ending = "\r\n" if "\r\n" in code else "\n"
+        windows = code.count("\r\n")
+        self.line_ending = "\r\n" if windows * 2 > code.count("\n") else "\n"
         self.doc.has_bom = has_bom
         self.doc.disk_stamp = stamp
         code = code.replace("\r\n", "\n")
         self.editor.delete("1.0", tk.END)
         self.editor.insert("1.0", code)
+        self.editor.mark_set(tk.INSERT, "1.0")
         self.editor.edit_reset()
         self.current_file_path = resolved
         self.editor.edit_modified(False)
         self.dirty = False
         self.update_line_numbers()
         self.update_title()
+        self.update_status()
         self.schedule_highlight()
         self.editor.focus_set()
         if self.folder is None:

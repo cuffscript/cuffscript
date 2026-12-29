@@ -290,8 +290,8 @@ namespace cuff::net
                     err = "invalid port in URL";
                     return false;
                 }
-                long p = std::strtol(portStr.c_str(), nullptr, 10);
-                if (p <= 0 || p > 65535)
+                uint64_t p = 0;
+                if (!numtext::readCount(portStr, 65535, p) || p == 0)
                 {
                     err = "port out of range in URL";
                     return false;

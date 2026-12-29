@@ -68,6 +68,7 @@ namespace cuff
             bool uniform;  // every declaration of it has the same type
             bool constant; // every declaration of it is constant
             bool declared; // a declaration of it may have run
+            bool sure;     // and one has, wherever the code being looked at runs
         };
 
         struct Scope
@@ -112,6 +113,7 @@ namespace cuff
         std::vector<uint32_t> slots_;    // by the number of a name: the variable it stands for, counted from 1
         std::vector<uint32_t> topSlots_; // those of the top level, once that is done
         std::vector<Scope> scopes_;
+        std::vector<uint32_t> sure_; // the variables that are `sure`, in the order of their declarations
         std::vector<Type> withTypes_;
         std::vector<Type> arguments_; // of the calls that are being looked at, one after the other
         std::vector<Queued> functions_;
@@ -316,7 +318,17 @@ namespace cuff
                 slots_[vars_.back().nameId] = vars_.back().previous;
                 vars_.pop_back();
             }
+            while (!sure_.empty() && sure_.back() >= vars_.size())
+                sure_.pop_back();
             scopes_.pop_back();
+        }
+
+        // The statements of a branch or a loop, which may not run: what they declare is certain only as far as they go.
+        void maybe(const Body &body, size_t from)
+        {
+            statements(body);
+            for (; sure_.size() > from; sure_.pop_back())
+                vars_[sure_.back()].sure = false;
         }
 
         void declare(uint32_t nameId, uint32_t code, Type type, bool uniform, bool constant, bool declared)
@@ -331,7 +343,7 @@ namespace cuff
                 v.type = unite(v.type, type);
                 return;
             }
-            vars_.push_back(Var{nameId, at, scope, code, type, uniform, constant, declared});
+            vars_.push_back(Var{nameId, at, scope, code, type, uniform, constant, declared, false});
             at = static_cast<uint32_t>(vars_.size());
         }
 
@@ -361,8 +373,8 @@ namespace cuff
                 return;
             const auto note = [&](uint32_t nameId, const TypeSpec &type, bool constant)
             {
-                if (names == Names::Again)
-                    markDeclared(nameId);
+                if (const uint32_t at = names == Names::Again ? slot(nameId) : 0)
+                    vars_[at - 1].declared = true;
                 else if (names == Names::Declared)
                     declare(nameId, type, constant && !guarded, guarded); // one whose declaration failed can be assigned to
             };
@@ -422,7 +434,13 @@ namespace cuff
         void markDeclared(uint32_t nameId)
         {
             if (const uint32_t at = slot(nameId))
-                vars_[at - 1].declared = true;
+            {
+                Var &v = vars_[at - 1];
+                v.declared = true;
+                if (!v.sure)
+                    sure_.push_back(at - 1);
+                v.sure = true;
+            }
         }
 
         // `global` has run: the variable is one of the function, also where a block inside it has one of that name.
@@ -478,16 +496,18 @@ namespace cuff
         {
             if (dynamic_)
                 return Found();
-            const uint32_t with = scopes_.back().with;
-            if (const uint32_t at = slot(nameId))
+            const uint32_t with = scopes_.back().with, at = slot(nameId);
+            if (at != 0)
             {
+                // A handler or a `with` block has names of its own, and before one of them is declared, or where its declaration
+                // may not have run, the name can stand for what is outside.
                 const Var &v = vars_[at - 1];
-                if (v.scope < with || (!v.declared && v.previous != 0))
+                if (v.scope < with || (!v.sure && v.scope > 1 && (v.declared || v.previous != 0)))
                     return Found();
                 if (v.declared)
                     return found(v);
             }
-            else if (with == 0 && !decl_ && !fieldDefault_)
+            if (with == 0 && !decl_ && !fieldDefault_)
             {
                 const Found f = inTable(topVars_, nameId);
                 if (f.state == Found::Certain)
@@ -643,7 +663,7 @@ namespace cuff
                 {
                     if (branch.condition)
                         expression(*branch.condition);
-                    statements(branch.body);
+                    maybe(branch.body, sure_.size());
                 }
                 break;
             case StmtKind::LoopStmt:
@@ -733,6 +753,7 @@ namespace cuff
         CUFF_COLD void loop(const LoopStmt &l)
         {
             bc::Reg cells[3];
+            const size_t from = sure_.size();
             switch (l.kind)
             {
             case LoopStmt::LoopKind::While:
@@ -769,7 +790,7 @@ namespace cuff
             if (scopes_.back().loops++ == 0)
                 for (const auto &s : l.body)
                     collect(*s, false, Names::Again);
-            statements(l.body);
+            maybe(l.body, from);
             --scopes_.back().loops;
             --loopDepth_;
         }
@@ -1132,12 +1153,13 @@ namespace cuff
         }
 
         // A call of a function or a method of the program with the arguments from `base` on.
-        CUFF_COLD Type invoke(const Site &at, const FunctionDecl &decl, const std::string &name, const Exprs &args, size_t base)
+        // `pure`: it was found to be fit for a pure function already.
+        CUFF_COLD Type invoke(const Site &at, const FunctionDecl &decl, const std::string &name, const Exprs &args, size_t base, bool pure = false)
         {
             const size_t count = args.size();
             if (at.awaited && !decl.isAsync)
                 report(at.node, [&] { Interpreter::throwAwaitOnNonAsync(name, at.loc); });
-            else if (decl_ && decl_->isPure && !decl.isPure)
+            else if (decl_ && decl_->isPure && !decl.isPure && !pure)
                 report(at.node, [&] { Interpreter::throwPureImpureCall(name, at.loc); });
             else if (count < decl.requiredParams || count > decl.params.size())
                 report(at.node, [&] { Interpreter::throwArgumentCount(name, decl, count, at.loc); });
@@ -1199,8 +1221,10 @@ namespace cuff
             }
             else if (cls.init->decl->isPrivate && cls.init->owner != owner_)
                 report(at.node, [&] { Interpreter::throwPrivate(*cls.init->owner, "init", "constructor", at.loc); });
+            else if (decl_ && decl_->isPure && !Interpreter::isPureInit(*cls.init))
+                report(at.node, [&] { Interpreter::throwPureInit(cls, at.loc); });
             else
-                invoke(at, *cls.init->decl, cls.name, call.args, base);
+                invoke(at, *cls.init->decl, cls.name, call.args, base, true);
             return objectOf(&cls, true);
         }
 

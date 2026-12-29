@@ -70,6 +70,10 @@ jobs:
                 shell: bash
                 run: python3 tests/check_fuzz.py ./cuffc
             -
+                name: Compare random programs with the reference interpreter
+                shell: bash
+                run: python3 tests/reference_fuzz.py ./cuffc
+            -
                 name: Nest everything very deep
                 shell: bash
                 run: python3 tests/depth.py ./cuffc
@@ -147,6 +151,10 @@ jobs:
                 name: Compare the check before a run with runs
                 shell: pwsh
                 run: python tests/check_fuzz.py ./cuffc.exe
+            -
+                name: Compare random programs with the reference interpreter
+                shell: pwsh
+                run: python tests/reference_fuzz.py ./cuffc.exe --count 1500
             -
                 name: Nest everything very deep
                 shell: pwsh

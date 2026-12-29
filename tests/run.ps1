@@ -9,12 +9,13 @@ Set-Location (Join-Path $PSScriptRoot '..')
 # Child processes (cuffc, g++) start in the .NET process directory, which Set-Location does not change.
 [System.Environment]::CurrentDirectory = (Get-Location).Path
 
-# CUFFC, CXX and UNIT_FLAGS work as they do in tests/run.sh: another cuffc build, another compiler,
-# other flags for the unit tests.
+# CUFFC, CXX, UNIT_FLAGS and UNIT_JOBS work as they do in tests/run.sh: another cuffc build, another compiler,
+# other flags for the unit tests, and how many of them are compiled at the same time.
 $OnWindows = ($env:OS -eq 'Windows_NT')
 $Bin = if ($env:CUFFC) { $env:CUFFC } elseif ($OnWindows) { '.\cuffc.exe' } else { './cuffc' }
 if (Test-Path $Bin) { $Bin = (Resolve-Path $Bin).Path }
 $Cxx = if ($env:CXX) { $env:CXX } else { 'g++' }
+$UnitJobs = if ($env:UNIT_JOBS) { [int]$env:UNIT_JOBS } else { [Math]::Min(4, [Environment]::ProcessorCount) }
 $UnitFlags = if ($env:UNIT_FLAGS) { @($env:UNIT_FLAGS -split '\s+' | Where-Object { $_ -ne '' }) } else { @('-O2') }
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $script:Pass = 0
@@ -126,17 +127,20 @@ function Invoke-SuccessCase {
         Register-Failure $CuffFile
         return
     }
-    if (Test-Path $expected) {
-        $want = Read-Text $expected
-        if ($r.Output -ne $want) {
-            Write-Host "FAIL (output mismatch): $CuffFile"
-            Write-Host "--- expected ---"
-            Write-Host $want
-            Write-Host "--- actual ---"
-            Write-Host $r.Output
-            Register-Failure $CuffFile
-            return
-        }
+    if (-not (Test-Path $expected)) {
+        Write-Host "FAIL (no $expected to compare with): $CuffFile"
+        Register-Failure $CuffFile
+        return
+    }
+    $want = Read-Text $expected
+    if ($r.Output -cne $want) {
+        Write-Host "FAIL (output mismatch): $CuffFile"
+        Write-Host "--- expected ---"
+        Write-Host $want
+        Write-Host "--- actual ---"
+        Write-Host $r.Output
+        Register-Failure $CuffFile
+        return
     }
     $script:Pass++
 }
@@ -148,23 +152,20 @@ function Invoke-ErrorCase {
     Invoke-ErrorCaseWith $CuffFile @('--no-check')
 }
 
+# .expected_code holds how it ends: the code of the first error reported (`E4-006`, and the exit status is then 1), or
+# `exit 5` for a program that ends itself.
 function Invoke-ErrorCaseWith {
     param([string]$CuffFile, [string[]]$Options)
     $codeFile = [System.IO.Path]::ChangeExtension($CuffFile, '.expected_code')
     $r = Invoke-Program -FilePath $Bin -Arguments (@(Get-ExtraArguments $CuffFile) + $Options + @($CuffFile))
-    if ($r.ExitCode -eq 0) {
-        Write-Host "FAIL (expected nonzero exit): $CuffFile"
+    $ended = "exit $($r.ExitCode)"
+    if ($r.ExitCode -eq 1 -and $r.Output -match '(?m)^ERROR: \[(E\d-\d+)\]') { $ended = $Matches[1] }
+    $want = if (Test-Path $codeFile) { Read-Text $codeFile } else { "a code in $codeFile" }
+    if ($ended -cne $want) {
+        Write-Host "FAIL (expected $want, got $ended): $CuffFile $Options"
+        Write-Host $r.Output
         Register-Failure $CuffFile
         return
-    }
-    if (Test-Path $codeFile) {
-        $code = (Read-Text $codeFile).Trim()
-        if (-not $r.Output.Contains("[$code]")) {
-            Write-Host "FAIL (expected $code not found): $CuffFile"
-            Write-Host $r.Output
-            Register-Failure $CuffFile
-            return
-        }
     }
     $script:Pass++
 }
@@ -181,9 +182,38 @@ New-Item -ItemType Directory -Path $unitDir | Out-Null
 $exeSuffix = if ($OnWindows) { '.exe' } else { '' }
 $linkArgs = @('-pthread')
 if ($OnWindows) { $linkArgs += @('-Wl,--stack,8388608', '-lws2_32') }
-foreach ($src in (Get-ChildItem 'tests/unit/*.cpp' | Sort-Object Name)) {
+$sources = @(Get-ChildItem 'tests/unit/*.cpp' | Sort-Object Name)
+# All are compiled first, a few at a time, and then run one after the other: a test that measures time has the machine
+# for itself.
+$waiting = New-Object System.Collections.Queue (, $sources)
+$compiling = @()
+$builds = @{}
+while ($waiting.Count -gt 0 -or $compiling.Count -gt 0) {
+    while ($waiting.Count -gt 0 -and $compiling.Count -lt $UnitJobs) {
+        $src = $waiting.Dequeue()
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $Cxx
+        $psi.Arguments = ConvertTo-ArgString (@('-std=c++17', '-Wall', '-Wextra') + $UnitFlags + @('-I.', $src.FullName, '-o', (Join-Path $unitDir ($src.BaseName + $exeSuffix))) + $linkArgs)
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        try {
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            $compiling += [PSCustomObject]@{ Name = $src.Name; Process = $proc; Output = $proc.StandardOutput.ReadToEndAsync(); Errors = $proc.StandardError.ReadToEndAsync() }
+        }
+        catch { $builds[$src.Name] = [PSCustomObject]@{ Output = "could not start ${Cxx}: $($_.Exception.Message)"; ExitCode = 127 } }
+    }
+    Start-Sleep -Milliseconds 50
+    foreach ($job in @($compiling | Where-Object { $_.Process.HasExited })) {
+        $job.Process.WaitForExit()
+        $builds[$job.Name] = [PSCustomObject]@{ Output = ($job.Output.Result + $job.Errors.Result); ExitCode = $job.Process.ExitCode }
+    }
+    $compiling = @($compiling | Where-Object { -not $builds.ContainsKey($_.Name) })
+}
+foreach ($src in $sources) {
     $unitBin = Join-Path $unitDir ($src.BaseName + $exeSuffix)
-    $build = Invoke-Program -FilePath $Cxx -TimeoutSeconds 600 -Arguments (@('-std=c++17', '-Wall', '-Wextra') + $UnitFlags + @('-I.', $src.FullName, '-o', $unitBin) + $linkArgs)
+    $build = $builds[$src.Name]
     if ($build.ExitCode -ne 0) {
         Write-Host "FAIL (build): $($src.Name)"
         Write-Host $build.Output
@@ -192,7 +222,9 @@ foreach ($src in (Get-ChildItem 'tests/unit/*.cpp' | Sort-Object Name)) {
     }
     $run = Invoke-Program -FilePath $unitBin -TimeoutSeconds 120
     if ($run.ExitCode -eq 0) {
-        $last = ($run.Output -split "`n")[-1]
+        $lines = $run.Output -split "`n"
+        $lines | Where-Object { $_ -clike 'SKIP*' } | ForEach-Object { Write-Host "  $($src.Name): $_" }
+        $last = $lines[-1]
         Write-Host "  $($src.Name): $last"
         $script:Pass++
     }

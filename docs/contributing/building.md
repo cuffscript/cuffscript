@@ -20,7 +20,7 @@ wraps it.
 | `make wasm` | The WebAssembly module, into `npm/dist/`. Needs Emscripten. |
 | `make wasm-clean` | Removes the module. |
 | `mingw32-make -f Makefile.win` | `cuffc.exe` on Windows. It links the Windows socket library, asks for a larger stack than the Windows default, because the parser and the compiler follow nested source recursively, and is linked statically, so there are no runtime DLLs to ship. |
-| `./cli/build.sh` | `cli/cuffsh`, the interactive shell (Linux, macOS). |
+| `./cli/build.sh` | `cli/cuffsh`, the interactive shell (Linux, macOS), with the flags of `cuffc`, so that a program runs as fast in both. |
 | `cli\build.bat` | `cli\cuffsh.exe` (Windows), statically linked as well. |
 | `./formatter/build.sh` | `formatter/cufffmt`, the [formatter](../reference/cufffmt.md) (Linux, macOS). |
 | `formatter\build.bat` | `formatter\cufffmt.exe` (Windows), statically linked as well. |

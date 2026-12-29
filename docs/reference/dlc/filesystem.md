@@ -13,7 +13,7 @@ inside the host's configured root (`--root`). The boundary is the same one `use 
 | :--- | :--- |
 | `file_exist(path)` | Whether the regular file exists. A folder gives `false`. |
 | `file_size(path)` | Its size in bytes, or `empty` on failure (including a folder). |
-| `file_read(path)` | Its text, or `empty` on failure. The bytes are returned exactly as stored, so a `\r\n` line ending stays two characters. |
+| `file_read(path)` | Its text, or `empty` on failure. The bytes are returned exactly as stored, so a `\r\n` line ending stays two characters. What a system file such as one in `/proc` or `/sys` holds is read whole, whatever `file_size` says of it. |
 | `file_readlines(path)` | Its lines as a list, or `empty` on failure. Lines end at a line feed, and a carriage return before it is dropped, so Windows and Unix files give the same list. A last line without an ending is included; a file that ends with a line ending does not get an extra empty line; an empty file is `[]`. Blank lines in the middle are kept as `""`. |
 | `file_write(path, text)` | Overwrites the file, or creates it. Gives `true` on success, `false` when the file could not be written (for example when its folder does not exist). |
 | `file_add(path, text)` | Appends text, creating the file if needed. Gives `true` on success, `false` otherwise. |

@@ -74,6 +74,12 @@ jobs:
                     ASAN_OPTIONS: detect_leaks=1
                     UBSAN_OPTIONS: print_stacktrace=1
                 run: python3 tests/check_fuzz.py ./cuffc-san --count 800
+            -   name: Compare random programs with the reference interpreter under the sanitizers
+                shell: bash
+                env:
+                    ASAN_OPTIONS: detect_leaks=1
+                    UBSAN_OPTIONS: print_stacktrace=1
+                run: python3 tests/reference_fuzz.py ./cuffc-san --count 2000
 
     # The search for cycles at nearly every step: a value it frees while something still uses it shows at once. It is a job of
     # its own, beside the one above, because each runs the whole suite under the sanitizers.

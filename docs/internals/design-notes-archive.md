@@ -2965,3 +2965,41 @@ A word has its hint only where it can be meant that way: a variable called `text
 **Reports of long lines.** A report showed its line whole. With one report for a program that was bearable; twenty of them, for a program that a tool wrote on a single line of a megabyte, are 40 MB of text. Of a line of more than 300 bytes the part around the place is shown.
 
 **How it was checked.** 9,000 random programs on each of four builds that take the machine's other routes, and 3,500 under the sanitizers, gave the same as the plain build. Of 3,000 without the new syntax, ten differed from 6.14.0, each in one line of a hint. Of 65,000 programs in which every line is reached, the check refused none that runs.
+
+## 101. v7.0.1: names that may not be declared yet, and one error raised twice
+
+**A second opinion.** Every random test of the engine compared it with itself: two builds, or the check and the run. What both have wrong stays unseen, and 7.0.0 had been through more than a hundred thousand programs that way. A small interpreter in Python, written from the language reference
+alone, had been used once and put away. Taught the handlers for one class and the return types, it needed 1,500 programs to find the first difference, and it is now `tests/reference_fuzz.py`. Speed is no aim of it, so it can say each rule as the reference does: a scope is a dictionary, a task is a thread.
+
+**An error raised again.** `fail err` made a new error out of one that the program had raised, reported at the second `fail`, while `err.line` still named the first. An error of the engine came back as the original, because its object kept a copy of it. Now every object that a handler receives keeps one.
+The copy holds no reference to the object, which would hold itself. Both kinds take the same way through `failWith`, so the object is the same one afterwards for both.
+
+An error object that is made once and raised in several places keeps the place of the first time for good. That is what `line` has always said, and what other languages do with the trace of an exception that is raised again.
+
+**What the check took for certain.** A handler and a `with` block have names of their own. A name declared there, but behind a branch or later in a loop, was taken for that variable as soon as the declaration had been passed in the text. While the program runs, the name can still stand for a variable
+outside, or for a member of the object, so `if false do: number xs = 5 end` in a handler had `add 2 to xs` refused, though `xs` was the list outside. The checker now keeps "may have been declared" and "certainly has been" apart, and the end of a branch or a loop takes the certainty back. At the level of a function there is
+nothing outside that a name could mean, so there the first is enough, and mistakes there are found as before.
+
+The checking build would have caught it: it stops when something works that was refused. No program that ran on it declared one name in two such places. The programs of `reference_fuzz.py` do.
+
+**An audit that asked too much.** The same build stopped at `f()` in a loop when `f` gives a list. The register for the result is the first of the next call, and the result nobody used was still in it, which the audit took for a fault. Nothing was lost: whatever is written there first asks what it replaces. The audit leaves that
+register out, and a new one stands where it matters, in the two operations that write over a value without looking.
+
+**What the new audit found.** It soon stopped a program that made an object with too many arguments in a loop. `Name(a, b)` moves its arguments up by one register to put the object in front of them. When the call is then refused, they stay there, and the compiler, which had counted
+on numbers in that place, writes the next one over a list without letting go of it. The leak checker cannot see that, since the list of all values that the search for cycles keeps still leads to it. The arguments are cleared on the way out, which costs nothing when the call succeeds.
+
+**Pure functions and errors.** `fail "x"` was allowed in a pure function and `fail Error("x")`, which the reference calls the same, was `E4-029`: the `init` of `Error` sets a field. Making an error changes nothing that was there before, so it is allowed. An `init` of the program's own could be seen the same way, as long as it only sets fields
+of the new object; that would be a new rule for `pure`, and is not decided here.
+
+**The shell was built differently.** `cuffsh` had `-O2`, its symbols and its assertions, for no reason but its age. With the flags of `cuffc` the Windows program is 2.4 MB instead of 5.3, and runs programs as fast as `cuffc`.
+
+**One list for the words, one for the flags.** A reserved word stood in three places: the kind of its token, the name of that kind, and the table of the lexer. A fourth place, the length of the longest word, would have made a longer one a name without a word of
+warning. Signs and words are two lists now, and the rest is made from them. A flag of the engine stood in the code that reads it and in the text of `--help`; it is one entry with both.
+
+**Tests that nothing could fail.** Given an engine that does nothing and ends with 0, three of the random tests passed: `depth.py` asked only that no program crashes, `check_fuzz.py` only that a refused program fails, and `fuzz.py` only that two builds agree. The runners took a case without an expected output for one that passed, an error
+code from anywhere in the output, and on Windows a capital letter for a small one, since `-ne` of PowerShell does not tell them apart. Two of the error programs and one check of a unit test failed for another reason than the one they are named after. Every tool was then run with an engine that does nothing, one that refuses everything and one that crashes, and has to
+fail with each. That takes a minute, and is worth doing for a new one.
+
+**Not done: long paths on Windows.** A path of more than 260 characters needs the form `\\?\C:\...`. The library of MinGW does not understand it: `create_directories` never returned. A manifest would do, but only where the system has long paths switched on.
+
+**Not done: programs for older Linux systems.** Four functions of the C library, `fmod` among them, bring its version 2.38, and GCC 14 brings its own. Linking the C++ library in doubles the program and still needs 2.38. Building on an older system is the way, and the installation guide says so.

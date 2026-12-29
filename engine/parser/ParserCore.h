@@ -37,6 +37,11 @@ namespace cuff
         return t.is(TokenType::IDENTIFIER);
     }
 
+    CUFF_COLD inline std::string reservedWordHint(const Token &word)
+    {
+        return "'" + word.value + "' is a reserved word, so it cannot be used as a name";
+    }
+
     // Where the parser is in the program, as far as the rules of `self`, `super`, `.name` and `class` are concerned.
     // An f-string's expression is parsed by a parser of its own that starts from a copy of the outer context.
     struct ParseContext
@@ -281,21 +286,23 @@ namespace cuff
                 return "there is no short form: write `x = x " + t.value + " 1`";
             const bool afterWord = before && (before->is(TokenType::IDENTIFIER) || before->is(TokenType::FUNCTION));
             // Any keyword written where a declaration has its name: `number if = 1`, `func end() do:`, `func number end() do:`.
-            const bool keyword = t.type >= TokenType::CONSTANT && t.type <= TokenType::ISA;
             const bool afterFunc = before && (before->is(TokenType::FUNCTION) || (beforeThat && beforeThat->is(TokenType::FUNCTION)));
-            if (keyword && afterWord && (peek(1).is(TokenType::ASSIGN) || (afterFunc && peek(1).is(TokenType::LPAREN))))
-                return "'" + t.value + "' is a reserved word, so it cannot be used as a name";
+            if (isReservedWord(t.type) && afterWord && (peek(1).is(TokenType::ASSIGN) || (afterFunc && peek(1).is(TokenType::LPAREN))))
+                return reservedWordHint(t);
             switch (t.type)
             {
+            case TokenType::KW_IN:
+                if (!peek(1).is(TokenType::COMMA) && !peek(1).is(TokenType::RPAREN))
+                    return "to look for a value in a list, a map or a str write `contains(xs, value)`";
+                [[fallthrough]];
             case TokenType::ADD:
             case TokenType::TO:
-            case TokenType::KW_IN:
             case TokenType::GLOBAL:
             case TokenType::NOT:
             case TokenType::FROM:
             case TokenType::AT:
                 if (afterWord)
-                    return "'" + t.value + "' is a reserved word, so it cannot be used as a name";
+                    return reservedWordHint(t);
                 if (t.is(TokenType::NOT))
                     return "`not` only follows `is`; to negate a condition write `!`, for example `!ready`";
                 break;
@@ -331,13 +338,15 @@ namespace cuff
             return advance();
         }
 
+        static constexpr const char *kOneEnd = "an `if` has one `end`, after its last `else`";
+
         // The closing 'end' of a block. When it is missing, say where the block was opened: the mistake is
         // rarely where the text runs out.
         Token consumeEnd(const std::string &errMsg, const SourceLocation &openedAt)
         {
             if (!check(TokenType::END))
             {
-                std::string hint = hintForUnexpected();
+                std::string hint = check(TokenType::ELSE) ? kOneEnd : hintForUnexpected();
                 if (hint.empty())
                     hint = "the block opened at " + openedAt.toString() + " has no matching 'end'";
                 throw SyntaxError(ErrorCode::UnexpectedToken, errMsg + " (got " + describeToken(current()) + ")",
@@ -363,7 +372,8 @@ namespace cuff
             const size_t end = source->text.find_first_of("\r\n", static_cast<size_t>(last.location.offset));
             throw SyntaxError(ErrorCode::UnexpectedToken,
                               errMsg + (" (got " + describeToken(current()) + " on line " + std::to_string(current().location.line) + ")"),
-                              locationAfter(source->text, last.location, end), hintForUnexpected());
+                              locationAfter(source->text, last.location, end),
+                              "inside brackets a line break counts as a space: close the bracket, or put a ',' between two values");
         }
 
         bool match(TokenType t)

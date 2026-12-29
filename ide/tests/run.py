@@ -24,9 +24,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import tkinter as tk
 
 import ide
-from cuffide import files, fixes, functions, language, program
+from cuffide import files, fixes, functions, language, program, reports
 
-LIMIT = 90  # seconds for the whole test
+LIMIT = 90  # seconds for each part; the longest takes some ten
 failures = 0
 
 
@@ -47,6 +47,9 @@ def structure(_folder):
     source = "import sys\nsys.modules['tkinter'] = None\nfrom cuffide import files, fixes, functions, language, program, reports, text_search\n"
     done = subprocess.run([sys.executable, "-c", source], cwd=str(Path(ide.__file__).parent), capture_output=True, text=True)
     check(done.returncode == 0, "what needs no window does not load the window system" + done.stderr[-300:])
+
+    check(reports.extract_error_line("3 | a row of a table") is None and reports.extract_error_line("3 | print(a)", True) == (3, None, None),
+          "a line of the program's output is a link to a line only in an error report")
 
 
 def saving(folder):
@@ -234,6 +237,29 @@ def editing(folder):
     pasted = editor.get("1.0", "end-1c")
     app.undo()
     check(pasted != "one two" and editor.get("1.0", "end-1c") == "one two", "one Undo takes back a paste over a selection")
+
+    window.set("    a = 1\n    b = 2\nc = 3|")
+    editor.tag_add("sel", "1.9", "3.5")
+    window.type("\n")
+    check(editor.get("1.0", "end-1c") == "    a = 1\n    ", "Enter over a selection is indented as the line it starts in")
+    window.set("if a do:\n      |")
+    app.smart_backspace()
+    check(editor.get("2.0", "end-1c") == "    ", "Backspace goes back to the level of indentation before")
+    window.set("use greetings from ./lib or_else do:\n    print(1)\nend\n|print(2)\n")
+    app._add_library("math")
+    check(editor.get("1.0", "2.0") == "use DLC:math\n", "a `use` is not put into the handler of another one")
+    window.set("use DLC:list\n|print(2)\n")
+    app._add_library("math")
+    check(editor.get("2.0", "3.0") == "use DLC:math\n", "but below the others")
+
+    for text, wanted in (("a\r\nb\r\nc\n", "\r\n"), ("a\r\nb\nc\nd\n", "\n"), ("a\r\nb", "\r\n"), ("a", "\n")):
+        path = folder / "ends.cuff"
+        path.write_bytes(text.encode())
+        app.load_file(path)
+        check(app.line_ending == wanted, f"a file is saved with the line ends that most of its lines have {text!r}")
+        shown = (app.editor.index("insert"), app.position_var.get())
+        check(shown == ("1.0", "Ln 1, Col 1"), f"a file is opened with the cursor at its beginning {shown}")
+        app.close_current_document()
 
     window.set("\n".join(f"line {n}" for n in range(200)) + "|")
     editor.see("insert")
@@ -499,6 +525,12 @@ def problems(folder):
     put('number total = 1\n|print(totl)\nprint(str_upper("a"))\n', report(2, 7, 4, "E4-001", "undefined variable 'totl'"),
         report(3, 7, 9, "E4-002", "undefined function 'str_upper'", "it comes from a library: add 'use DLC:string'"))
     check([str(index) for index in numbers.tag_ranges("problem")] == ["2.0", "2.1", "3.0", "3.1"], "the numbers of the lines with a problem are marked")
+    put("note:\n|", report(2, 1, 1, "E2-001", "unterminated multi-line comment"))
+    marked = numbers.tag_ranges("problem")
+    put("print(1)\n|")
+    check(marked and not numbers.tag_ranges("problem"), "the mark of an empty line's number goes with its problem")
+    put('number total = 1\n|print(totl)\nprint(str_upper("a"))\n', report(2, 7, 4, "E4-001", "undefined variable 'totl'"),
+        report(3, 7, 9, "E4-002", "undefined function 'str_upper'", "it comes from a library: add 'use DLC:string'"))
     editor.insert("1.0", "note: one more line\n")
     window.turn()
     app.next_problem()
@@ -576,16 +608,19 @@ def layout(_folder):
     app = ide.CuffScriptIDE(root)
     check(getattr(app, "app_icon", None), "run from the repository, the window has the program's icon")
 
-    def heights():
-        for _ in range(40):
+    def heights(wanted=0):
+        # On a busy computer the window manager can take its time with the new height.
+        for turn in range(500):
             root.update()
+            if turn >= 40 and wanted in (0, root.winfo_height()):
+                break
             time.sleep(0.01)
         return [root.nametowidget(str(pane)).winfo_height() for pane in app.paned.panes()]
 
     editor, terminal = heights()
     check(editor > terminal >= 200, f"the editor starts with more room than the terminal ({editor} and {terminal})")
     root.geometry("1080x680")
-    shorter, same = heights()
+    shorter, same = heights(680)
     check(shorter < editor and same == terminal, f"a change of the window's height goes to the editor ({shorter} and {same})")
     app.close_window()
 
@@ -636,16 +671,20 @@ def running(folder):
 
 def main():
     # The fault this looks for is a window that never answers again, so nothing in the main thread could report it.
-    def give_up():
-        print("FAIL  the IDE stopped answering", flush=True)
+    def give_up(part):
+        print(f"FAIL  the IDE stopped answering in the part '{part}'", flush=True)
         os._exit(1)
 
-    timer = threading.Timer(LIMIT, give_up)
-    timer.daemon = True
-    timer.start()
+    # Tkinter only prints an error in what a key, a click or a timer calls.
+    tk.Tk.report_callback_exception = lambda _root, _type, error, _trace: check(False, f"nothing fails in the window: {error!r}")
+
     for test in (structure, saving, deleting, highlighting, editing, hints, problems, layout, running):
         folder = Path(tempfile.mkdtemp(prefix="cuffscript_ide_test_"))
+        timer = threading.Timer(LIMIT, give_up, [test.__name__])
+        timer.daemon = True
+        timer.start()
         test(folder)
+        timer.cancel()
         for _ in range(20):  # a program that was stopped a moment ago may still hold its folder on Windows
             shutil.rmtree(folder, ignore_errors=True)
             if not folder.exists():

@@ -8,6 +8,7 @@
 // correct UTF-8 text on Windows; LineEditor never touches std::cin except in
 // its plain-line fallback.
 
+#include "../engine/common/Text.h"
 #include "Interrupt.h"
 #include "Platform.h"
 
@@ -360,10 +361,7 @@ namespace cuff::cli
             if (ioctl(ui() == Ui::Stderr ? 2 : 1, TIOCGWINSZ, &ws) == 0)
                 w = ws.ws_col;
             if (w <= 0)
-            {
-                if (const char *c = std::getenv("COLUMNS"))
-                    w = std::atoi(c);
-            }
+                w = sizeFrom("COLUMNS");
 #endif
             return w > 0 ? w : 80;
         }
@@ -382,15 +380,22 @@ namespace cuff::cli
             if (ioctl(ui() == Ui::Stderr ? 2 : 1, TIOCGWINSZ, &ws) == 0)
                 h = ws.ws_row;
             if (h <= 0)
-            {
-                if (const char *l = std::getenv("LINES"))
-                    h = std::atoi(l);
-            }
+                h = sizeFrom("LINES");
 #endif
             return h > 0 ? h : 24;
         }
 
     private:
+#ifndef _WIN32
+        // The width or the height that the environment gives; 0 without one.
+        static int sizeFrom(const char *variable)
+        {
+            const char *text = std::getenv(variable);
+            uint64_t n = 0;
+            return text && numtext::readCount(text, 65535, n) ? static_cast<int>(n) : 0;
+        }
+#endif
+
         bool stdinTty_ = false;
         bool stdoutTty_ = false;
         bool stderrTty_ = false;

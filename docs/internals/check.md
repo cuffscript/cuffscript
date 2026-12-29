@@ -36,6 +36,8 @@ A function is walked in the order of its text, with the names of each scope coll
 
 - nothing in the function declares it, or its declaration comes later and no loop around could have run that first;
 - no `with` block is in between, since the object may have a member of that name;
+- it has certainly been declared where it is used, if a handler or a `with` block declares it. Those have names of their own, so before the declaration, or behind a branch or a loop that may not have run, the same name can stand for a variable outside.
+  `Var::sure` says so: a declaration sets it, and the end of the branch or the loop around it takes it back;
 - and nothing that comes later can declare it: another text of the engine, a module, a host.
 
 The last point is why `run` has `last`, why a program with modules is checked after the last `use`, and why a text that is only checked and does nothing but declare is taken for a module (`Interpreter::checkOnly`). `global x` makes a variable of the function out of one of the top level, with the type that all declarations there have in common.
@@ -49,11 +51,12 @@ What is inside an `or_else` that takes every error is walked with the reports of
 
 ## Keeping it honest
 
-A report about code that works is the one mistake the check must not make. Three things look for it:
+A report about code that works is the one mistake the check must not make. Four things look for it:
 
 - **The checking build** (`-DCUFF_VM_CHECK`). Without the check (`--no-check`), it looks the program through all the same and notes, by syntax tree node, what it would have reported. When the machine carries out an instruction of
   such a node, that is an internal error (`Interpreter::refusedWorks`). Every program that the suite or [`fuzz.py`](../contributing/testing.md#the-machines-other-routes) runs on that build is a test of the check.
 - **[`check_fuzz.py`](../contributing/testing.md#the-check-against-runs)** makes programs that reach every statement, and wants each one that is refused to fail when it runs.
+- **[`reference_fuzz.py`](../contributing/testing.md#programs-against-a-second-interpreter)** on the checking build: its programs declare one name in several scopes, and most of their statements stand in a handler, a branch or a loop.
 - **`tests/unit/check_test.cpp`** calls every library function with every kind of value and every number of arguments, and compares what it takes and gives with its row in `Signatures.h`.
 
 A new statement or expression needs its case in `statement`, `leaf` or `step`, and in `collect` when it declares a name. When in doubt, return `Type()`, which is every type: nothing is reported about it.

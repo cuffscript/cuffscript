@@ -1,6 +1,7 @@
 // DLC:hardware: a host that gives a device's parts, one that gives none, what reaches the host and what comes back,
 // and the parts cuffc and cuffsh give with --hardware, read from a /sys of the test's own.
 #include "engine/CuffEngine.h"
+#include "temp_folder.h"
 #include "engine/DesktopHardware.h"
 #include <cmath>
 #include <filesystem>
@@ -207,7 +208,7 @@ namespace
     {
 #if defined(__linux__)
         namespace fs = std::filesystem;
-        const fs::path root = fs::temp_directory_path() / ("cuff_hw_test_" + std::to_string(::getpid()));
+        const fs::path root = tempFolder("cuff_hw_test");
         fs::remove_all(root);
         auto write = [&](const fs::path &file, const std::string &text)
         {

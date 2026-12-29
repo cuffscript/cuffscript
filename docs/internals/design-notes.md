@@ -76,6 +76,7 @@ measurements and the alternatives that were tried.
 - **A budget cannot be caught.** `or_else` does not stop `E6-001` and `E6-002`, so a script cannot swallow its own kill switch. [22]
 - **A handler takes the errors of its type and leaves the others as they are.** Handing it a wrong one and then complaining about the type hid the
   error that had happened. [100]
+- **An error that is raised again is the same error,** object, place and calls, whether the engine or the program raised it first. What went wrong is where it first went wrong. [101]
 - **An error is drawn at the part that is wrong:** the argument, the index or the name, rather than the call or the statement. [61, 84]
 - **A hint is something that can be done.** It names the library a function is in or the `self.` a field lacks; where the engine does not know
   what was meant, there is none. Words that other languages have (`null`, `for`, `len`) are in one table, which every error about an unknown word asks. [95, 100]
@@ -203,4 +204,6 @@ measurements and the alternatives that were tried.
 - **Count instructions, not seconds,** for anything the loop of the machine runs: two runs of one binary differ by up to 5% in time. The
   shape of the loop changes with what the compiler inlines into it, so measure after any change to it. [65, 76]
 - **Look for work that grows with the square of the size** by timing a function at one size and at eight times that size. [89]
-- **Compare with another implementation** (Python's, usually) on many random inputs, and two builds of the engine with each other on random programs. [69, 77]
+- **Compare with another implementation** (Python's, usually) on many random inputs, and two builds of the engine with each other on random programs. [69, 77] What two builds have wrong
+  together only a second interpreter shows, one written from the reference and as plain as it can be. [101]
+- **A test has to be able to fail.** Run a new tool once with an engine that does nothing, one that refuses everything and one that crashes. [101]

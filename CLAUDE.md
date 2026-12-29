@@ -59,7 +59,7 @@
 
 ## 5. Release Workflow and Git
 
-- Every release includes this basic work, even when it is not requested: bug fixes, optimization, slight size reduction, compatibility, a security check, stabilization, and documentation.
+- Every release includes this basic work, even when it is not requested: bug fixes, optimization, slight size reduction, compatibility, a security check, stabilization, stronger tests, and documentation.
 - Work in this order:
     1. Make all of the changes.
     2. Stabilize, once the preceding work is finished and before the documentation.

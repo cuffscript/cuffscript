@@ -530,6 +530,22 @@ namespace cuff::numtext
         return true;
     }
 
+    // A whole number in digits alone: false when there are none, for a sign, a space or anything else, and past `most`.
+    inline bool readCount(std::string_view text, uint64_t most, uint64_t &out)
+    {
+        uint64_t n = 0;
+        for (const char c : text)
+        {
+            const uint64_t digit = static_cast<uint64_t>(c - '0');
+            if (!ascii::isDigit(static_cast<unsigned char>(c)) || digit > most || n > (most - digit) / 10)
+                return false;
+            n = n * 10 + digit;
+        }
+        if (!text.empty())
+            out = n;
+        return !text.empty();
+    }
+
     // The value of `written`, which the caller has already checked to be [sign] digits [. [digits]] [e [sign] digits].
     // errno is what strtod left in it, so a caller can tell a value too large for a double (ERANGE).
     inline double parse(const std::string &written)

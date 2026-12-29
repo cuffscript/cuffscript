@@ -11,7 +11,7 @@ Two sorts of programs try it:
            program can do with such a value: show it, compare it, copy it, write it as JSON, let go of it;
   sources  a text in which one construct stands inside another, or follows it, tens of thousands of times.
 
-A program passes when it runs to its end, or stops with one of the codes that say "too deep" or "too much". An exit
+A program passes when it runs to its last line, which prints "done", or stops with one of the codes that say "too deep" or "too much". An exit
 status of its own (a crash), an internal error and a run that does not end are failures.
 
 Only the Python standard library is used. Exit status 0 when every program passes, 1 otherwise.
@@ -70,7 +70,6 @@ any g = nest()
 {use}
 h = empty
 g = empty
-print("done")
 '''
 TASKS = '''async func after(any earlier) do: return [earlier] end
 class Step do:
@@ -83,7 +82,6 @@ end
 any row = empty
 loop repeat number i = 1 ~ {levels} do: row = {next} end
 {end}
-print("done")
 '''
 
 
@@ -101,7 +99,7 @@ def programs():
         for used, use in USES.items():
             yield 'values_%s_%s' % (made, used), VALUES.format(levels=LEVELS, maker=maker.replace('\n', '\n    '), use=use)
     for made, step in (('function', 'after(row)'), ('method', 'Step().run(row)')):
-        for ended, end in (('awaited', 'await row\nrow = empty'), ('failed', 'fail "stop"'), ('exit', 'exit(0)'), ('left', '')):
+        for ended, end in (('awaited', 'await row\nrow = empty'), ('failed', 'fail "stop"'), ('exit', 'print("done")\nexit(0)'), ('left', '')):
             yield 'tasks_%s_%s' % (made, ended), TASKS.format(levels=LEVELS, next=step, end=end)
 
     yield 'source_parentheses', 'print(%s)' % nested('(', '1', ')')
@@ -142,7 +140,7 @@ def problem(cuffc, path):
         return 'still running after %d s' % SECONDS
     report = ran.stderr.decode('utf-8', 'replace')
     if ran.returncode == 0:
-        return None
+        return None if ran.stdout.split()[-1:] == [b'done'] else 'ended before its last line'
     if ran.returncode != 1:
         return 'ended with status %d: %s' % (ran.returncode, report[:300] or 'no report')
     fails_itself = os.path.basename(path).endswith(('_fail.cuff', '_failed.cuff'))
@@ -167,7 +165,7 @@ def main():
         for name, text in chosen:
             paths.append(os.path.join(work, name + '.cuff'))
             with open(paths[-1], 'w', encoding='utf-8', newline='\n') as f:
-                f.write(text + '\n')
+                f.write(text.rstrip('\n') + '\nprint("done")\n')
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
             for (name, _), wrong in zip(chosen, pool.map(lambda path: problem(cuffc, path), paths)):
                 if wrong:

@@ -27,7 +27,7 @@ the one in use. **Settings > Select Compiler...** picks another, and `%ENGINE <p
 
 - **Tabs.** Each file is a tab; drag a tab to move it, **Ctrl+Tab** and **Ctrl+Shift+Tab** go to the next and the previous one, and
   **Ctrl+W** closes one (asking first if it has unsaved changes). A file that is already open is not opened twice.
-- **Files keep their form.** A file is read and written as UTF-8. Its line endings (LF or CRLF) and a byte order mark, if it had
+- **Files keep their form.** A file is read and written as UTF-8. Its line endings (LF or CRLF; in a file that has both, the kind that most of its lines have) and a byte order mark, if it had
   one, are kept when it is saved. A file that is not valid UTF-8 is not opened, so that saving it cannot damage it, and neither is
   one over 8 MB. Saving over a file that something else changed after it was opened asks first.
 - **Highlighting** knows the keywords, the types, the built-in functions and every library function, and colours strings,

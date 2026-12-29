@@ -58,9 +58,9 @@ A function whose first parameter is a `std::vector<Value>&` of its own is accept
   network or file system) should get an options struct following the pattern of
   `NetworkDLCOptions`/`FilesystemDLCOptions`: add a member for it to `DLCOptions`, and
   pass the value along `Interpreter::Config` (the type `Engine::Options` is) → `DLCOptions` (filled in by `Interpreter::useStatement()`) → your
-  library. The command-line flag is added once, in `engine/EngineOptionsCli.h`
-  (`parseEngineOption` and `engineOptionsHelp`); `cuffc` and `cuffsh` both read their
-  engine flags through it, so neither needs to change.
+  library. The command-line flag is one entry of `engineOptionList` in `engine/EngineOptionsCli.h`: its name, its value, its
+  lines in `--help` and what it does. `cuffc` and `cuffsh` both read and show their engine flags from that list, so neither
+  needs to change.
 - Every function you add must have a row in a table of its library's page under
   `docs/reference/dlc/` with its parameters: `python3 tools/docs.py check` fails otherwise. The function
   index and what the IDE shows of it (`ide/cuffide/functions.py`) are generated.
@@ -118,9 +118,9 @@ Look first for a frame that the new construct fits, and add to it:
    loops do (`Stmt::apart`): every statement of a program takes the room of the largest one.
 2. Add the parsing logic to the appropriate parser class (`StatementParser` in `engine/parser/Parser.h`
    dispatches on a statement's first token, and `LiteralParser::parsePrimary` in `engine/parser/ExpressionParser.h`
-   dispatches on an expression's first token). If you need a new reserved word, add
-   it to `engine/common/Token.h` and the keyword table in `engine/lexer/Lexer.h`, and decide whether it may still be used as a
-   name (see section 9). A new reserved word breaks every program that used it as a name, so it needs an entry in the
+   dispatches on an expression's first token). If you need a new reserved word or sign, add it to the list
+   `CUFF_RESERVED_WORDS` or `CUFF_SIGNS` in `engine/common/Token.h`: the token, its name in `--ast` and the word the lexer
+   looks for all come from there (a sign also needs its case in `Tokenizer.h`), and see section 9 for what a reserved word means for names. A new reserved word breaks every program that used it as a name, so it needs an entry in the
    changelog.
 3. Add an output case to `engine/debug/ASTPrinter.h` (you can check it with `--ast`).
 4. Compile it in `engine/bytecode/Compiler.h`: a statement gets a case in the scan (`scanStmt`, which collects the scopes and

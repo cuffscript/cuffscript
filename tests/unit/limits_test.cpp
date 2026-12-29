@@ -1,4 +1,5 @@
 #include "engine/CuffEngine.h"
+#include "temp_folder.h"
 #if defined(__unix__) || defined(__APPLE__)
 #include <pthread.h>
 #define CUFF_TEST_HAS_PTHREAD 1
@@ -258,7 +259,7 @@ int main()
     // ---- module sandbox ----
     {
         namespace fs = std::filesystem;
-        fs::path base = fs::temp_directory_path() / "cuff_limits_test";
+        fs::path base = tempFolder("cuff_limits_test");
         fs::remove_all(base);
         fs::create_directories(base / "proj" / "lib");
         fs::create_directories(base / "shared");
@@ -544,7 +545,7 @@ int main()
     // Modules: how deep they may import each other, and how large one file may be (both are E5-007).
     {
         namespace fs = std::filesystem;
-        const fs::path dir = fs::temp_directory_path() / "cuff_limits_test_modules";
+        const fs::path dir = tempFolder("cuff_limits_test_modules");
         std::error_code ec;
         fs::remove_all(dir, ec);
         fs::create_directories(dir);

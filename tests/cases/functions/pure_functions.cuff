@@ -26,3 +26,21 @@ pure func hypotenuse(any a, any b) do:
     return math_sqrt(math_pow(a, 2) + math_pow(b, 2))
 end
 print(hypotenuse(3, 4))
+
+note: A pure function may raise an error in both ways, and look at one: a new Error changes nothing that was there before.
+class TooSmall extends Error do: end
+pure func checked(number n) do:
+    if n < 0 do:
+        fail TooSmall("negative")
+    else if n is 0 do:
+        fail Error("zero")
+    end
+    return n
+end
+pure func described(number n) do:
+    checked(n) or_else as Error err do:
+        return type_of(err) + " " + err.to_str()
+    end
+    return "fine"
+end
+print(described(-1), described(0), described(1))

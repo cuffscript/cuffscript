@@ -848,7 +848,7 @@ namespace cuff
         // really is. An error is reported at the real place, and says which expression it is in.
         auto fail = [&](const CuffError &e, const SourceLocation &at)
         {
-            return CuffError(e.code, "in f-string expression '{" + exprSource + "}': " + e.message, at, e.hint);
+            return CuffError(e.code, "in f-string expression '{" + utf8::clip(exprSource, utf8::kQuotedChars) + "}': " + e.message, at, e.hint);
         };
 
         std::vector<Token> rawTokens;

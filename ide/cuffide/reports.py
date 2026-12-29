@@ -98,6 +98,6 @@ def extract_error_line(line_text, in_report=False):
     if parsed:
         return parsed
     snippet = re.match(r"\s*(\d+)\s*\|", line_text)
-    if snippet:
+    if snippet and in_report:
         return int(snippet.group(1)), None, None
     return None

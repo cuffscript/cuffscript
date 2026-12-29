@@ -270,10 +270,14 @@ namespace cuff
         {
             if (isNameToken(p.current()))
                 return;
+            const Token &t = p.current();
+            const bool reserved = isReservedWord(t.type) && namesType(typeTok.value);
+            if (reserved && (!t.is(TokenType::KW_IN) || p.peek(1).is(TokenType::COMMA) || p.peek(1).is(TokenType::RPAREN) || p.peek(1).is(TokenType::KW_IN)))
+                p.failUnexpected("expected a name after the type '" + typeTok.value + "'", reservedWordHint(t));
             const bool swapped = p.check(TokenType::COLON) && TypeParser::isType(p.peek(1)); // `a: number`
             throw SyntaxError(ErrorCode::UnexpectedToken,
                               "'" + typeTok.value + "' is read as a type here, and no name follows it (got " +
-                                  describeToken(p.current()) + ")",
+                                  describeToken(t) + ")",
                               typeTok.location, "write the type and then the name, for example: " + (swapped ? p.peek(1).value + " " + typeTok.value : example));
         }
 
@@ -530,7 +534,8 @@ namespace cuff
                 owner.classHasParent = !decl.parentName.empty();
                 decl.methods.push_back(FunctionParser::parse(p, owner));
             }
-            else if (DeclarationParser::atDeclaration(p))
+            else if (DeclarationParser::atDeclaration(p) ||
+                     (TypeParser::atType(p) && isReservedWord(p.peek(1).type) && p.peek(2).is(TokenType::ASSIGN))) // `number end = 1`
             {
                 decl.fields.push_back(parseField(p, isPrivate));
             }
@@ -873,6 +878,15 @@ namespace cuff
         }
 
     private:
+        // An `or_else` where a statement begins: a second one for a statement, or one on a line of its own.
+        [[noreturn]] CUFF_COLD static void failHandler(const ParserCore &p, const Token &tok)
+        {
+            const bool second = p.pos > 0 && p.tokens[p.pos - 1].is(TokenType::END);
+            throw SyntaxError(ErrorCode::UnexpectedToken, second ? "a statement has one 'or_else'" : "this 'or_else' follows no statement", tok.location,
+                              second ? "to treat several kinds of errors, catch `Error` and test it with `isa`"
+                                     : "it stands on the line of the statement, or after the `end` of a block");
+        }
+
         static std::unique_ptr<Stmt> simple(StmtKind kind, const SourceLocation &loc)
         {
             if (kind == StmtKind::StopStmt)
@@ -951,6 +965,15 @@ namespace cuff
 
             case TokenType::USE:
                 return ImportParser::parse(p);
+
+            case TokenType::END:
+                throw SyntaxError(ErrorCode::UnexpectedToken, "this 'end' closes no block", tok.location, "every block that `do:` opens has one `end`");
+
+            case TokenType::ELSE:
+                throw SyntaxError(ErrorCode::UnexpectedToken, "this 'else' belongs to no 'if'", tok.location, ParserCore::kOneEnd);
+
+            case TokenType::OR_ELSE:
+                failHandler(p, tok);
 
             case TokenType::ADD:
                 return CollectionOpParser::parseAdd(p);

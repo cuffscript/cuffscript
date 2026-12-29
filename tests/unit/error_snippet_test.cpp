@@ -10,6 +10,7 @@
 //    is drawn against that text and not against whatever happened to be running;
 //  - for any error, the reported line and column agree with the offset the snippet is drawn from.
 #include "engine/CuffEngine.h"
+#include "temp_folder.h"
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -126,7 +127,7 @@ namespace
         std::filesystem::path path;
         TempDir()
         {
-            path = std::filesystem::temp_directory_path() / ("cuff_snippet_test_" + std::to_string(std::rand()));
+            path = tempFolder("cuff_snippet_test");
             std::filesystem::create_directories(path / "lib");
         }
         ~TempDir()
@@ -548,6 +549,15 @@ int main()
                                               "    line 5 in average: return divide(1, length(xs))\n"
                                               "    line 7: print(average([]))"),
               "a backtrace names each caller and its line:\n" + r.error);
+    }
+    // Raised again by `fail`, an error is still reported where it was raised first, with every call it has come through.
+    for (const std::string &first : {std::string("fail \"boom\""), std::string("fail Mine(\"boom\")"), std::string("return 1 / 0")})
+    {
+        const Engine::Outcome r = Engine::execute("class Mine extends Error do: end\nfunc deep() do:\n    " + first +
+                                                  "\nend\nfunc again() do:\n    deep() or_else as Error e do:\n        fail e\n    end\nend\nagain()\n");
+        check(!r.success && contains(r.error, "at line 3, column ") && contains(r.error, "\n3 |     " + first) &&
+                  contains(r.error, "  in deep, called from:\n    line 6 in again: deep() or_else as Error e do:\n    line 7 in again: fail e\n    line 10: again()"),
+              "an error raised again keeps its place and its calls:\n" + r.error);
     }
     // At the top level there is no call, and no backtrace.
     {

@@ -1,0 +1,10 @@
+Error E4-006 division by zero 17 ["broken:17", "through:21", "through:22", ":37"]
+true true 5
+Error E7-001 a text 13 ["broken:13", "through:21", "through:22", ":37"]
+true true 5
+Denied E7-001 not for Ann 15 ["broken:15", "through:21", "through:22", ":37"]
+true true 5
+Ann 15
+Error E7-001 changed: a text 13 [":53"]
+1 Ann 15
+2 Ann 15

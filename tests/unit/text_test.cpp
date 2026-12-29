@@ -9,6 +9,7 @@
 #include <iostream>
 #include <random>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace cuff;
@@ -221,6 +222,20 @@ namespace
 namespace
 {
     // The text of a number, worked out by the engine, is what printf writes; and a short number reads as strtod reads it.
+    void wholeNumbers()
+    {
+        const auto read = [](std::string_view text, uint64_t most)
+        {
+            uint64_t n = 77;
+            return numtext::readCount(text, most, n) ? std::to_string(n) : n == 77 ? "none" : "none, and changed what it was to fill";
+        };
+        for (const auto &[text, most, want] : std::vector<std::tuple<std::string, uint64_t, std::string>>{
+                 {"0", 0, "0"}, {"7", 7, "7"}, {"8", 7, "none"}, {"007", 7, "7"}, {"65535", 65535, "65535"}, {"65536", 65535, "none"}, {"70000", 65535, "none"},
+                 {"18446744073709551615", UINT64_MAX, "18446744073709551615"}, {"18446744073709551616", UINT64_MAX, "none"}, {"99999999999999999999999", UINT64_MAX, "none"},
+                 {"", 9, "none"}, {"-1", 9, "none"}, {"+1", 9, "none"}, {" 1", 9, "none"}, {"1 ", 9, "none"}, {"1x", 9, "none"}, {"0x1", 9, "none"}, {"\xEF\xBC\x91", 9, "none"}})
+            check(read(text, most) == want, "'" + text + "' up to " + std::to_string(most) + " reads as " + read(text, most) + ", not " + want);
+    }
+
     void numberTexts()
     {
         size_t wrong = 0;
@@ -257,6 +272,7 @@ namespace
 
 int main()
 {
+    wholeNumbers();
     numberTexts();
     placesOfCharacters();
     uniqueValues();

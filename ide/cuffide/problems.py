@@ -205,7 +205,7 @@ class ProblemsMixin:
         if old:
             editor.tag_delete(*old)
             editor.tag_remove("problem", "1.0", tk.END)
-            numbers.tag_remove("problem", "1.0", tk.END)
+        numbers.tag_remove("problem", "1.0", tk.END)  # an empty line has its number marked and nothing underlined
         numbers.tag_configure("problem", foreground="#f14c4c")
         last = int(editor.index("end-1c").split(".")[0])
         for number, problem in enumerate(doc.problems):

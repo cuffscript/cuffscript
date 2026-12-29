@@ -170,7 +170,7 @@ namespace cuff::fmt
 
     inline bool isOpen(TokenType t) { return t == TokenType::LPAREN || t == TokenType::LBRACKET || t == TokenType::LBRACE; }
     inline bool isClose(TokenType t) { return t == TokenType::RPAREN || t == TokenType::RBRACKET || t == TokenType::RBRACE; }
-    inline bool isWord(TokenType t) { return t >= TokenType::CONSTANT && t <= TokenType::IDENTIFIER; }
+    inline bool isWord(TokenType t) { return cuff::isReservedWord(t) || t == TokenType::IDENTIFIER; }
 
     inline bool endsOperand(const Tok &t)
     {

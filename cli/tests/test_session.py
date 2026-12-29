@@ -1,4 +1,5 @@
-import sys, os, time, signal, termios, tempfile, subprocess, random
+import sys, os, time, signal, termios, tempfile, subprocess, random, pathlib, re
+from concurrent.futures import ThreadPoolExecutor
 from harness import *
 import wcwidth
 
@@ -199,6 +200,34 @@ if os.path.exists(cuffc):
         rc.returncode == r.returncode,
         (rc.returncode, r.returncode),
     )
+
+    # Every script of the project ends the same way in both: as a file, run from its own folder, and on standard input.
+    top = pathlib.Path(cuffc).resolve().parent
+    scripts = [
+        p
+        for folder in ("tests/cases", "tests/errors", "examples")
+        for p in sorted((top / folder).rglob("*.cuff"))
+        if "fixtures" not in p.parts
+    ]
+
+    def ending(command, cwd, source=b""):
+        done = subprocess.run(command, input=source, capture_output=True, cwd=cwd, timeout=120)
+        # How often a recursion that ran out of native stack repeats depends on the stack of the program.
+        return done.returncode, done.stdout, re.sub(rb"\((and )?\d+ (more )?times?\)", b"(N times)", done.stderr)
+
+    def differs(p):
+        options = p.with_suffix(".args").read_text().split() if p.with_suffix(".args").exists() else []
+        if ending([str(top / "cuffc"), *options, p.name], p.parent) != ending([BIN, "--timeout", "0", *options, p.name], p.parent):
+            return f"{p.relative_to(top)} as a file"
+        source = p.read_bytes()
+        if ending([str(top / "cuffc")], top, source) != ending([BIN, "--timeout", "0"], top, source):
+            return f"{p.relative_to(top)} on standard input"
+
+    with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+        different = [d for d in pool.map(differs, scripts) if d]
+    check(f"the {len(scripts)} scripts of the project end as they do in cuffc", scripts and not different, different[:8])
+else:
+    print("SKIP the comparison with cuffc, which has not been built")
 ae = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
     "..",

@@ -3,6 +3,7 @@
 #include "engine/CuffEngine.h"
 #include <chrono>
 #include <iostream>
+#include <iterator>
 #include <string>
 
 using cuff::Engine;
@@ -114,8 +115,9 @@ int main()
     accepts("loop while", "loop while false do:\n    print(1)\nend\n");
     accepts("loop each", "loop each number x in [1] do:\n    print(x)\nend\n");
     accepts("loop each one line", "loop each number x in [1] do: print(x) end\n");
-    rejects("loop each without in", "loop each x [1] do:\n    print(x)\nend\n");
-    rejects("loop each without a name", "loop each in [1] do:\n    print(1)\nend\n");
+    rejects("loop each without in", "loop each number x [1] do:\n    print(x)\nend\n", "E2-001", "", "expected 'in' in each loop");
+    rejects("loop each without a type", "loop each x in [1] do:\n    print(x)\nend\n", "E2-001", "", "'x' is read as a type here");
+    rejects("loop each without a variable", "loop each in [1] do:\n    print(1)\nend\n", "E2-001", "", "expected a type");
     rejects("loop without a kind", "loop do:\n    print(1)\nend\n");
     accepts("with", kClass + "Box b = Box()\nwith b do:\n    grow()\n    print(.size)\n    size = 3\nend\n");
     accepts("nested with", kClass + "Box b = Box()\nwith b do:\n    with b do:\n        print(.size)\n    end\nend\n");
@@ -178,6 +180,9 @@ int main()
     accepts("empty class", "class Empty do:\nend\n");
     rejects("class with a statement", "class A do:\n    print(1)\nend\n");
     rejects("class with an assignment", "class A do:\n    x = 1\nend\n");
+    for (const char *field : {"number end = 1", "constant number end = 1", "private number end = 1"})
+        rejects(std::string("a reserved word as a field: ") + field, std::string("class Box do:\n    ") + field + "\nend\n", "E2-001",
+                "'end' is a reserved word, so it cannot be used as a name", "expected a field name after the type (got 'end')");
     rejects("class without end", "class A do:\n    number n = 1\n");
     rejects("class extends nothing", "class A extends do:\nend\n");
     rejects("class in a block", "if true do:\n    class A do:\n    end\nend\n", "E4-036");
@@ -235,6 +240,33 @@ int main()
     rejects("a string without an end in an f-string", "print(f\"{it's}\")\n", "E2-001", "", "unterminated string literal in f-string");
     rejects("a brace without an end in an f-string", "print(f\"{'}'\")\n", "E2-001", "", "unterminated '{' in f-string");
     rejects("a bracket closed too often", "print(f\"{1)\n  2}\")\n", "E2-001", "", "unexpected ')'");
+
+    // ---- what the report says about a mistake that is easily made ---------------------------------------------------
+    rejects("one end too many", "if true do:\n    print(1)\nend\nend\n", "E2-001", "every block that `do:` opens has one `end`", "this 'end' closes no block");
+    rejects("an else after the end of its if", "if true do:\n    print(1)\nend\nelse do:\n    print(2)\nend\n", "E2-001",
+            "an `if` has one `end`, after its last `else`", "this 'else' belongs to no 'if'");
+    rejects("the same inside a function", "func f() do:\n    if true do:\n        print(1)\n    end\n    else do:\n        print(2)\n    end\nend\n", "E2-001",
+            "an `if` has one `end`, after its last `else`", "expected 'end' to close function (got 'else')");
+    rejects("an or_else on a line of its own", "print(1)\nor_else do:\n    print(2)\nend\n", "E2-001", "it stands on the line of the statement",
+            "this 'or_else' follows no statement");
+    rejects("a second or_else", "print(1) or_else as Error e do: print(2) end or_else do: print(3) end\n", "E2-001", "to treat several kinds of errors",
+            "a statement has one 'or_else'");
+    rejects("a bracket left open before a print", "print(\"a\"\nprint(\"b\")\n", "E2-001", "inside brackets a line break counts as a space", "(got 'print' on line 2)");
+    rejects("a quote left out", "print(\"abc)\nprint(\"def\")\n", "E2-001", "a string goes on over line breaks", "at line 2, column 11");
+    rejects("a comment without its end", "print(1)\nnote:\nprint(2)\n", "E2-001", "`note:` at the end of a line begins a comment", "at line 2, column 1");
+    rejects("curved quotes", "print(\xE2\x80\x9Chi\xE2\x80\x9D)\n", "E2-001", "a string stands between straight quotes");
+    rejects("a name in Korean", "str \xEC\x9D\xB4\xEB\xA6\x84 = \"a\"\n", "E2-001", "names and signs are written in English letters and ASCII characters");
+    rejects("in as an operator", "if x in xs do:\n    print(1)\nend\n", "E2-001", "to look for a value in a list, a map or a str write `contains(xs, value)`");
+    for (const char *src : {"func f(number in) do: end\n", "func f(str a, number in, str b) do: end\n", "number in = 1\n", "loop each str in in xs do: end\n"})
+        rejects(std::string("in as a name: ") + src, src, "E2-001", "'in' is a reserved word, so it cannot be used as a name");
+    rejects("a reserved word for a parameter", "func f(str from, str to) do: end\n", "E2-001", "'from' is a reserved word, so it cannot be used as a name",
+            "expected a name after the type 'str' (got 'from')");
+    rejects("a loop variable without its type", "loop each x in xs do: end\n", "E2-001", "write the type and then the name", "'x' is read as a type here");
+    {
+        const std::string text(500, 'x');
+        const Engine::Parsed r = Engine::parse("print(f\"{" + text + " 1}\")\n", false);
+        check(!r.success && contains(r.error, "'{" + std::string(97, 'x') + "...}': unexpected '1'"), "a long expression in an f-string is quoted in part: " + r.error.substr(0, 700));
+    }
 
     for (const char *src : {"print(true and not false)\n", "if not true do: print(1) end\n", "boolean b = not true\n"})
         rejects(std::string("not as a negation: ") + src, src, "E2-001", "`not` only follows `is`; to negate a condition write `!`, for example `!ready`");
@@ -321,6 +353,9 @@ int main()
     rejects("or or", "print(a || b)\n", "E2-001", "write 'or'");
     rejects("single ampersand", "print(a & b)\n", "E2-001", "write 'and'");
     rejects("single pipe", "print(a | b)\n", "E2-001", "write 'or'");
+    for (const auto &[character, code] : {std::pair<std::string, std::string>{"\xC2\xA0", "U+00A0"}, {"\xE3\x80\x80", "U+3000"}, {"\xE2\x80\x8B", "U+200B"}, {"\xEF\xBB\xBF", "U+FEFF"}})
+        rejects("the space " + code, "print(1," + character + "2)\n", "E2-001", "it looks like a space, or like nothing, and is neither", "Unexpected character " + code);
+    accepts("any space in a str and in a comment", "print(\"\xC2\xA0\xE3\x80\x80\") note: \xC2\xA0\n");
 
     // ---- the reserved words ---------------------------------------------------------------------------------------
     // Every keyword is reserved: none of them can be used where a name is expected.
@@ -328,8 +363,11 @@ int main()
                               "stop", "skip", "return", "fail", "await", "use", "from", "in", "to", "at", "do", "end", "func",
                               "class", "extends", "with", "async", "pure", "private", "or_else", "self", "super", "is",
                               "matches", "isa", "not", "and", "or", "true", "false", "empty"};
-    for (const char *word : reserved)
-        rejects(std::string("reserved word ") + word + " as a variable", std::string("number ") + word + " = 1\n");
+    // An `else`, an `end` or an `or_else` out of place has a report of its own.
+    for (const std::string word : reserved)
+        rejects("reserved word " + word + " as a variable", "number " + word + " = 1\n", "E2-001",
+                word == "else" || word == "end" || word == "or_else" ? "" : "'" + word + "' is a reserved word, so it cannot be used as a name");
+    check(cuff::keywordMap().size() == std::size(reserved) + 2, "the words above, `note` and `endnote` are all there are");
     const char *free[] = {"set", "change", "as", "init", "by", "count", "find", "list", "map", "match", "number", "pattern", "replace",
                           "split", "str", "boolean", "object", "any", "returnable", "IS", "to_str", "copy", "Error"};
     for (const char *word : free)

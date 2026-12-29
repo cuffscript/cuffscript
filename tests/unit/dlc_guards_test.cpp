@@ -1,4 +1,5 @@
 #include "engine/CuffEngine.h"
+#include "temp_folder.h"
 #include "engine/net/HttpClient.h"
 #include <cstdint>
 #include <cstring>
@@ -128,7 +129,7 @@ namespace
     void allowedPaths()
     {
         std::error_code ec;
-        const fs::path base = fs::temp_directory_path() / "cuff_allowed_test";
+        const fs::path base = tempFolder("cuff_allowed_test");
         const auto clear = [&]
         {
 #if defined(_WIN32)
@@ -424,7 +425,7 @@ int main()
 #endif
 
     // ---- DLC:filesystem: file_remove deletes files only ----
-    fs::path root = fs::temp_directory_path() / "cuff_dlc_guards_test";
+    fs::path root = tempFolder("cuff_dlc_guards_test");
     std::error_code ec;
     fs::remove_all(root, ec);
     fs::create_directories(root / "emptydir");
@@ -438,7 +439,7 @@ int main()
     fs::remove_all(root, ec);
 
     // ---- DLC:filesystem: the folder functions keep to the sandbox and to what they promise ----
-    fs::path outside = fs::temp_directory_path() / "cuff_dlc_guards_outside";
+    fs::path outside = tempFolder("cuff_dlc_guards_outside");
     fs::remove_all(root, ec);
     fs::remove_all(outside, ec);
     fs::create_directories(root / "full");

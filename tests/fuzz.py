@@ -651,9 +651,9 @@ def run(binary, path, max_steps, timeout):
 
 def compare(seeds, a, b, args, keep):
     """Runs the programs of `seeds` in a directory of their own. Returns the seeds on which the builds differ, and
-    the seeds that one of them did not finish in time, which says nothing either way."""
+    the seeds that one of them did not finish in time, which says nothing either way, and how much the first one printed."""
     work = tempfile.mkdtemp(prefix='cuff-fuzz-')
-    differing, unfinished = [], []
+    differing, unfinished, printed = [], [], 0
     try:
         write_modules(work)
         path = os.path.join(work, 'case.cuff')
@@ -665,14 +665,16 @@ def compare(seeds, a, b, args, keep):
             second = run(b, path, args.max_steps, args.timeout)
             if first is None or second is None:
                 unfinished.append(seed)
-            elif first != second:
+                continue
+            printed += len(first[1])
+            if first != second:
                 differing.append((seed, first, second))
                 write_modules(keep)
                 with open(os.path.join(keep, f'seed_{seed}.cuff'), 'w', encoding='utf-8') as f:
                     f.write(text)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    return differing, unfinished
+    return differing, unfinished, printed
 
 
 def main():
@@ -698,8 +700,8 @@ def main():
     shares = [seeds[k::jobs] for k in range(jobs)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         results = list(pool.map(lambda share: compare(share, a, b, args, keep), shares))
-    differing = sorted((d for found, _ in results for d in found), key=lambda d: d[0])
-    unfinished = sorted(seed for _, late in results for seed in late)
+    differing = sorted((d for found, _, _ in results for d in found), key=lambda d: d[0])
+    unfinished = sorted(seed for _, late, _ in results for seed in late)
     for seed, first, second in differing[:5]:
         print(f'seed {seed}: the builds differ ({os.path.join(args.keep, f"seed_{seed}.cuff")})')
         for name, (status, out, err) in ((args.a, first), (args.b, second)):
@@ -712,6 +714,8 @@ def main():
     if unfinished:
         print(f'not compared, a run took more than {args.timeout} s: seeds {", ".join(str(seed) for seed in unfinished[:20])}')
     print(f'{args.count} programs, {len(differing)} differ')
+    if not any(printed for _, _, printed in results):
+        sys.exit('fuzz.py: the programs print nothing in these builds, so nothing was compared')
     sys.exit(1 if differing else 0)
 
 

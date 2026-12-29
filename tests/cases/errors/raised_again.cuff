@@ -1,0 +1,69 @@
+note: An error that `fail` raises again is the same error, whoever raised it first: the engine or the program. It keeps its
+note: place and the calls it came out of, and its backtrace goes on from the second `fail`.
+class Denied extends Error do:
+    str user = ""
+    func init(str user) do:
+        super.init("not for " + user)
+        self.user = user
+    end
+end
+
+func broken(str kind) do:
+    if kind is "text" do:
+        fail "a text"
+    else if kind is "class" do:
+        fail Denied("Ann")
+    end
+    return 1 / 0
+end
+
+func through(str kind) do:
+    broken(kind) or_else as Error err do:
+        fail err
+    end
+end
+
+func show(Error err) do:
+    list lines = []
+    loop each map call in err.backtrace do:
+        str name = call["function"]
+        number line = call["line"]
+        add f"{name}:{line}" to lines
+    end
+    print(type_of(err), err.code, err.message, err.line, lines)
+end
+
+loop each str kind in ["engine", "text", "class"] do:
+    through(kind) or_else as Error err do:
+        show(err)
+        fail err or_else as Error same do:
+            print(same is err, same.line is err.line, length(same.backtrace))
+        end
+    end
+end
+
+note: A handler for one class gets it on the second way as well, with its own fields.
+through("class") or_else as Denied err do:
+    print(err.user, err.line)
+end
+
+note: With another message it is a new error, raised here; `line` still says where the first one was.
+broken("text") or_else as Error err do:
+    err.message = "changed: " + err.message
+    fail err or_else as Error changed do:
+        show(changed)
+    end
+end
+
+note: An error that a task ended with is raised at each `await`.
+async func later() do:
+    broken("class")
+end
+Task t = later()
+loop repeat number i = 1 ~ 2 do:
+    await t or_else as Error err do:
+        fail err or_else as Denied same do:
+            print(i, same.user, same.line)
+        end
+    end
+end

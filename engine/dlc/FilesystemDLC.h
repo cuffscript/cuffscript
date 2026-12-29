@@ -178,11 +178,23 @@ namespace cuff
             std::ifstream in(resolved, std::ios::binary);
             if (!in)
                 return Value::makeEmpty();
-            std::string content(static_cast<size_t>(sz), '\0');
-            if (sz > 0)
-                in.read(&content[0], static_cast<std::streamsize>(sz));
-            if (!in)
+            // The size is where the reading starts, not what it comes to: the system says 0 for what is in /proc and 4096
+            // for what is in /sys, and another program may be writing to the file.
+            std::string content(static_cast<size_t>(sz) + 1, '\0');
+            size_t have = 0;
+            for (;;)
+            {
+                in.read(&content[have], static_cast<std::streamsize>(content.size() - have));
+                have += static_cast<size_t>(in.gcount());
+                if (have > limits::kMaxStringBytes)
+                    throw CuffRuntimeError(ErrorCode::SizeLimitExceeded, "file_read(): file exceeds the maximum allowed string size", loc);
+                if (!in)
+                    break;
+                content.resize(have + std::max<size_t>(have, 4096));
+            }
+            if (!in.eof())
                 return Value::makeEmpty();
+            content.resize(have);
             return Value::makeStr(std::move(content));
         });
 

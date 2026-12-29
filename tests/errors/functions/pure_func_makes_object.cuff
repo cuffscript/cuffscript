@@ -1,0 +1,10 @@
+note: E4-029 -- an `init` of the program's own can do anything, so a pure function cannot make an object of the class.
+class Noisy do:
+    func init() do:
+        print("made")
+    end
+end
+pure func makes() do:
+    return Noisy()
+end
+print(makes())

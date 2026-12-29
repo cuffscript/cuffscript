@@ -144,7 +144,7 @@ class CompletionMixin:
             return None
         target = None
         for number, line in enumerate(blank_literals(source).split("\n"), 1):
-            if re.match(r"use\b", line):
+            if re.match(r"use\b", line) and not re.search(r"\bdo[ \t]*:", line):  # one with an `or_else` goes on below
                 target = number + 1
             elif line.strip():
                 target = target or number

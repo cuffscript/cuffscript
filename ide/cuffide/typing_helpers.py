@@ -63,12 +63,12 @@ class TypingMixin:
 
     def insert_newline(self, event=None):
         try:
+            if self.editor.tag_ranges("sel"):
+                self.editor.delete("sel.first", "sel.last")
             line_start = self.editor.index("insert linestart")
             current_line = self.editor.get(line_start, tk.INSERT)
             full_line = self.editor.get(line_start, f"{line_start} lineend")
             indent = re.match(r"[ \t]*", current_line).group(0)
-            if self.editor.tag_ranges("sel"):
-                self.editor.delete("sel.first", "sel.last")
             # Enter between a pair of brackets, `[|]`: the closing one goes to a line of its own and the cursor to an
             # indented line between them.
             opening = self.editor.get("insert-1c", tk.INSERT)
@@ -143,7 +143,7 @@ class TypingMixin:
                 return "break"
             trailing_spaces = len(before_cursor) - len(before_cursor.rstrip(" "))
             if trailing_spaces:
-                remove_count = min(4, trailing_spaces)
+                remove_count = (trailing_spaces - 1) % 4 + 1  # to the level before
                 self.editor.delete(f"insert-{remove_count}c", tk.INSERT)
                 return "break"
         return None

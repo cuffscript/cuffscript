@@ -1,0 +1,7 @@
+note: E7-001 -- the report shows where the error was raised first, not the `fail` that raised it again.
+func first() do:
+    fail "from here"
+end
+first() or_else as Error err do:
+    fail err
+end

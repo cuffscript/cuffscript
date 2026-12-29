@@ -31,7 +31,8 @@ for %%d in (%EXCLUDE_DLC%) do (
     set "DLC_FLAGS=!DLC_FLAGS! -DCUFF_EXCLUDE_DLC_!dlc!"
 )
 
-"%CXX%" -std=c++17 -Wall -Wextra -O2 -Wl,--stack,8388608 -static !DLC_FLAGS! ^
+REM The flags of cuffc (Makefile.win), so that a program runs as fast in the shell as it does by itself.
+"%CXX%" -std=c++17 -Wall -Wextra -O3 -flto -DNDEBUG -Wl,--stack,8388608 -s -static !DLC_FLAGS! ^
     -o cuffsh.exe main.cpp -lws2_32
 
 if %ERRORLEVEL% NEQ 0 (

@@ -9,6 +9,11 @@ cd "$(dirname "$0")/.."
 BIN=${CUFFC:-./cuffc}
 CXX=${CXX:-g++}
 UNIT_FLAGS=${UNIT_FLAGS:--O2}
+# How many unit tests are compiled at the same time. Each takes up to 2 GB with a sanitizer, so no more than four by itself.
+UNIT_JOBS=${UNIT_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)}
+if [ "$UNIT_JOBS" -gt 4 ]; then
+    UNIT_JOBS=4
+fi
 PASS=0
 FAIL=0
 
@@ -103,7 +108,8 @@ run_success_case() {
         return
     fi
     if [ ! -f "$expected" ]; then
-        PASS=$((PASS + 1))
+        echo "FAIL (no $expected to compare with): $cuff"
+        FAIL=$((FAIL + 1))
         return
     fi
     if [ "$actual" != "$(cat "$expected")" ] && left_out "$actual"; then
@@ -125,6 +131,9 @@ run_error_case() {
     run_error_case_with "$1" --no-check
 }
 
+# .expected_code holds how it ends: the code of the first error reported (`E4-006`, and the exit status is then 1), or
+# `exit 5` for a program that ends itself.
+FIRST_ERROR=$'\n''ERROR: \[(E[0-9]-[0-9]+)\]'
 run_error_case_with() {
     local cuff="$1"
     local expected_code_file="${cuff%.cuff}.expected_code"
@@ -141,31 +150,20 @@ run_error_case_with() {
     else
         actual=$(with_timeout 10 "$BIN" "$cuff" 2>&1)
     fi
-    local code=$?
-    if [ $code -eq 0 ]; then
-        echo "FAIL (expected nonzero exit): $cuff"
+    local ended="exit $?" expected
+    if [ "$ended" = "exit 1" ] && [[ $'\n'"$actual" =~ $FIRST_ERROR ]]; then
+        ended=${BASH_REMATCH[1]}
+    fi
+    expected=$(tr -d '\r' 2>/dev/null <"$expected_code_file")
+    if [ "$ended" = "$expected" ]; then
+        PASS=$((PASS + 1))
+    elif left_out "$actual"; then
+        LEFT_OUT=$((LEFT_OUT + 1))
+    else
+        echo "FAIL (expected ${expected:-a code in $expected_code_file}, got $ended): $cuff ${*:2}"
+        echo "$actual"
         FAIL=$((FAIL + 1))
-        return
     fi
-    if [ -f "$expected_code_file" ]; then
-        local expected_code
-        expected_code=$(cat "$expected_code_file")
-        # Here-string, not `echo | grep -q`: under `set -o pipefail`, grep -q exits at
-        # its first match and can make the upstream echo die of SIGPIPE, which the
-        # pipeline then reports as "no match" -- a rare, timing-dependent false failure
-        # (measured ~1 in 1500 on ~450-byte messages) that grows with message length.
-        if ! grep -q "\[$expected_code\]" <<<"$actual" && left_out "$actual"; then
-            LEFT_OUT=$((LEFT_OUT + 1))
-            return
-        fi
-        if ! grep -q "\[$expected_code\]" <<<"$actual"; then
-            echo "FAIL (expected $expected_code not found): $cuff"
-            echo "$actual"
-            FAIL=$((FAIL + 1))
-            return
-        fi
-    fi
-    PASS=$((PASS + 1))
 }
 
 check_bin
@@ -181,6 +179,7 @@ done
 echo "== tests/unit (C++ unit tests) =="
 UNIT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/cuff_unit.XXXXXX")
 trap 'rm -rf "$UNIT_DIR"' EXIT
+SOURCES=()
 for src in tests/unit/*.cpp; do
     skip=
     for d in $EXCLUDED; do
@@ -193,14 +192,24 @@ for src in tests/unit/*.cpp; do
         LEFT_OUT=$((LEFT_OUT + 1))
         continue
     fi
+    SOURCES+=("$src")
+done
+# All are compiled first, and then run one after the other: a test that measures time has the machine for itself.
+export UNIT_DIR CXX UNIT_FLAGS
+# shellcheck disable=SC2016
+printf '%s\n' "${SOURCES[@]}" | xargs -P "$UNIT_JOBS" -n 1 sh -c '
+    bin="$UNIT_DIR/$(basename "${1%.cpp}")"
+    "$CXX" -std=c++17 -Wall -Wextra -pthread $UNIT_FLAGS -I. "$1" -o "$bin" 2>"$bin.log" || rm -f "$bin"' sh
+for src in "${SOURCES[@]}"; do
     bin="$UNIT_DIR/$(basename "${src%.cpp}")"
-    if ! "$CXX" -std=c++17 -Wall -Wextra -pthread $UNIT_FLAGS -I. "$src" -o "$bin" 2>"$UNIT_DIR/build.log"; then
+    if [ ! -x "$bin" ]; then
         echo "FAIL (build): $src"
-        cat "$UNIT_DIR/build.log"
+        cat "$bin.log"
         FAIL=$((FAIL + 1))
         continue
     fi
     if out=$(with_timeout 60 "$bin" 2>&1); then
+        grep '^SKIP' <<<"$out" | sed "s/^/  $(basename "$src"): /"
         echo "  $(basename "$src"): $(echo "$out" | tail -1)"
         PASS=$((PASS + 1))
     else
@@ -272,6 +281,13 @@ case " $EXCLUDED " in
     printf 'use DLC:filesystem\nprint(file_read("%s"))\n' "$CLI_DIR/args.cuff" >"$CLI_DIR/한글 폴더/read.cuff"
     cli_case "a file outside the script's folder" 1 "E5-008" "$CLI_DIR/한글 폴더/read.cuff"
     cli_case "--allow-read, given twice" 0 "print(args())" --allow-read "$CLI_DIR/한글 폴더" --allow-read "$CLI_DIR/args.cuff" "$CLI_DIR/한글 폴더/read.cuff"
+    # The system gives the size of such a file as 0 and as 4096, whatever is in it.
+    for f in /proc/version /sys/kernel/mm/transparent_hugepage/enabled; do
+        if [ -r "$f" ]; then
+            printf 'use DLC:filesystem\nprint(file_read("%s"))\n' "$f" >"$CLI_DIR/system.cuff"
+            cli_case "a file of the system ($f)" 0 "$(cat "$f")" --allow-read "$f" "$CLI_DIR/system.cuff"
+        fi
+    done
     cli_case "--allow-read of what is not there" 2 "there is no file or folder" --allow-read "$CLI_DIR/none" "$CLI_DIR/args.cuff"
     cli_case "--allow-write without a path" 2 "--allow-write requires a value" --allow-write
     ;;

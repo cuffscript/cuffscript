@@ -34,6 +34,7 @@ It builds `cuffc`, `cuffsh` and `cufffmt`, runs each suite of the table below in
 | `patterns` | [Patterns against Python](#patterns-against-python) |
 | `libraries` | [The libraries against Python](#the-libraries-against-python) |
 | `check` | [The check against runs](#the-check-against-runs) |
+| `reference` | [Programs against a second interpreter](#programs-against-a-second-interpreter) |
 | `depth` | [Very deep nesting](#very-deep-nesting) |
 | `docs` | [The documentation checks](#documentation-checks) |
 | `macos` | [The macOS compile check](#macos-without-a-mac) |
@@ -47,14 +48,14 @@ the one that `PYTHON` names.
 
 | Section | Directory | A test is |
 | :--- | :--- | :--- |
-| Unit | `tests/unit/*.cpp` | A C++ file with a `main()`, compiled and run. Exit non-zero to fail; the last line of output is shown. |
-| Cases | `tests/cases/<area>/` | `name.cuff` and `name.expected`; the output must match exactly. |
-| Errors | `tests/errors/<area>/` | `name.cuff` that must fail; `name.expected_code` (optional) holds the error code it must fail with. Each runs twice, the second time with `--no-check`: the [check before a run](../reference/check.md) finds many of them first, and the run has to raise the same error. |
-| Examples | `examples/`, every program whose name starts with a digit | Output must match `name.expected` where there is one; otherwise it only has to run. |
-| Example errors | `examples/error_cases/` | Must fail with the code in `name.expected_code`. |
+| Unit | `tests/unit/*.cpp` | A C++ file with a `main()`, compiled and run. Exit non-zero to fail; the last line of output is shown, and every line that begins with `SKIP`. |
+| Cases | `tests/cases/<area>/` | `name.cuff` and `name.expected`; the output must match exactly. A program without a `.expected` file fails. |
+| Errors | `tests/errors/<area>/` | `name.cuff` that must fail; `name.expected_code` holds how: the code of the first error it reports, with the exit status 1 (`E4-006`), or the status of a program that ends itself (`exit 5`). Each runs twice, the second time with `--no-check`: the [check before a run](../reference/check.md) finds many of them first, and the run has to raise the same error. |
+| Examples | `examples/`, every program whose name starts with a digit | Output must match `name.expected`. |
+| Example errors | `examples/error_cases/` | As the errors above. |
 | `cuffc` command line | in the runners themselves | What `cuffc` does with a folder, a missing file, an empty file name, a name with Korean and a space, `--`, `-` (standard input), an unknown option and two scripts, and that `input()` reads standard input exactly as it was sent. |
 
-Environment variables: `CUFFC` (the binary to test), `CXX` (the compiler for the unit tests) and `UNIT_FLAGS` (their
+Environment variables: `CUFFC` (the binary to test), `CXX` (the compiler for the unit tests), `UNIT_JOBS` (how many of them are compiled at the same time, the number of processors but at most 4 if it is not set) and `UNIT_FLAGS` (their
 optimisation and extra flags). `run.sh` falls back to `gtimeout`, or to no timeout, where `timeout` is missing, as on a
 stock macOS. `run.ps1` works on Windows PowerShell 5.1 and on PowerShell 7 on any operating system, decodes output as UTF-8,
 normalises line endings and links the unit tests the way `Makefile.win` does. It sends a program's standard input byte for byte:
@@ -130,7 +131,7 @@ The interactive suites drive `cuffsh` on a real pseudo-terminal and feed what it
 a user would see on screen: wrapping, wide characters, cursor editing, paste, key protocols, terminal restore on exit and on
 being killed, `input()`, piped use, and the command-line flags. A randomised test compares the screen with an independent model of
 the layout, and a fuzzer sends random and malformed terminal input. The suite also runs every script in the repository through
-both `cuffc` and `cuffsh` and requires identical text (this check is skipped when `cuffc` is not built, so build it first).
+both `cuffc` and `cuffsh`, as a file and on standard input, and requires the same text and the same exit status (this check is skipped when `cuffc` is not built, so build it first).
 
 | Variable | Meaning |
 | :--- | :--- |
@@ -321,9 +322,26 @@ python3 tests/check_fuzz.py ./cuffc --missed 5               # and five mistakes
 ```
 
 `tests/check_fuzz.py` makes programs that are right, or wrong in a few places, out of values of every type: at the top level, in a function and in a method. Every statement is reached and none is guarded, so a program that `cuffc --check` refuses has to fail with `--no-check`.
-One that runs is a mistake of the check, and is printed. What only the run found is counted; that is no mistake, since the check reports what is certain. Add a form of a value to `FORMS`, and a wrong one to `WRONG`, with a change to `engine/check/`.
+One that runs to its last line is a mistake of the check, and is printed. What only the run found is counted; that is no mistake, since the check reports what is certain. Add a form of a value to `FORMS`, and a wrong one to `WRONG`, with a change to `engine/check/`.
 
 `Build and Test` runs the default number on Linux, macOS and Windows, and `Sanitizers` a part of it on the sanitizer build. The programs of `fuzz.py`, which have loops, handlers and modules around everything, test the check on [the checking build](#the-machines-other-routes).
+
+## Programs against a second interpreter
+
+```sh
+python3 tests/reference_fuzz.py ./cuffc                           # 3000 programs
+python3 tests/reference_fuzz.py ./cuffc --count 20000 --seed 5000 # more of them
+```
+
+Two builds of the engine that agree can be wrong together. `tests/reference_fuzz.py` has an interpreter of its own, in Python: it was written from the [language reference](../reference/language.md), shares no code with the engine and works
+in the plainest way there is. It makes random programs with classes, handlers for one class of errors or for all, tasks, constants, `with`, `global` and places of any depth, runs each with both, and wants the same output and the same end: the
+code and the line of the error that nothing caught. So it finds a rule that the engine has wrong, and a sentence of the reference that says something else than the engine does.
+
+A program on which the two differ is written to `reference-failures/seed_<n>.cuff`. The engine is not always at fault: the interpreter may have a rule wrong too, and then it is corrected against the reference. With a change to the language, add the new form
+to the interpreter (`Reference`), to what writes programs down (`Writer`) and to what makes them (`Generator`). It covers the language and the built-in functions, not the libraries, which `library_fuzz.py` compares with Python's own.
+
+On a build with `-DCUFF_VM_CHECK` the same programs test the [check before a run](../reference/check.md) as well: the build ends a program with `E9-001` when something works that the check would have refused. `Build and Test` runs the default number on
+Linux and macOS and a part of it on Windows, and `Sanitizers` runs it on such a build.
 
 ## Very deep nesting
 
@@ -333,7 +351,7 @@ python3 tests/depth.py ./cuffc --only tasks    # those with this in their name
 ```
 
 Code that walks a nested thing by calling itself overflows the machine's stack when the nesting is deep enough, and the process ends without a report. `tests/depth.py` looks for such code in two ways: with lists, maps, objects and tasks that hold one another a
-hundred thousand times over, which a program then shows, compares, copies, writes as JSON and lets go of, and with source text in which one construct stands inside another, or follows it, tens of thousands of times. Each program has to run to its end or stop with an error that
+hundred thousand times over, which a program then shows, compares, copies, writes as JSON and lets go of, and with source text in which one construct stands inside another, or follows it, tens of thousands of times. Each program has to run to its last line, which prints `done`, or stop with an error that
 says "too deep" or "too much" (`E2-008`, `E3-011`, `E4-017`, `E4-026`, or `E4-025` from JSON); any other error is a mistake in the test, since the program then never got deep.
 
 A new kind of value goes into `MAKERS`, something that walks values into `USES`, and a new construct of the language into `programs()`. `Build and Test` runs it on Linux, macOS and Windows. It is not for a sanitizer build, whose calls take many times the stack.

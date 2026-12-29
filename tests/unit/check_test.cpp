@@ -1,6 +1,7 @@
 // The check of a program before it runs (engine/check). What it knows about the library functions is compared with what
 // the functions do, and what it reports with what a run without it raises.
 #include "engine/CuffEngine.h"
+#include "temp_folder.h"
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -55,7 +56,7 @@ namespace
     class Signatures
     {
     public:
-        Signatures() : root_(std::filesystem::temp_directory_path() / "cuff_check_test")
+        Signatures() : root_(tempFolder("cuff_check_test"))
         {
             std::filesystem::create_directories(root_);
             options_.rootDir = root_.string();
@@ -222,6 +223,18 @@ namespace
             // the same in the handler of a statement, which has names of its own
             "loop repeat number j = 1 ~ 2 do:\n    print(1 / 0) or_else do:\n        loop repeat number i = 1 ~ 3 do:\n            if i > 1 do: print(late) end\n"
             "            number late = i\n        end\n    end\nend\n",
+            // Where a handler or a `with` block may have declared a name of its own, the name can still be the one outside:
+            // behind a branch that was not taken, on the first pass of a loop, after a loop over nothing
+            "if true do: list xs = [1] end\nprint(1 / 0) or_else do:\n    if false do: number xs = 5 end\n    add 2 to xs\nend\nprint(xs)\n",
+            "if true do: list xs = [1] end\nprint(1 / 0) or_else do:\n    loop repeat number i = 1 ~ 1 do:\n        add 2 to xs\n        number xs = 5\n    end\nend\n"
+            "print(xs)\n",
+            "if true do: list xs = [1] end\nprint(1 / 0) or_else do:\n    loop each number xs in [] do: end\n    add 2 to xs\nend\nprint(xs)\n",
+            "func f(boolean b) do:\n    if true do: list v = [1] end\n    print(1 / 0) or_else do:\n        if b do: str v = \"a\" end\n        add 2 to v\n        return v\n    end\nend\n"
+            "print(f(false))\n",
+            "if true do: constant list KA = [1] end\nprint(1 / 0) or_else do:\n    loop repeat number i = 1 ~ 1 do:\n        print(KA[1])\n        constant number KA = 5\n    end\nend\n",
+            // or a member of the object
+            "class P do: list n = [] end\nP p = P()\nwith p do:\n    if false do: number n = 1 end\n    add 2 to n\n    print(n)\nend\n",
+            "class P do: list n = [] end\nP p = P()\nwith p do:\n    loop repeat number i = 1 ~ 1 do:\n        add 2 to n\n        number n = 1\n    end\nend\nprint(p.n)\n",
             // a bridge that a handler or a `with` block makes is there for the rest of the call
             "class O do: end\nnumber g = 1\nnumber h = 2\nfunc f() do:\n    print(1 / 0) or_else do: global g end\n    with O() do: global h end\n    return g + h\nend\nprint(f())\n",
             // and a name that the handler declares after it is another variable
@@ -293,6 +306,11 @@ namespace
             {"E4-001", "func f() do:\n    global nowhere\n    return nowhere\nend\nf()\n"},
             {"E4-001", "add 1 to nothing\n"},
             {"E4-002", "no_such(1)\n"},
+            // what a handler, or a branch or a loop in it, has certainly declared
+            {"E4-020", "print(1 / 0) or_else do:\n    number n = 1\n    n = \"a\"\nend\n"},
+            {"E4-020", "if true do: str n = \"a\" end\nprint(1 / 0) or_else do:\n    if true do:\n        number n = 1\n        n = \"a\"\n    end\nend\n"},
+            {"E4-020", "print(1 / 0) or_else do:\n    loop each any x in [1] do:\n        number n = 1\n        n = \"a\"\n    end\nend\n"},
+            {"E4-001", "print(1 / 0) or_else do:\n    print(n)\n    number n = 1\nend\n"},
             {"E4-002", "print(math_sqrt(4))\n"},
             {"E4-002", "number f = 1\nf()\n"},
             {"E4-003", "constant number X = 1\nX = 2\n"},
@@ -444,6 +462,7 @@ namespace
         expect(codeOf(runAll({"use shapes from .\nprint(nowhere())\n"}, true)) == "E4-002", "a name that no module declared");
         expect(runAll({"func answer(number n) do: return n end\nuse calls_back from .\nprint(ask())\n"}, true).success, "a module's functions may use names that come later");
         expect(runAll({"str unit = \"a\"\nuse number_unit from .\nprint(unit + 1)\n"}, true).success, "a module's variable takes the place of the program's");
+        expect(runAll({"use shapes from .\nprint(1 / 0) or_else do:\n    print(unit)\n    number unit = 5\nend\n"}, true).success, "a handler can use it before it declares one of that name");
         expect(runAll({"func f() do:\n    use shapes from .\n    print(unit, area(2))\nend\nf()\nprint(area(3))\n"}, true).success, "a function that loads a module");
         const cuff::Engine::Outcome wrong = runAll({"use wrong from .\n"}, true);
         expect(refused(wrong) && wrong.error.find("in './wrong.cuff' at line 3") != std::string::npos, "a module is checked before its code runs: " + wrong.error);
@@ -464,7 +483,7 @@ namespace
 
 int main()
 {
-    folder = (std::filesystem::temp_directory_path() / "cuff_check_modules").string();
+    folder = tempFolder("cuff_check_modules").string();
     std::filesystem::create_directories(folder);
     std::ostringstream printed; // what print and its like write
     std::streambuf *const out = std::cout.rdbuf(printed.rdbuf());

@@ -4,6 +4,7 @@
 Every statement of a program made here is reached when it runs, and none is guarded. So a program that the check refuses
 (`cuffc --check`) has to fail when it runs without the check (`--no-check`): one that does not is a mistake of the check, and
 the script fails. Mistakes of a type that only the run found are counted, not failures: the check reports what is certain.
+A program that runs has to reach its last line, and an engine that refuses none of many programs fails too: it did not look.
 
     python3 tests/check_fuzz.py [cuffc] [--seed N] [--count N] [--jobs N]
 """
@@ -231,7 +232,10 @@ OF_TYPES = {"E4-001", "E4-002", "E4-003", "E4-005", "E4-010", "E4-019", "E4-020"
 def run(cuffc, option, text):
     done = subprocess.run([cuffc, option, "--max-steps", "100000", "-"], input=text.encode(), capture_output=True, timeout=60)
     errors = done.stderr.decode("utf-8", "replace").replace("\r", "")
-    return done.returncode, errors
+    status = done.returncode
+    if status == 0 and option == "--no-check" and done.stdout.split()[-1:] != [b"done"]:
+        status = "0 before the last line"
+    return status, errors
 
 
 def main():
@@ -245,7 +249,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     def one(seed):
-        text = program(seed)
+        text = program(seed) + 'print("done")\n'
         checked, report = run(args.cuffc, "--check", text)
         ran, errors = run(args.cuffc, "--no-check", text)
         return seed, text, checked, report, ran, errors
@@ -256,9 +260,9 @@ def main():
         for seed, text, checked, report, ran, errors in pool.map(one, range(args.seed, args.seed + args.count)):
             found, code = CODE.findall(report), (CODE.findall(errors) or [""])[0]
             tail = text[len(PRELUDE):]
-            if checked not in (0, 1) or ran not in (0, 1) or "E2-" in report or "E9-" in report + errors:
+            if checked not in (0, 1) or ran not in (0, 1) or bool(found) != (checked == 1) or "E2-" in report or "E9-" in report + errors:
                 bad += 1
-                print("seed %d: exit %d with the check, %d without\n%s%s%s" % (seed, checked, ran, tail, report, errors))
+                print("seed %d: exit %s with the check, %s without\n%s%s%s" % (seed, checked, ran, tail, report, errors))
             elif found and ran == 0:
                 bad += 1
                 print("seed %d: refused, and runs\n%s%s\n" % (seed, tail, report))
@@ -276,6 +280,9 @@ def main():
     for what, count in tally.most_common():
         print("%6d  %s" % (count, what))
     print("check_fuzz: %d programs, %d mistakes of the check" % (args.count, bad))
+    if args.count >= 200 and not tally["refused, and fails as reported"]:
+        print("the check refused none of them")
+        return 1
     return 1 if bad else 0
 
 

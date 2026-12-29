@@ -53,6 +53,10 @@ make                  # cuffc, the script runner
 ./formatter/build.sh  # formatter/cufffmt, the formatter
 ```
 
+The programs for Linux on the [releases page](https://github.com/cuffscript/cuffscript/releases) are built on a recent Ubuntu, and need the C library 2.38 and the C++ library of GCC 14 or later: Ubuntu 24.04, Debian 13 and Fedora 40 have them. On an older system they end with
+a message such as `version 'GLIBC_2.38' not found`; build the programs there as above, which takes a minute or two and nothing but a compiler for C++17.
+The IDE for Linux needs the C library 2.42, which Ubuntu 26.04 has. Anywhere else it runs [from its source](ide.md) with Python and Tk.
+
 ## macOS
 
 The Command Line Tools provide Apple Clang and `make`:

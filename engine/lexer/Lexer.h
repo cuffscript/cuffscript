@@ -2,6 +2,7 @@
 
 #include "../common/Token.h"
 #include "../common/CuffError.h"
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -13,51 +14,9 @@ namespace cuff
 
     inline const std::unordered_map<std::string, TokenType> &keywordMap()
     {
-        static const std::unordered_map<std::string, TokenType> m = {
-            {"constant", TokenType::CONSTANT},
-            {"global", TokenType::GLOBAL},
-            {"add", TokenType::ADD},
-            {"remove", TokenType::REMOVE},
-            {"if", TokenType::IF},
-            {"else", TokenType::ELSE},
-            {"loop", TokenType::LOOP},
-            {"repeat", TokenType::REPEAT},
-            {"while", TokenType::WHILE},
-            {"each", TokenType::EACH},
-            {"stop", TokenType::STOP},
-            {"skip", TokenType::SKIP},
-            {"return", TokenType::RETURN},
-            {"fail", TokenType::FAIL},
-            {"await", TokenType::AWAIT},
-            {"use", TokenType::USE},
-            {"from", TokenType::FROM},
-            {"in", TokenType::KW_IN},
-            {"to", TokenType::TO},
-            {"at", TokenType::AT},
-            {"do", TokenType::DO},
-            {"end", TokenType::END},
-            {"note", TokenType::NOTE},
-            {"endnote", TokenType::ENDNOTE},
-            {"func", TokenType::FUNCTION},
-            {"class", TokenType::CLASS},
-            {"extends", TokenType::EXTENDS},
-            {"with", TokenType::WITH},
-            {"async", TokenType::ASYNC},
-            {"pure", TokenType::PURE},
-            {"private", TokenType::PRIVATE},
-            {"or_else", TokenType::OR_ELSE},
-            {"self", TokenType::SELF},
-            {"super", TokenType::SUPER},
-            {"is", TokenType::IS},
-            {"matches", TokenType::MATCHES},
-            {"isa", TokenType::ISA},
-            {"not", TokenType::NOT},
-            {"and", TokenType::AND},
-            {"or", TokenType::OR},
-            {"true", TokenType::KW_TRUE},
-            {"false", TokenType::KW_FALSE},
-            {"empty", TokenType::EMPTY},
-        };
+#define CUFF_WORD_ENTRY(name, text) {text, TokenType::name},
+        static const std::unordered_map<std::string, TokenType> m = {CUFF_RESERVED_WORDS(CUFF_WORD_ENTRY)};
+#undef CUFF_WORD_ENTRY
         return m;
     }
 
@@ -67,8 +26,10 @@ namespace cuff
         static TokenType classify(const std::string &word)
         {
             // Most words are names, and most names show at a glance that they are no reserved word.
-            constexpr size_t kLongest = 8;
-            if (word.size() < 2 || word.size() > kLongest || word[0] < 'a' || word[0] > 'x')
+#define CUFF_WORD_LENGTH(name, text) sizeof(text) - 1,
+            constexpr size_t kLongest = std::max({CUFF_RESERVED_WORDS(CUFF_WORD_LENGTH) size_t(0)});
+#undef CUFF_WORD_LENGTH
+            if (word.size() < 2 || word.size() > kLongest || word[0] < 'a' || word[0] > 'z')
                 return TokenType::IDENTIFIER;
             const auto &m = keywordMap();
             auto it = m.find(word);

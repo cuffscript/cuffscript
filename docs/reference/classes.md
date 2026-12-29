@@ -422,7 +422,7 @@ hello Ann / nobody here
 still E4-006
 ```
 
-A statement has one handler. To treat several kinds in one place, catch `Error` and test with `isa`, or compare `code`. `fail err` inside a handler raises the error again, and an error object keeps its class on the way. A handler is one block for the one statement before it; for more than one statement, put them in a function and protect the call.
+A statement has one handler. To treat several kinds in one place, catch `Error` and test with `isa`, or compare `code`. `fail err` inside a handler raises the error again: an error object keeps its class, its fields and the place where it was raised first. A handler is one block for the one statement before it; for more than one statement, put them in a function and protect the call.
 
 ## Errors and limits
 

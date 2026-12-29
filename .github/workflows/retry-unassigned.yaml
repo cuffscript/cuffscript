@@ -75,7 +75,9 @@ jobs:
                                 if not worth_starting(run, ATTEMPTS):
                                     return
                                 time.sleep(600)
-                                api(f"/{run_id}/rerun-failed-jobs", "POST")
+                                # Somebody may have started them by hand in the meantime.
+                                if api(f"/{run_id}")["run_attempt"] == run["run_attempt"]:
+                                    api(f"/{run_id}/rerun-failed-jobs", "POST")
                             time.sleep(60)
 
                     def look_for_runs_of_the_bot():

@@ -170,7 +170,7 @@ reproduce, and codes that nothing in an ordinary program raises, are described a
 
 ### Syntax
 
-**E2-001.** The program is not valid CuffScript. The message says what was expected and the caret shows where the parser gave up. The usual causes are a declaration or an assignment that is not written `TYPE NAME = value` or `NAME = value` (the old `set`, `change` and `to` forms get a hint that says what to write), a block with no `end`, a body that is not indented, a missing `do:`, a space before a colon, a string with no closing quote and a stray character. Put the first error right and run again: later errors are often caused by the first.
+**E2-001.** The program is not valid CuffScript. The message says what was expected and the caret shows where the parser gave up. The usual causes are a declaration or an assignment that is not written `TYPE NAME = value` or `NAME = value` (the old `set`, `change` and `to` forms get a hint that says what to write), a block with no `end`, a body that is not indented, a missing `do:`, a space before a colon, a string with no closing quote and a stray character. A character that looks like a space and is another one, as text copied from a web page can have it, is named by its number (`Unexpected character U+00A0`). Put the first error right and run again: later errors are often caused by the first.
 
 ```cuff error E2-001
 number x
@@ -411,7 +411,7 @@ use DLC:network
 print(network_get("ftp://example.com"))
 ```
 
-**E4-029.** A `pure` function called a function of the program that is not `pure`. Mark the called function `pure` too, or do not use `pure` here. Library functions may be called freely.
+**E4-029.** A `pure` function called a function of the program that is not `pure`, or made an object of a class whose `init` is not. Mark the called function `pure` too, make the object outside, or do not use `pure` here. Library functions may be called freely, and errors may be made and raised.
 
 ```cuff error E4-029
 func helper() do:

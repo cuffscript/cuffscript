@@ -294,7 +294,8 @@ namespace cuff::bc
         // A pass over finished code. For each register it works out what any instruction of the code can put there, without
         // regard to the order, and an instruction whose operands can only be numbers becomes its `N` form, which does not ask.
         // Until something is written to it, a register holds what earlier calls left: never something counted, since a call
-        // lets go of that when it returns.
+        // lets go of that when it returns. The first one can hold the value of the call before, which nobody used; the first
+        // instruction that writes to it is never an `N` form, as its left operand would have to be in the register already.
         class RegisterKinds
         {
         public:

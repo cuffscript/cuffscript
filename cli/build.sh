@@ -24,6 +24,12 @@ for dlc in ${EXCLUDE_DLC:-}; do
     esac
 done
 
-"$CXX" -std=c++17 -Wall -Wextra -O2 ${DLC_FLAGS[@]+"${DLC_FLAGS[@]}"} -o cuffsh main.cpp
+LDFLAGS=()
+if [ "$(uname -s)" != Darwin ]; then # Apple's linker ignores -s with a warning
+    LDFLAGS=(-s)
+fi
+
+# The flags of cuffc (Makefile), so that a program runs as fast in the shell as it does by itself.
+"$CXX" -std=c++17 -Wall -Wextra -O3 -flto -DNDEBUG ${DLC_FLAGS[@]+"${DLC_FLAGS[@]}"} -o cuffsh main.cpp ${LDFLAGS[@]+"${LDFLAGS[@]}"}
 
 echo "Built cli/cuffsh"

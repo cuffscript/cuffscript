@@ -28,6 +28,7 @@ run_suite() {
     status=$?
     failures=$(printf '%s\n' "$out" | grep -E '^(FAIL|--- trial)' || true)
     [ -n "$failures" ] && printf '%s\n' "$failures"
+    printf '%s\n' "$out" | grep -E '^SKIP' || true
     if [ "$status" -ne 0 ] && [ -z "$failures" ]; then
         printf '%s\n' "$out" | tail -15
     else

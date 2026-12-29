@@ -736,7 +736,7 @@ namespace cuff
                    "        self.message = message\n"
                    "    end\n"
                    "\n"
-                   "    func to_str() do:\n"
+                   "    pure func to_str() do:\n"
                    "        return f\"[{self.code}] {self.message}\"\n"
                    "    end\n"
                    "end\n";
@@ -1527,7 +1527,7 @@ namespace cuff
         {
             if (const Signature *s = signatureOf(name.c_str()); s && dlcInBuild(s->library))
                 return needsLibrary(s->library);
-            if (const char *word = hintForWord(name))
+            if (const char *word = name == "double" ? nullptr : hintForWord(name)) // a likely name for a function
                 return word;
             std::string like;
             for (const Signature &s : kSignatures)
@@ -1953,6 +1953,17 @@ namespace cuff
             throw CuffRuntimeError(ErrorCode::PureFunctionImpureCall,
                                    "a pure function cannot call non-pure function '" + calleeName + "'", loc,
                                    "mark '" + calleeName + "' as pure, or remove 'pure' from the caller");
+        }
+
+        // Making an Error changes nothing that was there before, although its `init` sets a field: `fail Error("x")` is
+        // what `fail "x"` does.
+        static bool isPureInit(const ClassInfo::Method &init) { return init.decl->isPure || init.owner->isBuiltin; }
+
+        [[noreturn]] CUFF_COLD static void throwPureInit(const ClassInfo &cls, const SourceLocation &loc)
+        {
+            throw CuffRuntimeError(ErrorCode::PureFunctionImpureCall,
+                                   "a pure function cannot make a '" + cls.name + "': the init of the class is not pure", loc,
+                                   "make the object outside, or remove 'pure' from the caller");
         }
 
         [[noreturn]] CUFF_COLD static void throwMethodNeedsLibrary(const Value &receiver, const std::string &name,
@@ -2715,14 +2726,18 @@ namespace cuff
             const std::string hint = displayText(o.fields[errHintIdx_]);
             const std::string code = displayText(o.fields[errCodeIdx_]);
 
-            // An error that was caught and is raised again unchanged is the original error.
+            const std::string shown = o.cls.get() == errorClass_.get() ? message : o.cls->name + ": " + message;
+
+            // An error that was caught and is raised again unchanged is the original error. Its backtrace goes on from where
+            // it was caught, through the `fail` that raises it again.
             if (o.origin)
             {
                 const CuffError &original = *static_cast<const CuffError *>(o.origin.get());
-                if (original.message == message && original.hint == hint && errorCodeTag(original.code) == code)
+                const bool own = original.code == ErrorCode::ProgramError; // raised by `fail`, which shows the class
+                if (original.message == (own ? shown : message) && original.hint == hint && (own || errorCodeTag(original.code) == code))
                 {
-                    // Its backtrace goes on from where it was caught, through the `fail` that raises it again.
-                    CuffError again(original);
+                    ProgramError again(shown, f.loc, std::move(error), hint);
+                    static_cast<CuffError &>(again) = original;
                     again.traceAt = f.loc;
                     again.traceHasAt = true;
                     throw again;
@@ -2736,7 +2751,6 @@ namespace cuff
                 o.fields[errLineIdx_] = Value::makeNumber(f.loc.line);
                 o.fields[errColumnIdx_] = Value::makeNumber(f.loc.column);
             }
-            const std::string shown = o.cls.get() == errorClass_.get() ? message : o.cls->name + ": " + message;
             throw ProgramError(shown, f.loc, std::move(error), hint);
         }
 
@@ -3048,15 +3062,19 @@ namespace cuff
             }
         }
 
-        // An error that the program raised with `fail` hands its own object to `or_else`: that object gets the
-        // backtrace too, when it is an Error (every object `fail` accepts is).
+        // An error that was raised with `fail` hands its own object to `or_else`: that object gets the
+        // backtrace too, when it is an Error (every object `fail` accepts is), and what a second `fail` needs to raise the
+        // same error: a copy without the object, which would hold itself.
         void setRaisedTrace(Value &v, const CuffError &e)
         {
             if (!dynamic_cast<const ProgramError *>(&e) || !v.isObject())
                 return;
             ObjectData &o = *v.asObject();
             if (o.cls->isSubclassOf(errorClass_.get()) && errTraceIdx_ < o.fields.size())
+            {
                 o.fields[errTraceIdx_] = traceValue(e);
+                o.origin = std::make_shared<CuffError>(e);
+            }
         }
 
         // ---- calls -------------------------------------------------------------------------------------------------
@@ -3172,7 +3190,8 @@ namespace cuff
             if (CUFF_UNLIKELY(base + p->numCells > segEnd_))
                 regs = startSegment(base, p->paramBase + argc, p->numCells);
 #ifdef CUFF_VM_CHECK
-            for (uint32_t k = p->paramBase + argc; k < p->numCells; ++k)
+            // The first register is the one that the call gives its value in, and can still hold what the last call there gave.
+            for (uint32_t k = std::max(p->paramBase + argc, 1u); k < p->numCells; ++k)
                 if (!regs[k].v.isPlain())
                     throw InternalEngineError("a call began with a counted value in a register", loc());
 #endif
@@ -3741,8 +3760,8 @@ namespace cuff
             const FunctionDecl &decl = *init->decl;
             if (decl.isPrivate && init->owner != fr.owner)
                 throwPrivate(*init->owner, "init", "constructor", at());
-            if (fr.flags.isPure && !decl.isPure)
-                throwPureImpureCall(cls.name, at());
+            if (fr.flags.isPure && !isPureInit(*init))
+                throwPureInit(cls, at());
             Proto *p = rt.init;
             if (CUFF_UNLIKELY(!p || !p->ready))
                 p = rt.init = protoOf(decl);
@@ -3772,7 +3791,21 @@ namespace cuff
             const uint32_t argc = static_cast<uint32_t>(ins.b);
             for (uint32_t k = argc; k > 0; --k)
                 args[k].v.take(args[k - 1].v);
-            return instantiate(fr, ins, classById_[static_cast<size_t>(ins.c)], args, argc, &args->v);
+            // An error leaves the arguments where they were moved to, in registers that the compiler may know to hold numbers
+            // only (RegisterKinds): what is there would be written over without being let go of.
+            struct Moved
+            {
+                Reg *args;
+                uint32_t count;
+                ~Moved()
+                {
+                    for (; count > 0; --count)
+                        args[count].v.clear();
+                }
+            } moved{args, argc};
+            const bool entered = instantiate(fr, ins, classById_[static_cast<size_t>(ins.c)], args, argc, &args->v);
+            moved.count = 0;
+            return entered;
         }
 
         // Calls a function from the engine itself (an object's `to_str`, a call a host asked for) and runs it to its end.

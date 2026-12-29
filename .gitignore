@@ -13,6 +13,7 @@ cufffmt
 __pycache__/
 testfile.cuff
 fuzz-failures/
+reference-failures/
 
 *.log
 .DS_Store

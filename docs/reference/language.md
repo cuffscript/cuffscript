@@ -803,6 +803,7 @@ cannot touch global state:
 - Calling a user function that is not itself `pure` raises `PureFunctionImpureCall` (`E4-029`). A pure
   function may call itself and other pure functions.
 - A pure method may read the fields of `self` and call other pure methods, but changing a field raises `PureFunctionFieldWrite` (`E4-041`).
+- It can make an object of a class without an `init`, and it can raise an error in both ways, `fail "text"` and `fail Error("text")`. An `init` of the program's own that is not `pure` is `E4-029`, like any other function.
 
 The second rule is what keeps a pure function pure: otherwise a pure function could reach a global by
 calling an ordinary helper. To lift these restrictions, remove the `pure` keyword.
@@ -955,7 +956,7 @@ around that `await` catches it (section 6.5).
 
 `or_else as [type] [name] do:` runs the handler with the error in a variable. The type says which errors it takes: `Error`, `object` and `any` take every error, and a class that extends `Error` takes those of that class and its children. An error it does not take goes on to the next `or_else` around it, or out of the function. Every error a handler can catch arrives as an object of the built-in class `Error`, with the fields `message`, `code`, `line`, `column`, `hint` and `backtrace` (the calls it came out of: see [backtraces](../guide/errors-and-debugging.md#backtraces)).
 
-`fail [value]` raises an error from the program. The value is an `Error` object, or a string, which becomes `Error(string)`; its code is `E7-001`. A class of your own may extend `Error` to carry more. Inside a handler, `fail [name]` raises the same error again.
+`fail [value]` raises an error from the program. The value is an `Error` object, or a string, which becomes `Error(string)`; its code is `E7-001`. A class of your own may extend `Error` to carry more. Inside a handler, `fail [name]` raises the same error again: the same object, reported where it was raised first and with every call it has come through. Once its message has been changed, it is reported as a new error at the `fail`.
 
 ```cuff
 func divide(number a, number b) do:
