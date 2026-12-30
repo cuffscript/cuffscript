@@ -1,5 +1,68 @@
 ## v7.0.1 - 2026-12-30
 
+## v7.0.1 - 2026-12-30
+
+## Description
+
+This version corrects mistakes. The check before a run kept some working programs from starting, an error that was raised again lost the place it came from, and a loop could lose memory. The answers to mistakes in the syntax are clearer, the IDE has seven faults less, and tests that could not fail do their work. The language is that of 7.0.0, and no program has to be changed.
+
+- **Fixed: the check refused programs that work.** A handler (`or_else do:`) or a `with` block has names of its own, and may declare one that a variable outside, or a member of the object, has as well.
+    - When that declaration stood behind an `if`, in a loop or further down, the check took every use of the name for the new variable, and reported mistakes that do not happen, such as `'add ... to' requires a list, got number`. It now says nothing where the name can still mean the one outside.
+    - A handler that uses a variable of a module and later declares one of that name was refused as well.
+    - What the check finds elsewhere is the same, and `--no-check` is not needed for such programs any more.
+- **Fixed: `fail err` lost the place of an error that the program had raised itself.** An error raised with `fail "text"` or `fail Kind(...)`, caught, and raised again was reported at the second `fail`, and the calls it came out of were gone. It is reported where it was raised first, with every call, as an error of the engine already was:
+
+    ```text
+    ERROR: [E7-001] Program Error at line 2, column 5
+      |
+    2 |     fail "no file " + name
+      |     ^^^^ no file a.txt
+
+      in load, called from:
+        line 4: load("a.txt") or_else as Error err do:
+        line 6: fail err
+    ```
+
+    - 7.0.0 gave line 6 and nothing else, while `err.line` said 2. Now the two agree.
+    - The handler of an outer call receives the same object again, also for an error of the engine such as `1 / 0`, where it was a copy.
+    - An error whose message a handler has changed is a new one, reported at the `fail`, as before.
+- **Fixed: a loop could lose memory.** Making an object with the wrong arguments, caught by an `or_else` in a loop, left an argument behind that was never freed. A program that did so 300,000 times took 28 MB, and takes 7.
+- **Fixed: a `pure` function could not raise `Error("text")`,** nor an error of a class that extends `Error`, though `fail "text"` was allowed, which is the same. For a class whose own `init` is not pure, the message says that, and no longer suggests to mark the class as pure, which is not possible.
+- **Fixed: `file_read` gave nothing for the files of a Linux system.** What is in `/proc` came back as an empty text, and what is in `/sys`, such as the temperature of a Raspberry Pi, as `empty`, since the system states another size for such a file than it has. A file is read to its end. The limit for the size of a text holds for what is read, also while another program writes to the file.
+- **Better answers to mistakes in the syntax.** Each of these was reported before too, but with a message about something else, or at another place:
+    - one `end` too many, an `else` after the `end` of its `if`, an `or_else` on a line of its own, and a second `or_else` for one statement;
+    - a comment that is never closed, now reported where it begins, and a quote or a bracket that is missing further up. A bracket left open in front of a `print` was answered with the hint to write `print` with brackets;
+    - a reserved word as the name of a parameter or a field (`number end = 1` in a class), and `x in xs` as a condition;
+    - curved quotes, names in other letters than the English ones, and the spaces that come along when text is copied from a web page or typed with an input method for Korean or Japanese. They look like nothing, so the message names them: `Unexpected character U+00A0`.
+- **Smaller: `cuffsh` for Windows has 2.4 MB instead of 5.3,** and for Linux 1.5 instead of 1.7. The shell is built with the flags of `cuffc`, and programs run as fast in it.
+- **Fixed in the IDE:**
+    - A file was opened with the cursor at its end, while the status bar said line 1.
+    - The red number of an empty line stayed after its problem was gone.
+    - Adding a library put the `use` into the handler of a `use ... or_else do:` above it.
+    - Enter over a selection took the indentation of the last line of the selection, not of the first.
+    - Backspace in an indentation goes back to the level before, and not always four spaces.
+    - Lines of a program's own output such as `3 | text` looked like links to a line.
+    - A file with both kinds of line ends was saved with those of Windows throughout. It is saved with the kind that most of its lines have.
+- **New in the tests: a second interpreter.** `tests/reference_fuzz.py` runs random programs with `cuffc` and with an interpreter of 1,100 lines of Python that was written from the language reference alone, and wants the same output and the same error at the same line. Until now every random test compared the engine with itself. It found most of the faults above, and runs in CI and in `run_all_tests`.
+- **Fixed in the tests: some could not fail.**
+    - `depth.py`, `check_fuzz.py` and `fuzz.py` passed with an engine that does nothing.
+    - A case without a file of its expected output passed. An error code counted wherever it stood in the output, and has to be that of the first error, with the exit status 1. The runner for Windows did not tell capital letters from small ones.
+    - Three tests failed for another reason than the one they were named after.
+    - The tests of the shell compare `cuffsh` with `cuffc` on every script on Linux and macOS too, with the exit status. The tests of the IDE count an error in the window as a failure.
+    - The workflow that starts jobs again which got no machine failed itself when somebody had started them by hand.
+- **Faster: the test suite** takes less than half the time, since four unit tests are compiled at once (`UNIT_JOBS`). The checking build (`CUFF_VM_CHECK`) also stops when a value is written over that still has to be let go of.
+- **For contributors:** the signs and the reserved words are two lists in `common/Token.h`, from which the tokens, their names and the table of the lexer are made; a new word was written in three places before. A command-line flag of the engine is one entry of `engineOptionList` with its name, its value, its help and what it does. A whole number is read by one function (`numtext::readCount`) in the flags, in the port of an address, in `DLC:pack` and in the shell.
+- **Documentation.** The installation guide says which Linux systems the released programs need: Ubuntu 24.04, Debian 13, Fedora 40 or later. The limitations say that Windows paths of more than 260 characters are not opened. The language reference, the pages on classes, errors and `DLC:filesystem`, the internals of the check and the testing guide follow the changes. Design notes, item 101.
+- **Checked:**
+    - The whole suite (704 tests) on Windows with GCC, on Linux with GCC and Clang and on Linux on ARM64, under AddressSanitizer and UndefinedBehaviorSanitizer with `CUFF_VM_CHECK`, looking for cycles at nearly every step, on the machine's other routes, for processors with fused multiply-add, without the libraries that can be left out, and on macOS in CI. The cases also with Visual C++ (C++17 and C++20), on 32-bit Windows and Linux and with musl, and on the WebAssembly module.
+    - More than 40,000 random programs against the second interpreter: no difference. 40,000 damaged programs under the sanitizers: every report names a place in the text. 13,500 programs given to one engine in pieces, and 4,000 with their classes and functions in modules: the same as in one piece. 10,000 programs whose statements run again and again: none keeps more memory. 180,000 damaged JSON, CSV and number texts: read or refused as Python does.
+    - Programs take the time they took in 7.0.0; only to catch an error that was raised with `fail` takes 0.4 microseconds more. The IDE with 15,000 random edits: undo, redo, colours, line numbers and the position are right after each.
+- **Not checked:** running on Android and ARM Windows.
+
+---
+
+## v7.0.1 - 2026-12-30
+
 ## Description
 
 This version corrects mistakes. The check before a run kept some working programs from starting, an error that was raised again lost the place it came from, and a loop could lose memory. The answers to mistakes in the syntax are clearer, the IDE has seven faults less, and tests that could not fail do their work. The language is that of 7.0.0, and no program has to be changed.
