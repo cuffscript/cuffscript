@@ -1,0 +1,151 @@
+note:
+    A mountain landscape, drawn pixel by pixel and written as a BMP file.
+
+      cuffc 21_landscape.cuff                             a small one, removed again at the end
+      cuffc 21_landscape.cuff sunset.bmp                  1920 x 1080 pixels, next to this script
+      cuffc 21_landscape.cuff other.bmp 2560 1440 12      another size, and the landscape number 12
+endnote
+
+use DLC:filesystem, DLC:math, DLC:pack, DLC:random
+
+note: a colour is a list of red, green and blue, each from 0 to 255
+pure func list mix(list a, list b, number t) do:
+    return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t]
+end
+
+class Mountain do:
+    list color = []
+    list ridge = []  note: for each column, the row where the ground begins
+
+    note: random points joined by smooth curves, and on them the same again, half as wide and half as high
+    func init(list color, number width, number base, number size, number wave) do:
+        self.color = color
+        loop repeat number x = 1 ~ width do:
+            add base to self.ridge
+        end
+        loop while wave > 3 do:
+            list points = []
+            loop repeat number i = 1 ~ math_ceil(width / wave) + 2 do:
+                add random_float() - 0.5 to points
+            end
+            loop repeat number x = 1 ~ width do:
+                number left = math_floor((x - 1) / wave)
+                number t = (x - 1) / wave - left
+                t = t * t * (3 - 2 * t)
+                self.ridge[x] = self.ridge[x] + size * (points[left + 1] * (1 - t) + points[left + 2] * t)
+            end
+            wave = wave / 2
+            size = size / 2
+        end
+    end
+
+    note: a tree is a peak on the ridge, with a jagged edge
+    func plant(number tallest) do:
+        list ground = copy(self.ridge)
+        number width = length(ground)
+        number x = 1
+        loop while x <= width do:
+            number middle = math_floor(x)
+            number tall = tallest * (0.45 + 0.55 * random_float())
+            number half = tall / 5
+            loop repeat number i = math_max(1, math_ceil(middle - half)) ~ math_min(width, math_floor(middle + half)) do:
+                number side = math_abs(i - middle) / half
+                number edge = ground[middle] - tall * (1 - side) + tall * 0.07 * (side * 6 % 1)
+                self.ridge[i] = math_min(self.ridge[i], edge)
+            end
+            x = x + tallest * (0.08 + 0.3 * random_float())
+        end
+    end
+end
+
+func draw(str path, number width, number height, number seed) do:
+    random_seed(seed)
+    list zenith = [38, 28, 84]
+    list middle = [196, 74, 104]
+    list horizon = [255, 186, 112]
+    list light = [255, 226, 168]
+    number sun_x = width * 0.64
+    number sun_y = height * 0.5
+    number sun_size = height * 0.045
+
+    note: from the farthest, which is pale, to the nearest, which is dark and has a forest on it
+    list mountains = []
+    loop repeat number i = 0 ~ 5 do:
+        number near = i / 5
+        list color = mix([190, 96, 112], [20, 12, 34], math_pow(near, 0.8))
+        add Mountain(color, width, height * (0.56 + 0.32 * near), height * (0.3 - 0.12 * near), width * (0.24 + 0.1 * near)) to mountains
+    end
+    mountains[5].plant(height * 0.05)
+    mountains[6].plant(height * 0.12)
+
+    note: every value gets a random fraction before it is rounded down, so that the sky shows no stripes
+    list grain = []
+    loop repeat number i = 1 ~ 4099 do:
+        add random_float() to grain
+    end
+    number g = 0
+
+    note: 20_bmp_image.cuff explains the format: headers, then the rows from the bottom up, each pixel as blue, green, red
+    list row_format = []
+    loop repeat number i = 1 ~ width * 3 do:
+        add "u8" to row_format
+    end
+    if width % 4 > 0 do:
+        add f"pad{width % 4}" to row_format
+    end
+    number size = pack_size(row_format) * height
+    str data = pack_encode(["bytes2", "u32le", "pad4", "u32le"], ["BM", 54 + size, 54])
+    data = data + pack_encode(["u32le", "i32le", "i32le", "u16le", "u16le", "pad4", "u32le", "pad16"], [40, width, height, 1, 24, size])
+
+    loop repeat number y = height ~ 1 do:
+        number down = math_min(1, y / height / 0.72)
+        list sky = mix(zenith, middle, math_min(1, down * 2))
+        if down > 0.5 do:
+            sky = mix(middle, horizon, down * 2 - 1)
+        end
+        list row = []
+        loop repeat number x = 1 ~ width do:
+            number far = math_pow(x - sun_x, 2) + math_pow(y - sun_y, 2)
+            number shine = 0.75 / (1 + far / math_pow(height * 0.2, 2))
+            if far < math_pow(sun_size + 1, 2) do:
+                shine = math_max(shine, math_min(1, sun_size + 1 - math_sqrt(far)))
+            end
+            list color = mix(sky, light, shine)
+            note: each mountain covers what is behind it; a pixel that the ridge crosses is covered in part
+            loop each Mountain mountain in mountains do:
+                number cover = y - mountain.ridge[x]
+                if cover >= 1 do:
+                    color = mountain.color
+                else if cover > 0 do:
+                    color = mix(color, mountain.color, cover)
+                end
+            end
+            g = g % length(grain) + 1
+            add math_min(255, math_floor(color[3] + grain[g])) to row
+            add math_min(255, math_floor(color[2] + grain[g])) to row
+            add math_min(255, math_floor(color[1] + grain[g])) to row
+        end
+        data = data + pack_encode(row_format, row)
+    end
+
+    if !file_write(path, data) do:
+        fail f"cannot write {path}"
+    end
+    print(f"{path}: {width} x {height} pixels, {file_size(path)} bytes")
+end
+
+list words = args()
+if length(words) is 0 do:
+    str path = "_example_landscape.bmp"
+    draw(path, 160, 90, 7)
+    print(file_remove(path), file_exist(path))
+else do:
+    note: what is not given on the command line keeps its value from here
+    list numbers = [1920, 1080, 7]
+    loop repeat number i = 1 ~ 3 do:
+        if length(words) > i do:
+            numbers[i] = to_number(words[i + 1])
+        end
+    end
+    draw(words[1], numbers[1], numbers[2], numbers[3])
+end

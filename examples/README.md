@@ -1,6 +1,6 @@
 # Example programs
 
-The numbered programs teach the language in order, one subject at a time; the last five are small programs of the kind people write. Each has an `.expected` file with its output, and the test suite runs them and compares.
+The numbered programs teach the language in order, one subject at a time; the last six are small programs of the kind people write. Each has an `.expected` file with its output, and the test suite runs them and compares.
 
 | File | What it shows |
 | :--- | :--- |
@@ -24,16 +24,18 @@ The numbered programs teach the language in order, one subject at a time; the la
 | `18_bank_account.cuff` | Errors raised by methods, an error class with its own field, `private` methods, and `or_else as` with `isa` |
 | `19_log_summary.cuff` | Log lines read with a named-capture pattern, counted by level and user in maps; lines that do not fit are skipped |
 | `20_bmp_image.cuff` | A small picture written as a BMP file with `DLC:pack` (little-endian headers, rows padded to four bytes) and its header read back from the file's bytes |
+| `21_landscape.cuff` | A mountain landscape at sunset, drawn pixel by pixel: a class for the mountains, repeatable random numbers, and arguments of the command line for the file, the size and the landscape |
 | [`embedding/`](embedding/README.md) | A complete C++ program that hosts the engine |
 
-`15_files.cuff` and `20_bmp_image.cuff` write a file into their own folder and remove it at the end, so they need a folder you can
-write to; the copy an all-users Windows installation puts under Program Files is not one.
+`15_files.cuff`, `20_bmp_image.cuff` and `21_landscape.cuff` write a file into their own folder and remove it at the end, so they need
+a folder you can write to; the copy an all-users Windows installation puts under Program Files is not one.
 
 Run one from the repository root:
 
 ```sh
 make
 ./cuffc examples/01_hello.cuff
+./cuffc examples/21_landscape.cuff sunset.bmp    # draw a picture of 1920 x 1080 pixels and keep it, in examples/
 ./cuffc --ast examples/01_hello.cuff    # print the tokens and the syntax tree instead of running it
 ```
 
