@@ -1,0 +1,16 @@
+# The layout of the C++ code. Lines are not wrapped or joined: where a long one breaks is up to the writer.
+BasedOnStyle: LLVM
+IndentWidth: 4
+AccessModifierOffset: -4
+NamespaceIndentation: All
+BreakBeforeBraces: Allman
+ColumnLimit: 0
+
+# The order of the includes matters for the headers of Windows.
+SortIncludes: Never
+
+# Leave what is laid out by hand.
+AlignTrailingComments:
+  Kind: Leave
+SkipMacroDefinitionBody: true
+FixNamespaceComments: false

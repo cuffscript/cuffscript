@@ -6,6 +6,8 @@ The conventions the engine is written in. Where a rule is checked by a tool, the
 
 - C++17, header-only under `engine/` (and `cli/`, `formatter/`). A header is `#pragma once`, with everything `inline` or in a class.
 - Four spaces for indentation, no tabs. `.editorconfig` has the rest; CHANGELOG.md is exempt.
+- `.clang-format` (clang-format 18 or later) describes the layout of the C++ code, for an editor to use on what you write. No
+  check runs it, and the existing files are not reformatted as a whole: a few places are laid out by hand.
 - Everything is in `namespace cuff` (limits in `cuff::limits`, the shell in `cuff::cli`, the formatter in `cuff::fmt`).
 - No `using namespace std;` in a header.
 - `-Wall -Wextra -Werror` must be clean on GCC and Clang, including with libc++.
