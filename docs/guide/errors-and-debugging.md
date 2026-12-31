@@ -210,11 +210,11 @@ An error can also be *prevented*: check `length` before indexing, `map_has_key` 
 | [`E4-001`](../reference/errors.md#e4-001) | A variable that does not exist (yet). | Check the spelling, and that it was declared before this line, in a scope that can see it. |
 | [`E4-002`](../reference/errors.md#e4-002) | A function that does not exist. | A library function needs its `use DLC:...` line first. |
 | [`E4-005`](../reference/errors.md#e4-005) | A value of the wrong type, such as `"a" + 1`. | Convert explicitly with `to_str` or `to_number`. |
-| [`E4-003`](../reference/errors.md#e4-003) | A change to a constant, or to a read-only list. | Declare the value without `constant` if it changes; make a copy of a constant list with `copy(...)` before changing it. |
+| [`E4-003`](../reference/errors.md#e4-003) | A change to a constant, or to a list, a map or an object that belongs to one, under whatever name. | Declare the value without `constant` if it changes, or change a copy made with `copy(...)`. |
 | [`E4-004`](../reference/errors.md#e4-004) | A constant whose name is not in capitals. | Write the name in capitals, digits and underscores: `MAX_USERS`. |
 | [`E4-006`](../reference/errors.md#e4-006) | Division or remainder by zero, or zero to a negative power. | Test the divisor first. |
 | [`E4-007`](../reference/errors.md#e4-007) | Position `0`. | Positions start at 1; the last element is `-1`. |
-| [`E4-008`](../reference/errors.md#e4-008) | A position outside a list or string. | Positions run from 1 to the length, or from -1 (the last) backwards. |
+| [`E4-008`](../reference/errors.md#e4-008) | A position outside a list or string. | Positions run from 1 to the length, or from -1 (the last) backwards. When the list may be empty, count with `1 ~ length(xs) by 1`. |
 | [`E4-009`](../reference/errors.md#e4-009) | A map key that is not there. | Test with `map_has_key` first, or recover with `or_else`. |
 | [`E4-010`](../reference/errors.md#e4-010) | The wrong number of arguments. | Compare the call with the function's parameters. |
 | [`E4-016`](../reference/errors.md#e4-016) | `return` with a value at the top level of a program. | Put the code in a function, or show the value with `print`. |

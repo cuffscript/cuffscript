@@ -43,8 +43,13 @@ namespace cuff
         void expectCount(size_t lo, size_t hi) const { expectArgRange(function_.c_str(), values_, lo, hi, loc_); }
 
         // Argument `i` (from 0) as the type asked for; E4-010 when the call has no such argument, E4-005 when it
-        // is of another type.
-        double number(size_t i) const { return expectNumber(function_.c_str(), values_, need(i), loc_); }
+        // is of another type. A number is given as it is: one that is not finite can only come from the host itself.
+        double number(size_t i) const
+        {
+            if (!values_[need(i)].isNumber())
+                throwArgType(function_.c_str(), values_, i, "a number", loc_);
+            return values_[i].asNumber();
+        }
         const std::string &str(size_t i) const { return expectStr(function_.c_str(), values_, need(i), loc_); }
         const ValueList &list(size_t i) const { return expectList(function_.c_str(), values_, need(i), loc_); }
         const ValueMap &map(size_t i) const { return expectMap(function_.c_str(), values_, need(i), loc_); }

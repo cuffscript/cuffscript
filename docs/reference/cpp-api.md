@@ -96,7 +96,8 @@ for a wrong number of arguments):
 
 A number that a host function returns must be finite, as every number of a program is; infinity or "not a number" is reported as
 `E4-042`. The numbers inside a list or a map that the host hands in are not looked at one by one, so it is up to the host to keep
-them finite. A library function that cannot work with such a number (`to_json`, `list_sort`) reports it with `E4-025`.
+them finite. A program can hold such a number, compare it and print it. A library function that takes a number, or works out one from a list (`list_sum`, `math_max`), reports it with `E4-025`: "expects argument 1 to be a finite number, got NaN". So do `to_json` and, for a NaN, `list_sort`,
+and an operator whose result is not finite. `Args::number` gives a host function the number as it is.
 
 A `std::exception` the function lets out is reported the same way, with its `what()` as the message; `std::bad_alloc` is `E6-003`. A function of
 the program with the same name is the one a call reaches, as for the library functions, and a library loaded later does not replace a host
@@ -127,7 +128,8 @@ holds the list for as long as `kept` lives, also beyond the engine.
 Reading a value as a type it is not is a programming error, which a build without `NDEBUG` stops with an assertion. `toDisplayString()` is the text `print` writes.
 
 A list, map or object is shared, as it is between two variables of a script: a change the host makes through a value it took with `get` is
-seen by the program. So is one it makes through the `std::shared_ptr` that a value was made from.
+seen by the program. So is one it makes through the `std::shared_ptr` that a value was made from. What belongs to a [constant](language.md#33-constants) of the program (`asList()->constant`, and the same for a map and an object) is read-only for scripts; nothing keeps a host
+from changing it, so a host should change a copy.
 
 ## Memory
 

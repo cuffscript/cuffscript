@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
-from .fixes import fixes_for
+from .fixes import advice_for, fixes_for
 from .language import tk_column
 from .reports import parse_problems
 
@@ -16,6 +16,7 @@ from .reports import parse_problems
 class ProblemsMixin:
     CHECK_DELAY = 400  # milliseconds after the colours are done
     TIP_DELAY = 350
+    PROBLEM_COLORS = {False: "#f14c4c", True: "#cca700"}  # of a mistake, and of an advice (fixes.advice_for)
 
     def _init_problems(self):
         self.bottom_panel = "terminal"
@@ -66,10 +67,11 @@ class ProblemsMixin:
             pady=10,
         )
         self.problem_empty.pack(side=tk.TOP, fill=tk.X)
-        icon = tk.PhotoImage(master=self.root, width=16, height=16)
-        for x1, y1, x2, y2 in ((6, 3, 10, 13), (4, 4, 12, 12), (3, 6, 13, 10)):
-            icon.put("#f14c4c", to=(x1, y1, x2, y2))
-        self.problem_icon = icon
+        self.problem_icons = {}
+        for advice in (False, True):
+            icon = self.problem_icons[advice] = tk.PhotoImage(master=self.root, width=16, height=16)
+            for x1, y1, x2, y2 in ((6, 3, 10, 13), (4, 4, 12, 12), (3, 6, 13, 10)):
+                icon.put(self.PROBLEM_COLORS[advice], to=(x1, y1, x2, y2))
         self.problem_tree.bind("<ButtonRelease-1>", self.on_problem_click)
         self.problem_tree.bind("<Return>", self.on_problem_return)
 
@@ -176,7 +178,7 @@ class ProblemsMixin:
                 if doc not in self.docs or token != doc.check_token:
                     continue
                 if outcome[0] == "ok":
-                    problems = parse_problems(outcome[2], outcome[1])
+                    problems = parse_problems(outcome[2], outcome[1]) or advice_for(key[0])
                 else:
                     problems = []
                     self.problem_note = "The check did not finish."
@@ -204,13 +206,16 @@ class ProblemsMixin:
         old = [tag for tag in editor.tag_names() if tag.startswith("problem_")]
         if old:
             editor.tag_delete(*old)
-            editor.tag_remove("problem", "1.0", tk.END)
-        numbers.tag_remove("problem", "1.0", tk.END)  # an empty line has its number marked and nothing underlined
-        numbers.tag_configure("problem", foreground="#f14c4c")
+            for tag in ("problem", "advice"):
+                editor.tag_remove(tag, "1.0", tk.END)
+        for advice, tag in enumerate(("problem", "advice")):
+            numbers.tag_remove(tag, "1.0", tk.END)  # an empty line has its number marked and nothing underlined
+            numbers.tag_configure(tag, foreground=self.PROBLEM_COLORS[advice])
         last = int(editor.index("end-1c").split(".")[0])
         for number, problem in enumerate(doc.problems):
             line = min(max(problem["line"], 1), last)
-            numbers.tag_add("problem", f"{line}.0", f"{line}.end")
+            kind = "advice" if problem.get("advice") else "problem"
+            numbers.tag_add(kind, f"{line}.0", f"{line}.end")
             text = editor.get(f"{line}.0", f"{line}.end")
             column = problem["column"] - 1
             length = max(1, problem["length"])
@@ -220,7 +225,7 @@ class ProblemsMixin:
                 continue
             end = min(len(text), column + length)
             problem["text"] = text[column:end]
-            for tag in ("problem", f"problem_{number}"):
+            for tag in (kind, f"problem_{number}"):
                 editor.tag_add(tag, f"{line}.{tk_column(text, column)}", f"{line}.{tk_column(text, end)}")
 
     def _refresh_problems_ui(self):
@@ -247,7 +252,7 @@ class ProblemsMixin:
                 text = f"{problem['message']}   {name} [Ln {problem['line']}, Col {problem['column']}]"
                 if problem["hint"]:
                     text += f"   (hint: {problem['hint']})"
-                item = tree.insert("", "end", text=text, image=self.problem_icon)
+                item = tree.insert("", "end", text=text, image=self.problem_icons[bool(problem.get("advice"))])
                 self.problem_items[item] = (doc, problem)
         if rows:
             self.problem_empty.pack_forget()
@@ -258,7 +263,7 @@ class ProblemsMixin:
             self.problem_empty.pack(side=tk.TOP, fill=tk.X)
 
     def _style_bottom_tabs(self):
-        has_problems = any(getattr(doc, "problems", None) for doc in self.docs)
+        has_problems = any(not problem.get("advice") for doc in self.docs for problem in getattr(doc, "problems", ()))
         for name, label in (
             ("terminal", self.output_header_title),
             ("problems", self.problems_tab),
@@ -421,7 +426,7 @@ class ProblemsMixin:
         dark = self.theme == "dark"
         background = "#252526" if dark else "#ffffff"
         width, height = editor.winfo_width(), editor.winfo_height()
-        frame = tk.Frame(editor.master, background="#f14c4c")
+        frame = tk.Frame(editor.master, background=self.PROBLEM_COLORS[bool(problem.get("advice"))])
         inner = tk.Frame(frame, background=background)
         inner.pack(padx=1, pady=1)
         size = max(8, self.font_size - 1)

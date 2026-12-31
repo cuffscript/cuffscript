@@ -8,7 +8,7 @@
 8 map keys are strings — cannot assign with empty
 9 map keys are strings; cannot remove using empty
 10 'value' is empty, not a function
-11 list_sum() requires a list of numbers, found empty
+11 list_sum() expects a list of numbers, found empty
 12 math_max() expects a list of numbers, found empty
 13 list_sort_by() sorts a list of maps or objects, and item 1 is empty
 14 list_join() requires every element to be a str (index 1 is a list) — use to_str() first

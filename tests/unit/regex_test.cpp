@@ -6,10 +6,10 @@
 using namespace cuff::regex;
 using cuff::SourceLocation;
 
-int pass = 0, fail = 0;
+int passed = 0, failures = 0;
 void check(bool cond, const std::string& msg) {
-    if (cond) { pass++; }
-    else { fail++; std::cout << "FAIL: " << msg << "\n"; }
+    if (cond) { passed++; }
+    else { failures++; std::cout << "FAIL: " << msg << "\n"; }
 }
 
 int main() {
@@ -509,6 +509,6 @@ int main() {
               "a name given twice keeps its last capture");
     }
 
-    std::cout << "\n" << pass << " passed, " << fail << " failed\n";
-    return fail == 0 ? 0 : 1;
+    std::cout << "\n" << passed << " passed, " << failures << " failed\n";
+    return failures == 0 ? 0 : 1;
 }

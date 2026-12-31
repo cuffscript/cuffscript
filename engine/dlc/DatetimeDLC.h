@@ -92,8 +92,6 @@ namespace cuff
         // The instant as whole seconds, shifted into the zone, or a ValueError when it is outside years 1 to 9999.
         inline long long shifted(const char *fn, double seconds, long long offsetMinutes, const SourceLocation &loc)
         {
-            if (!std::isfinite(seconds))
-                throw ValueError(std::string(fn) + "() expects a finite number of seconds", loc);
             const double floored = std::floor(seconds);
             const double local = floored + static_cast<double>(offsetMinutes) * 60.0;
             if (local < kMinSeconds || local > kMaxSeconds)
@@ -235,7 +233,7 @@ namespace cuff
 
     } // namespace datetimeutil
 
-    inline void registerDatetimeDLC(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerDatetimeDLC(NativeTable &reg)
     {
         using namespace datetimeutil;
 

@@ -1,0 +1,10 @@
+note: E4-003
+note: A method cannot change the constant object it is called on.
+class Counter do:
+    number n = 0
+    func up() do:
+        self.n = self.n + 1
+    end
+end
+constant Counter TOTAL = Counter()
+TOTAL.up()

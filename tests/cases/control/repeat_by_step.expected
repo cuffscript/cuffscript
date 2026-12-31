@@ -1,0 +1,34 @@
+[1, 4, 7, 10] [1, 4, 7] [1] [4] [4]
+[10, 7, 4, 1] [3, 1, -1, -3] [-4, 0, 4] [0, 4.5035996273705e+15, 9.00719925474099e+15]
+[] [] [] []
+E4-025 'loop repeat' step must not be 0
+E4-024 'loop repeat' step must be a whole number, got 1.5
+E4-005 'loop repeat' step must be a number
+E4-005 'loop repeat' step must be a number
+E4-005 'loop repeat' step must be a number
+E4-005 'loop repeat' bounds must be numbers
+E4-024 'loop repeat' end bound must be a whole number, got 2.5
+down 1
+down 0
+i is 0
+[3, 6]
+E4-001 undefined variable 'n'
+E4-001 undefined variable 'never'
+[1, 7, 2, "pass", "pass", "pass", "pass"]
+6 100 1
+1 6
+1 2
+3 6
+3 2
+E4-020 cannot assign a number value to str loop variable 'word'
+3 3
+6 3
+9 3
+1
+3
+by 1
+by 3
+2 3
+index 1 is out of range (length 0) | there is nothing to count, and `1 ~ 0` counts down: a loop over the positions ends with `by 1`, as in `1 ~ length(xs) by 1`
+index 1 is out of range (length 0) | there is nothing to count, and `1 ~ 0` counts down: a loop over the positions ends with `by 1`, as in `1 ~ length(xs) by 1`
+5

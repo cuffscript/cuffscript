@@ -1,0 +1,8 @@
+note: E4-003
+class Counter do:
+    number n = 0
+end
+constant Counter TOTAL = Counter()
+with TOTAL do:
+    n = 1
+end

@@ -137,7 +137,7 @@ namespace cuff
         Value operator()(Arguments &args, const SourceLocation &loc) const { return fn(args, loc, *opts); }
     };
 
-    inline void registerFilesystemDLC(std::unordered_map<std::string, NativeFn> &reg, FilesystemDLCOptions options)
+    inline void registerFilesystemDLC(NativeTable &reg, FilesystemDLCOptions options)
     {
         const auto shared = std::make_shared<const FilesystemDLCOptions>(std::move(options));
         auto add = [&](const char *name, Value (*fn)(Arguments &, const SourceLocation &, const FilesystemDLCOptions &))

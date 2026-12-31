@@ -1,0 +1,4 @@
+note: E2-001
+loop repeat number i = 1 ~ 9 by 2 by 2 do:
+    print(i)
+end

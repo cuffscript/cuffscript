@@ -10,15 +10,15 @@ using cuff::Engine;
 
 namespace
 {
-    int pass = 0, fail = 0;
+    int passed = 0, failures = 0;
 
     void check(bool cond, const std::string &msg)
     {
         if (cond)
-            ++pass;
+            ++passed;
         else
         {
-            ++fail;
+            ++failures;
             std::cout << "FAIL: " << msg << "\n";
         }
     }
@@ -112,6 +112,14 @@ int main()
     accepts("if else", "if true do:\n    print(1)\nelse if false do:\n    print(2)\nelse do:\n    print(3)\nend\n");
     accepts("one-line if", "if true do: print(1) end\n");
     accepts("loop repeat", "loop repeat number i = 1 ~ 3 do:\n    print(i)\nend\n");
+    accepts("loop repeat by a step", "loop repeat number i = 1 ~ 9 by 2 do: print(i) end\nloop repeat number k = 9 ~ 1 by -(1 + 1) do: print(k) end\n");
+    accepts("a variable called by", "number by = 2\nloop repeat number i = by ~ by * 3 by by do: print(by) end\nprint(by - 1)\n");
+    accepts("a function and a field called by", "class B do: number by = 1 end\nfunc by(number by) do: return by end\nprint(by(2), B().by)\n");
+    for (const char *written : {"~ 2", "step 2"})
+        rejects(std::string("a step written as ") + written, "loop repeat number i = 1 ~ 9 " + std::string(written) + " do: end\n", "E2-001",
+                "the step of a loop is written with `by`", "expected 'do' for repeat loop");
+    rejects("a step without a number", "loop repeat number i = 1 ~ 9 by do: end\n", "E2-001", "", "unexpected 'do' in expression");
+    rejects("a step for loop each", "loop each number x in [1] by 2 do: end\n", "E2-001", "", "expected 'do' for each loop");
     accepts("loop while", "loop while false do:\n    print(1)\nend\n");
     accepts("loop each", "loop each number x in [1] do:\n    print(x)\nend\n");
     accepts("loop each one line", "loop each number x in [1] do: print(x) end\n");
@@ -457,6 +465,6 @@ int main()
         check(took < 5, "100,000 " + name + " are read in a time that grows with their number: " + std::to_string(took) + " s");
     }
 
-    std::cout << pass << " passed, " << fail << " failed\n";
-    return fail == 0 ? 0 : 1;
+    std::cout << passed << " passed, " << failures << " failed\n";
+    return failures == 0 ? 0 : 1;
 }

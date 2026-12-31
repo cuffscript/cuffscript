@@ -136,6 +136,12 @@ def highlighting(_folder):
     words = [(source[a:b], tag) for a, b, tag in language.scan_highlights(source)]
     check(("keys", "builtin") in words and ("./lib/end", "string") in words and words.count(("end", "keyword")) == 1,
           "a word after a dot is a member and the path of a use is one piece, whatever words are in them")
+    source = ("loop repeat number i = by ~ by * 2 by by do: f(by) end\nf() or_else as Error e do: end\nnumber by = 2\n"
+              "loop repeat number by = 1 ~ 3 do: end\nlist as = [1~2]\nprint(as, by)\n")
+    words = [(source[a:b], a, tag) for a, b, tag in language.scan_highlights(source)]
+    check([(word, start) for word, start, tag in words if tag == "keyword" and word in ("by", "as")]
+          == [("by", source.index(" by by") + 1), ("as", source.index(" as ") + 1)],
+          "`by` behind the range of a loop and `as` behind `or_else` are words of the language, and names elsewhere")
 
 
 class Editor:
@@ -578,6 +584,14 @@ def problems(folder):
     editor.insert("insert", "x")
     app.quick_fix()
     check(app.status_var.get() == "No quick fix for this problem", "nothing is offered for a name that has changed since")
+    loop = "list xs = []\n|loop repeat number i = 1 ~ length(xs) do:\n    print(xs[i])\nend\n"
+    put(loop, *fixes.advice_for(loop.replace("|", "")))
+    marks = [[str(index) for index in where.tag_ranges(tag)] for where, tag in ((editor, "advice"), (numbers, "advice"), (editor, "problem"))]
+    red = app.problems_tab.cget("foreground") == "#f48771"
+    app.quick_fix()
+    app.fix_menu.invoke(0)
+    check(marks == [["2.27", "2.37"], ["2.0", "2.1"], []] and not red and editor.get("2.0", "2.end") == "loop repeat number i = 1 ~ length(xs) by 1 do:",
+          f"an advice is no mistake: it has a colour of its own, and Quick Fix follows it {marks}")
     tk.Menu.tk_popup, tk.Menu.grab_release = popup, grab
     put("number total = 1\nprint(to|tl)\n", report(2, 7, 4, "E4-001", "undefined variable 'totl'"))
     app.doc.checked_key = (editor.get("1.0", "end-1c"), app._engine_key())
@@ -601,6 +615,18 @@ def problems(folder):
     ):
         found = fixes.fixes_for({"code": code, "hint": hint}, word, source, line)
         check([item["insert"] for item in found] == wanted, f"quick fixes: {what} {[item['label'] for item in found]}")
+
+    counting = "loop repeat number i = 1 ~ length(xs) do: end\n"
+    for source, wanted, what in (
+        (counting, 1, "a loop over the positions of what may be empty"),
+        (counting.replace(" do:", " by 1 do:"), 0, "one that says which way to count"),
+        ("if length(xs) > 0 do:\n    " + counting + "end\n", 0, "one behind a test of the length"),
+        ("list xs = [1]\n" + counting, 0, "a list that has something in it"),
+        ("list xs = []\n" + counting, 1, "a list that begins empty"),
+        ("note: " + counting + 'print("' + counting.strip() + '")\n', 0, "a comment and a text"),
+        (counting.replace("1 ~", "2 ~"), 0, "a range that does not begin at 1"),
+    ):
+        check(len(fixes.advice_for(source)) == wanted, f"advice: {what}")
 
 
 def layout(_folder):

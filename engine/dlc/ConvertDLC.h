@@ -8,7 +8,7 @@
 namespace cuff
 {
 
-    inline void registerConvertDLC(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerConvertDLC(NativeTable &reg)
     {
         reg["to_number"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {

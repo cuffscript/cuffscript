@@ -11,12 +11,12 @@ namespace
     // with -O2, plain variables counted wrong.
     volatile long allowed = -1; // allocations until one is refused; -1: none is
     volatile long refusals = 0; // how many more are refused after that one
-    volatile long made = 0;
-    volatile long held = 0;
+    volatile long allocationsMade = 0;
+    volatile long allocationsHeld = 0;
 
     bool refused()
     {
-        ++made;
+        ++allocationsMade;
         if (allowed < 0 || allowed-- > 0)
             return false;
         if (refusals-- > 0)
@@ -30,14 +30,14 @@ void *operator new(std::size_t size)
     void *block = refused() ? nullptr : std::malloc(size == 0 ? 1 : size);
     if (!block)
         throw std::bad_alloc();
-    ++held;
+    ++allocationsHeld;
     return block;
 }
 
 void operator delete(void *block) noexcept
 {
     if (block)
-        --held;
+        --allocationsHeld;
     std::free(block);
 }
 
@@ -52,15 +52,15 @@ using cuff::Value;
 
 namespace
 {
-    int pass = 0, fail = 0;
+    int passed = 0, failures = 0;
 
     void check(bool cond, const std::string &msg)
     {
         if (cond)
-            ++pass;
+            ++passed;
         else
         {
-            ++fail;
+            ++failures;
             std::cout << "FAIL: " << msg << "\n";
         }
     }
@@ -111,6 +111,21 @@ loop each str key in keys do:
     if length(keys) < 16 do: stop end
 end
 loop while length(all) > 1 do: remove at 1 from all end
+class Kept do:
+    constant list PARTS = []
+    constant map NAMES = {}
+    func init(any whole) do:
+        add whole to self.PARTS
+        self.NAMES["the name of the whole thing"] = [whole, whole]
+    end
+end
+list whole = [Square(1), {"a key of some length": [1, [2]]}]
+constant any SHARED = [whole, whole, Kept(whole)]
+any loose = copy(SHARED)
+add copy(SHARED[3]) to loose[1]
+loose[1][1].grow(2)
+SHARED[1][1].grow(2) or_else as Error e do: add e to loose end
+loop repeat number i = length(loose) ~ 1 by -2 do: remove at i from loose end
 )";
 
     std::string errorOf(const Engine::Outcome &outcome) { return outcome.success ? "" : "error: " + outcome.error; }
@@ -118,13 +133,13 @@ loop while length(all) > 1 do: remove at 1 from all end
     // Whether the strings of the C++ library take their memory from the functions above. A library that is a DLL has its own.
     bool countsEverything()
     {
-        const long before = held;
+        const long before = allocationsHeld;
         {
             std::string text;
             for (int i = 0; i < 100; ++i)
                 text += "0123456789";
         }
-        return held == before;
+        return allocationsHeld == before;
     }
 
     // Runs `body` with the k-th allocation refused, for every k. `body` gives "" or the error it met: the engine can do without
@@ -134,16 +149,16 @@ loop while length(all) > 1 do: remove at 1 from all end
     {
         body();
         body(); // what is made once for the process is made
-        made = 0;
+        allocationsMade = 0;
         const std::string complete = body();
         check(complete.empty(), what + " runs when nothing is refused: " + complete);
-        const long total = made;
+        const long total = allocationsMade;
         long thrown = 0, odd = 0, left = 0;
         const bool exact = !keeps && countsEverything();
         const long step = total / 700 + 1;
         for (long k = 0; k < total; k += step)
         {
-            const long before = held;
+            const long before = allocationsHeld;
             allowed = k;
             refusals = alsoRefused;
             try
@@ -157,7 +172,7 @@ loop while length(all) > 1 do: remove at 1 from all end
                 allowed = -1;
                 ++thrown;
             }
-            left += held != before;
+            left += allocationsHeld != before;
         }
         const std::string at = what + ", " + std::to_string(total) + " allocations, " + std::to_string(alsoRefused + 1) + " refused at a time: ";
         check(thrown == 0, at + std::to_string(thrown) + " times the host got an exception");
@@ -211,12 +226,12 @@ int main()
             Engine::Options options;
             options.check = false;
             Engine::execute(program, ".", options); // what is made once and kept, such as the names
-            const long before = held;
+            const long before = allocationsHeld;
             const bool ran = Engine::execute(program, ".", options).success;
-            const long left = held - before;
+            const long left = allocationsHeld - before;
             check(ran && (left == 0 || !countsEverything()), std::string("a refused call leaves nothing behind: ") + call + ": " + std::to_string(left) + " blocks");
         }
 
-    std::cout << "\n" << pass << " passed, " << fail << " failed\n";
-    return fail == 0 ? 0 : 1;
+    std::cout << "\n" << passed << " passed, " << failures << " failed\n";
+    return failures == 0 ? 0 : 1;
 }

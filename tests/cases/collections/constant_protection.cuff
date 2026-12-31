@@ -1,10 +1,23 @@
-note: what a constant protects: its name, a list it holds (from any name, but not what lies inside the list), and
-note: everything that is reached through its name when it holds a map or an object; a constant field does the same
+note: what a constant protects: its name, and its value as a whole. Every list, map and object in the value is read-only,
+note: at any depth and under any name; a constant field protects its value in the same way once the object is made
 
 class Box do:
     number v = 1
+    str name = "ab"
     list items = [1]
     map tags = {"a": [1]}
+    func grow() do:
+        self.v = self.v + 1
+    end
+    func longer() do:
+        self.name = self.name + "c"
+    end
+    func more() do:
+        self.items = self.items + [2]
+    end
+    func into() do:
+        self.items[1] = self.items[1] + 5
+    end
 end
 class Holder do:
     constant list CL = [1, [2], {"a": 1}]
@@ -27,9 +40,10 @@ func variable(str what) do:
         remove 1 from KL
     else if what is "list in list" do:
         KL[2][1] = 5
+    else if what is "add to list in list" do:
         add 6 to KL[2]
+    else if what is "remove from map in list" do:
         remove "a" from KL[3]
-        return KL
     else if what is "map" do:
         KM["z"] = 5
     else if what is "remove from map" do:
@@ -46,13 +60,6 @@ func variable(str what) do:
         add 5 to KO.items
     else if what is "remove from field" do:
         remove at 1 from KO.tags["a"]
-    else if what is "another name" do:
-        map same = KM
-        add 5 to same["a"]
-        any thing = KO
-        thing.v = 7
-        add 8 to thing.items
-        return [KM, KO.v, KO.items]
     end
     return "changed"
 end
@@ -66,9 +73,10 @@ func field(Holder h, str what) do:
         remove 1 from h.CL
     else if what is "list in list" do:
         h.CL[2][1] = 5
+    else if what is "add to list in list" do:
         add 6 to h.CL[2]
+    else if what is "remove from map in list" do:
         remove "a" from h.CL[3]
-        return h.CL
     else if what is "map" do:
         h.CM["z"] = 5
     else if what is "remove from map" do:
@@ -85,19 +93,12 @@ func field(Holder h, str what) do:
         add 5 to h.CO.items
     else if what is "remove from field" do:
         remove at 1 from h.CO.tags["a"]
-    else if what is "another name" do:
-        map same = h.CM
-        add 5 to same["a"]
-        any thing = h.CO
-        thing.v = 7
-        add 8 to thing.items
-        return [h.CM, h.CO.v, h.CO.items]
     end
     return "changed"
 end
 
-list ways = ["list", "add to list", "remove from list", "list in list", "map", "remove from map", "list in map",
-    "add to list in map", "remove from map in map", "field", "add to field", "remove from field", "another name"]
+list ways = ["list", "add to list", "remove from list", "list in list", "add to list in list", "remove from map in list",
+    "map", "remove from map", "list in map", "add to list in map", "remove from map in map", "field", "add to field", "remove from field"]
 loop each str way in ways do:
     any a = variable(way) or_else as Error e do:
         a = e.code
@@ -108,38 +109,61 @@ loop each str way in ways do:
     print(f"{way}: {a} {b}")
 end
 
-note: a constant list stays read-only under any other name
-func change(list l, str what) do:
+note: the same under any other name: a variable, a parameter, an element, a loop variable, a slice, `with`, `self` in a method
+constant map ALL = {"list": [1, 2], "map": {"k": "ab"}, "box": Box(), "rows": [[1], [2]]}
+func change(any x, str what) do:
     if what is "item" do:
-        l[1] = 9
-    else if what is "last item" do:
-        l[-1] = 9
+        x["list"][-1] = 9
     else if what is "add" do:
-        add 9 to l
+        list same = x["list"]
+        add 9 to same
     else if what is "remove" do:
-        remove 1 from l
-    else if what is "remove at" do:
-        remove at 1 from l
+        remove at 1 from x["list"]
+    else if what is "text" do:
+        map same = x["map"]
+        same["k"] = same["k"] + "c"
+    else if what is "new key" do:
+        x["new"] = 1
+    else if what is "loop" do:
+        loop each list row in x["rows"] do:
+            add 0 to row
+        end
+    else if what is "slice" do:
+        list some = x["rows"][1~1]
+        add [3] to some
+        add 0 to some[1]
+    else if what is "with" do:
+        with x["box"] do:
+            v = 5
+        end
+    else if what is "with a list" do:
+        with x["box"] do:
+            add 5 to items
+        end
+    else if what is "grow" do:
+        x["box"].grow()
+    else if what is "longer" do:
+        x["box"].longer()
+    else if what is "more" do:
+        x["box"].more()
+    else if what is "into" do:
+        x["box"].into()
     end
-    return l
+    return "changed"
 end
-constant list PRIMES = [2, 3, 1]
-list alias = PRIMES
-loop each str what in ["item", "last item", "add", "remove", "remove at"] do:
-    any given = change(PRIMES, what) or_else as Error e do:
-        given = e.code
+map plain = {"list": [1, 2], "map": {"k": "ab"}, "box": Box(), "rows": [[1], [2]]}
+loop each str what in ["item", "add", "remove", "text", "new key", "loop", "slice", "with", "with a list", "grow", "longer", "more", "into"] do:
+    any held = change(ALL, what) or_else as Error e do:
+        held = e.code + " " + e.message
     end
-    any held = change([alias][1], what) or_else as Error e do:
-        held = e.code
-    end
-    print(f"{what}: {given} {held} {change([2, 3, 1], what)}")
+    print(f"{what}: {held}; {change(plain, what)}")
 end
-alias[1] = 9 or_else as Error e do:
-    print(e.message)
-end
-print(PRIMES)
+Box kept = ALL["box"]
+print(ALL["list"], ALL["map"], ALL["rows"], kept.v, kept.name, kept.items, length(ALL))
+kept = plain["box"]
+print(plain["list"], plain["map"], plain["rows"], kept.v, kept.name, kept.items, length(plain))
 
-note: the same at the top level, where a variable is reached another way, and through a bridge
+note: at the top level, where a variable is reached another way, and through a bridge
 constant map BASE = {"a": [1]}
 add 5 to BASE["a"] or_else as Error e do:
     print(e.message)

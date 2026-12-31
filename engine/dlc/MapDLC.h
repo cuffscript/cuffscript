@@ -5,7 +5,7 @@
 namespace cuff
 {
 
-    inline void registerMapDLC(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerMapDLC(NativeTable &reg)
     {
         reg["map_keys"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {

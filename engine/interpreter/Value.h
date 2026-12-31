@@ -383,15 +383,12 @@ namespace cuff
     {
         ItemVector<Value> items;
         CycleLink cycles;
-        // Set once, when a `constant list` declaration freezes its fresh copy.
-        bool isConstant = false;
 
         ValueList() { cycles.enter(this, CycleLink::List); }
-        ValueList(const ValueList &o) : Counted(), items(o.items), isConstant(o.isConstant) { cycles.enter(this, CycleLink::List); }
+        ValueList(const ValueList &o) : Counted(), items(o.items) { cycles.enter(this, CycleLink::List); }
         ValueList &operator=(const ValueList &o)
         {
             items = o.items;
-            isConstant = o.isConstant;
             return *this;
         }
         ~ValueList();
@@ -958,6 +955,152 @@ namespace cuff
     {
         cycles.leave();
         dismantleValues(ownValues());
+    }
+
+    // ---- constants ------------------------------------------------------------------------------------------------
+    //
+    // A constant's value is read-only as a whole: every list, map and object in it, at any depth and under every name,
+    // carries the mark Counted::constant, and whatever would change one looks at that mark. So what is inside something
+    // marked is marked as well, and one mark stands for all below it. (An object without fields never is: it cannot change.)
+
+    inline bool holdsValues(const Value &v) { return v.isList() || v.isMap() || v.isObject(); }
+
+    // For a list, a map or an object only.
+    inline Counted &countedOf(const Value &v)
+    {
+        if (v.isList())
+            return *v.asList();
+        if (v.isMap())
+            return *v.asMap();
+        return *v.asObject();
+    }
+
+    // A new container with the same elements, fields or values, which can be changed. A copy of an object that is still
+    // being made is a finished one.
+    inline Value shallowCopy(const Value &v)
+    {
+        if (v.isList())
+            return Value::makeList(Ref<ValueList>(new ValueList(*v.asList())));
+        if (v.isMap())
+            return Value::makeMap(Ref<ValueMap>(new ValueMap(*v.asMap())));
+        Ref<ObjectData> copy(new ObjectData(*v.asObject()));
+        copy->constructing = false;
+        return Value::makeObject(std::move(copy));
+    }
+
+    // Whether there is a list, a map or an object in one of them.
+    inline bool holdsContainers(const Value &v)
+    {
+        const auto isOne = [](const Value &item) { return holdsValues(item); };
+        if (v.isList())
+            return std::any_of(v.asList()->items.begin(), v.asList()->items.end(), isOne);
+        const std::vector<Value> &values = v.isMap() ? v.asMap()->valuesForTeardown() : v.asObject()->fields;
+        return std::any_of(values.begin(), values.end(), isOne);
+    }
+
+    // Makes the values in a container, at any depth, all part of a constant, or all ordinary again. What only this value
+    // holds is marked where it is; what others hold too is copied first, once, so that they see no change and what was
+    // shared or went in a circle still does. A constant field keeps its value read-only in an ordinary object as well.
+    // The way through is a list and not a recursion, since values can be nested as deep as memory allows.
+    class ConstantMarker
+    {
+    public:
+        explicit ConstantMarker(bool constant) : constant_(constant) {}
+
+        void apply(Value &v)
+        {
+            convert(v);
+            finish();
+        }
+
+        // The same for what is inside a container, but not for itself.
+        void applyInside(const Value &v)
+        {
+            inside(v);
+            finish();
+        }
+
+    private:
+        struct Copied
+        {
+            Value from; // kept, so that its address stands for it
+            Value to;
+        };
+
+        void finish()
+        {
+            while (!open_.empty())
+            {
+                const Value next = std::move(open_.back());
+                open_.pop_back();
+                inside(next);
+            }
+        }
+
+        void inside(const Value &v)
+        {
+            if (v.isList())
+                for (Value &item : v.asList()->items)
+                    convert(item);
+            else if (v.isMap())
+                for (Value &item : v.asMap()->valuesForTeardown())
+                    convert(item);
+            else
+            {
+                ObjectData &o = *v.asObject();
+                for (size_t k = 0; k < o.fields.size(); ++k)
+                    if (constant_ || !o.cls->fields[k].isConstant)
+                        convert(o.fields[k]);
+            }
+        }
+
+        void convert(Value &slot)
+        {
+            if (!holdsValues(slot) || countedOf(slot).constant == constant_)
+                return;
+            if (slot.isObject() && slot.asObject()->fields.empty()) // such as a Task: there is nothing to change
+                return;
+            const Counted *const address = &countedOf(slot);
+            const auto known = copies_.find(address);
+            if (known != copies_.end())
+            {
+                slot = known->second.to;
+                return;
+            }
+            if (!solelyHeld(slot))
+            {
+                Value copy = shallowCopy(slot);
+                copies_.emplace(address, Copied{slot, copy});
+                slot = std::move(copy);
+            }
+            countedOf(slot).constant = constant_;
+            if (holdsContainers(slot))
+                open_.push_back(slot);
+        }
+
+        const bool constant_;
+        std::vector<Value> open_;
+        std::unordered_map<const Counted *, Copied> copies_;
+    };
+
+    CUFF_NOINLINE inline void setConstant(Value &v)
+    {
+        if (!holdsValues(v) || (v.isObject() && v.asObject()->fields.empty()))
+            return;
+        if (solelyHeld(v) && !holdsContainers(v)) // most constants: nothing to copy, and nothing below
+            countedOf(v).constant = true;
+        else
+            ConstantMarker(true).apply(v);
+    }
+
+    // What `copy` gives: a new container that shares the ordinary values inside with the old one. What is read-only in there
+    // is copied too, so that everything in the copy can be changed.
+    CUFF_NOINLINE inline Value ordinaryCopy(const Value &v)
+    {
+        Value copy = shallowCopy(v);
+        if (holdsContainers(copy))
+            ConstantMarker(false).applyInside(copy);
+        return copy;
     }
 
     // ---- cycles ---------------------------------------------------------------------------------------------------

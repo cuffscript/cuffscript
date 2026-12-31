@@ -237,7 +237,7 @@ not 2
 use DLC:string, DLC:math
 list names = ["tea", "milk", "bread"]
 list prices = [3, 2.5, 14]
-loop repeat number i = 1 ~ length(names) do:
+loop repeat number i = 1 ~ length(names) by 1 do:
     print(str_pad_right(names[i], 8, ".") + str_pad_left(math_to_fixed(prices[i], 2), 6))
 end
 ```

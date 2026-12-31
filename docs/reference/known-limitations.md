@@ -13,7 +13,7 @@ cannot do yet. Every item links to the page that defines the behaviour. The [des
 - **Strings cannot be changed in place**, there are no `\u` escapes, and an f-string has no format specifiers (`{x:2}` is a syntax error). Text is handled as Unicode code points, so a letter made of several code points counts as several characters.
 - **Map keys are strings.** `loop each` over a map visits its keys, in the order they were added; use the key to read the value.
 - **A slice and the result of a call are not places.** An assignment, `add` and `remove` work on a name, an item or a field (`grid[2][3]`, `self.items`), not on `f()` or `x[1~2]`. See [places](language.md#51-places-assignment-add-remove).
-- **A `repeat` range is never empty.** `1 ~ 0` runs twice, counting down. See [loops](language.md#53-loops).
+- **A `repeat` range without a step is never empty.** `1 ~ 0` runs twice, counting down; `1 ~ 0 by 1` does not run. See [loops](language.md#53-loops).
 - **Tasks take turns; they do not run at the same time.** A task runs until it waits (`await`, `time_sleep`, a network request) or ends, and nothing interrupts one that does neither: a long computation in one task holds the others up. Waiting overlaps, computing does not, and there are no threads. A task cannot be cancelled. See [tasks](language.md#65-asynchronous-functions-and-tasks).
 - **Chained comparisons are not supported**: `1 < 2 < 3` is a type error.
 - **The check before a run finds what is certain, not every mistake.** It does not follow the items of a list, the entries of a map or a value declared `any`, and nothing is known of values. See [the rule](check.md#the-rule-only-what-is-certain).

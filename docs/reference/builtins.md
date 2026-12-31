@@ -10,7 +10,7 @@ These functions are always available. No `use` is needed.
 | `to_number(x)` | A number is returned as it is, a boolean becomes `1` or `0`, and a string is read as plain decimal text (`E4-025` if it is not one). Any other type is `E4-005`. The accepted text is listed on the [`DLC:convert`](dlc/convert.md#what-to_number-accepts) page. |
 | `to_str(x)` | The display form of any value: the text `print` would write. |
 | `to_boolean(x)` | The truthiness of any value: `false`, `0`, `empty` and an empty string, list or map are false; everything else is true. |
-| `copy(x)` | A new list, map or object with the same elements or fields. The copy is shallow: a list or object inside it is shared with the original. Any other value is `E4-005`. |
+| `copy(x)` | A new list, map or object with the same elements or fields. The copy is shallow: a list or object inside it is shared with the original. What belongs to a [constant](language.md#33-constants) is the exception: it is copied as well, at any depth, so that everything in the copy can be changed. Any other value is `E4-005`. |
 | `length(x)` | The size of a string, list or map. See [below](#length-contains-and-index_of). |
 | `contains(x, v)` | Whether a string, list or map holds `v`. See [below](#length-contains-and-index_of). |
 | `index_of(x, v)` | The position of the first `v` in a string or list, or `empty`. See [below](#length-contains-and-index_of). |

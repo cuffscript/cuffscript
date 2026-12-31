@@ -22,6 +22,7 @@ namespace cuff::fmt
         size_t begin = 0;
         size_t end = 0;
         TokenType type = TokenType::EOF_TOKEN;
+        bool by = false; // the word `by`
     };
 
     // What the tokenizer reads as one line: the pieces that start on it. A literal or a block comment that spans lines
@@ -149,6 +150,7 @@ namespace cuff::fmt
                 tok = cuff::scanOperator(s);
             s.pendingSpaceBefore = false;
             p.end = static_cast<size_t>(s.offset);
+            p.by = tok.type == TokenType::WORD && tok.value == "by";
             p.type = tok.type == TokenType::WORD ? cuff::KeywordClassifier::classify(tok.value) : tok.type;
             out.rows.back().pieces.push_back(p);
         }
@@ -165,6 +167,7 @@ namespace cuff::fmt
         bool member = false; // a word after '.', whatever it is elsewhere
         bool unary = false;  // a '-' that is a sign
         bool path = false;   // part of the path of `use NAME from path`
+        bool step = false;   // the `by` behind the range of a `loop repeat`, which is no name
         bool tight = false;  // a ':' or '~' written without spaces around it
     };
 
@@ -176,6 +179,8 @@ namespace cuff::fmt
     {
         if (t.member)
             return true;
+        if (t.step)
+            return false;
         switch (t.type)
         {
         case TokenType::IDENTIFIER:
@@ -205,6 +210,7 @@ namespace cuff::fmt
     inline std::vector<Tok> classify(const Scan &sc)
     {
         std::vector<Tok> toks;
+        std::vector<bool> by;
         for (size_t r = 0; r < sc.rows.size(); ++r)
         {
             bool first = true;
@@ -221,6 +227,7 @@ namespace cuff::fmt
                 t.close = close;
                 first = false;
                 toks.push_back(t);
+                by.push_back(p.by);
             }
         }
 
@@ -228,13 +235,22 @@ namespace cuff::fmt
         std::vector<size_t> open;
         bool inUse = false;
         bool inPath = false;
+        enum
+        {
+            Elsewhere,
+            Header,
+            Range
+        } repeat = Elsewhere; // how far the header of a `loop repeat` has been read
         for (size_t i = 0; i < toks.size(); ++i)
         {
             Tok &t = toks[i];
             // A row that begins inside brackets goes on with the statement.
             const Tok *prev = i > 0 && !(t.first && open.empty()) ? &toks[i - 1] : nullptr;
             if (!prev)
+            {
                 inUse = inPath = false;
+                repeat = Elsewhere;
+            }
             if (prev && prev->type == TokenType::DOT && !prev->path && isWord(t.type))
                 t.member = true;
             if (prev && prev->path && !t.close)
@@ -246,6 +262,15 @@ namespace cuff::fmt
                 inUse = true;
             else if (inUse && is(t, TokenType::FROM))
                 inPath = true;
+            if (is(t, TokenType::REPEAT))
+                repeat = Header;
+            else if (t.type == TokenType::TILDE && repeat == Header && open.empty())
+                repeat = Range;
+            else if (repeat == Range && by[i] && open.empty() && !t.member && prev && endsOperand(*prev))
+            {
+                t.step = true;
+                repeat = Elsewhere;
+            }
             if (t.type == TokenType::MINUS)
                 t.unary = !prev || !endsOperand(*prev);
             if (t.type == TokenType::COLON && inUse && prev && prev->type == TokenType::IDENTIFIER)

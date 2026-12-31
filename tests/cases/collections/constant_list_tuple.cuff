@@ -10,9 +10,12 @@ add 99 to mutable_src
 print(mutable_src)
 print(SNAPSHOT)
 
-note: shallow immutability, like a Python tuple: nested containers still mutate
+note: what is inside belongs to the constant as well, under any name
 constant list NESTED = [1, [2, 3]]
-NESTED[2][1] = 999
+list inside = NESTED[2]
+inside[1] = 999 or_else as Error e do:
+    print(e.code, e.message)
+end
 print(NESTED)
 
 note: the escape hatch — concatenation returns a fresh, mutable list

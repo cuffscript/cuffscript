@@ -36,6 +36,7 @@ measurements and the alternatives that were tried.
 
 ### Operators and statements
 
+- **A step says which way a range counts.** Without one, `3 ~ 1` counts down, which is pleasant for a countdown and a trap for `1 ~ length(xs)`. A step that also decides the direction leaves the short form as it was and gives the other case a form that can be empty. [102]
 - **`is` compares, `matches` tests a pattern, `=` stores.** Each has one meaning. In 3.x `is` became a pattern test depending on what the text held.
   There is no `==`, since two spellings of one operator only raise the question of which is right. [44, 54]
 - **`and` and `or` give a boolean,** not one of their operands. Choosing a fallback value is what `or_else` is for. [44]
@@ -70,6 +71,8 @@ measurements and the alternatives that were tried.
 
 - **`private` is by class, not by object, and children do not get in.** The rule fits in one sentence. It is about names, not secrecy. [50]
 - **A constant field can be written by `init` only.** Fixing it at the declaration would rule out the usual case, a constant that depends on an argument. [48]
+- **A constant is constant all the way down, under every name.** One rule for lists, maps and objects can be said in a sentence; protecting only the name left ways around it, and only the outermost list left holes in it. [102]
+- **A constant has a value of its own.** Making a value read-only where others hold it would change what they can do with it, so it is copied. [102]
 - **A `pure` method may read fields and not write them.** One that could not look at `self` would be a function in disguise. [49]
 - **In a `with` block a member is found before an outer variable.** The other way round, a new global could silently change an old block. [51]
 - **`Error` is an ordinary class, and engine errors are objects of it.** A program catches, extends and raises both in the same way. [52]

@@ -13,15 +13,15 @@
 
 namespace
 {
-    int pass = 0, fail = 0;
+    int passed = 0, failures = 0;
 
     void check(bool cond, const std::string &msg)
     {
         if (cond)
-            ++pass;
+            ++passed;
         else
         {
-            ++fail;
+            ++failures;
             std::cout << "FAIL: " << msg << "\n";
         }
     }
@@ -108,6 +108,6 @@ int main()
 {
     numbers();
     letterCase();
-    std::cout << pass << " passed, " << fail << " failed\n";
-    return fail == 0 ? 0 : 1;
+    std::cout << passed << " passed, " << failures << " failed\n";
+    return failures == 0 ? 0 : 1;
 }

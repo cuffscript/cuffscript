@@ -13,3 +13,9 @@ with m do:
     print(.length())
 end
 return_value = f()[1]
+loop repeat number i = 10 ~ 1 by -3 do: print(i - 1) end
+loop repeat number i = xs[1~1][1] ~ xs[1] by (2) do: print(i) end
+number by = 2
+loop repeat number i = by ~ by * 3 by by do: print(-by, by - 1) end
+loop repeat number i = 1 ~ 9 by -by do: end
+func times(number by) do: return by - 1 end

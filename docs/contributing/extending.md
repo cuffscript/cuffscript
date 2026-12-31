@@ -67,7 +67,9 @@ A function whose first parameter is a `std::vector<Value>&` of its own is accept
 - `expectArgCount`/`expectArgRange`/`expectNumber`/`expectStr` validate arguments
   and produce consistent `ArgumentError`/`TypeError` messages — reuse them in new
   functions. For integer arguments use `expectWhole` (which also checks the ±2^53
-  range).
+  range), and for the numbers in a list `expectNumberItem`. All three refuse a number that is not finite, which a host can have put in a list.
+- A function that is a formula on up to three numbers belongs in the table `formulas` of `engine/dlc/MathDLC.h`: its name, the formula, how many numbers it takes, and what is wrong when the formula gives no finite number for finite ones. The machine then works it out without
+  a call ([how](../internals/bytecode.md#library-functions-of-numbers)).
 - A function that can build a large string or list should check the size with
   `ensureStringSize`/`ensureItemCount` before building the result (the limits are
   in `engine/common/Limits.h`).
@@ -168,28 +170,17 @@ function (`PlaceParser`), so a new statement of that kind needs no target rule o
    automatically. Add a `cuff error CODE` example for it to the catalogue by hand; the documentation check runs it.
 6. Add a `tests/errors/<area>/` case for the new code (the areas are listed in `tests/README.md`); `python3 tests/coverage.py` fails until the code has a test.
 
-## 5. Adding a "freezable" state to a value type (e.g. `isConstant` on `constant list`)
+## 5. Adding a state to a value (e.g. belonging to a constant)
 
-This is the pattern for changing behavior by adding a few flags to an existing type
-instead of creating a new value type (see `constant list` in v2.0.0).
+This is the pattern for changing what can be done with a value by a flag instead of a new value type. The example is `Counted::constant`, which every list, map and object in a constant has.
 
-1. Put the flag directly on the C++ struct/class (`ValueList::isConstant`) — not on
-   `Value` itself or on a separate wrapper. Lists and maps are reference types
-   (`Ref`), so the flag has to live on the value object for it to follow
-   aliases and function arguments.
-2. At the point that first creates the state (a declaration, say), do not reuse the
-   existing value as is: **copy it into a new object** and set the flag on that.
-   Otherwise you can silently freeze an object another variable already refers to
-   (see `Interpreter::freezeList`).
-3. The places that must check the state are the ones that "directly mutate" the
-   value — content changes (`add`/`remove`/`x[i] = ...`), not variable
-   reassignment. Separately from the existing per-variable constant check
-   (the constant bit of a variable's meta, which `Interpreter::placeCheck` reads), add code that checks the value's own flag
-   to the execution part of those operations (`writeIndex`, `applyCollectionOp`).
-4. Decide up front whether nested elements are frozen too (deep immutability) or
-   not (shallow). `constant list` is shallowly immutable, like a Python tuple: it
-   locks only the top-level slots and leaves any lists/maps inside as they are — a
-   new type may choose differently.
+1. Put the flag on what the value refers to (`Counted`, which a list, a map and an object begin with), not on `Value` itself or on a wrapper. Lists, maps and objects are shared, so the flag has to live
+   there to follow the value into other variables and function arguments.
+2. Where the state begins, do not flag a value that something else holds too: another variable would change its behaviour without a word. **Copy it and flag the copy**, unless nothing else refers to it (`solelyHeld`).
+3. Decide how deep the state goes, and keep that true everywhere. A constant is constant all the way down, so whoever checks one container never has to ask what contains it (`ConstantMarker` in `Value.h`).
+4. Check the flag wherever the *content* of the value is changed: `writeField`, `writeIndex` and `applyCollectionOp` in the interpreter, the fast paths of `SetField`, `SetIndex` and `ListPush`, and the two optimisations that write in place
+   ([the bytecode machine](../internals/bytecode.md#constants)). A check of the variable's own flag (the constant bit of its meta) is separate, and is what refuses `X = 2`.
+5. Say what a copy does with the state. `copy` gives an ordinary value.
 
 ## 6. Toggling per-call state with function scope (e.g. `pure`)
 

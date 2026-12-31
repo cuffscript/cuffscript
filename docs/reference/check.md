@@ -42,7 +42,7 @@ An error has the code and the message that the run would have given it; the [err
 | :--- | :--- |
 | A variable that is not declared, is used above its declaration, or is a global that the function has not [bridged](language.md#71-reaching-a-global-from-a-function) | `E4-001` |
 | A function that does not exist, or whose library no `use` names | `E4-002` |
-| A change to a constant; a constant whose name is not in capitals | `E4-003`, `E4-004` |
+| A change to a constant or to what it holds, through its name or in a `with` block on it; a constant whose name is not in capitals | `E4-003`, `E4-004` |
 | An operator, an index, a loop, `add`, `remove`, `fail` or a library function given a value of a type it cannot take | `E4-005` |
 | The wrong number of arguments, for a function, a method, a constructor or a library function | `E4-010` |
 | A value stored in a variable or a field of another type, a loop variable that cannot hold a number, a handler for a type that no error has | `E4-020` |

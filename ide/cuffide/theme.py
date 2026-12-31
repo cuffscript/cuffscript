@@ -83,10 +83,11 @@ class ThemeMixin:
             background="#3a3d41" if dark else "#e8eef7",
             foreground="#ffffff" if dark else "#111111",
         )
-        try:
-            editor.tag_configure("problem", underline=True, underlinefg="#f14c4c")
-        except tk.TclError:
-            editor.tag_configure("problem", underline=True)
+        for advice, tag in enumerate(("problem", "advice")):
+            try:
+                editor.tag_configure(tag, underline=True, underlinefg=self.PROBLEM_COLORS[advice])
+            except tk.TclError:
+                editor.tag_configure(tag, underline=True)
         editor.tag_raise("comment")
         editor.tag_configure("search_match", background=self.FIND_MATCH_BG)
         editor.tag_configure("search_current", background=self.FIND_CURRENT_BG)

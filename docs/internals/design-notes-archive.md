@@ -3003,3 +3003,42 @@ fail with each. That takes a minute, and is worth doing for a new one.
 **Not done: long paths on Windows.** A path of more than 260 characters needs the form `\\?\C:\...`. The library of MinGW does not understand it: `create_directories` never returned. A manifest would do, but only where the system has long paths switched on.
 
 **Not done: programs for older Linux systems.** Four functions of the C library, `fmod` among them, bring its version 2.38, and GCC 14 brings its own. Linking the C++ library in doubles the program and still needs 2.38. Building on an older system is the way, and the installation guide says so.
+
+## 102. v8.0.0: a constant is its whole value, and a range can be empty
+
+**What a constant protected.** Three rules had grown side by side. A constant list was read-only under every name, but only at the top: `ROWS[1][1] = 5` worked. A constant map was protected at every depth, but only through its own name: another variable could change it. A constant object was protected like a map, so its own
+methods and a `with` block changed it. Each rule could be explained, and nobody could remember which was which. The value carries the property now, all of it, whatever it is.
+
+**Why it copies.** `constant list S = source` has always made a copy, so that `source` goes on being an ordinary list. The same reason holds for what is inside, and for objects. Making a shared object read-only in place would let a declaration in one corner of a program break a variable in another. Keeping a reference to the shared object and
+refusing changes made "through the constant" was the old rule, and is what methods and other names got around. So the value is copied as far as others hold it, and a constant made from an object is another object. A program that wants a name for an object that goes on changing has variables for that.
+
+**Why `copy` undoes it at every depth.** `copy` is shallow. A shallow copy of something that is read-only all the way down would be a list that can be changed, with lists in it that cannot, and the hint "make a copy to change" would be wrong one level deeper. What belongs to a constant cannot be told from a copy of it except by
+trying to change it, so copying it takes nothing away. Ordinary values inside are shared as before.
+
+**Tasks and errors.** A task has no fields, so there is nothing to protect, and it stays the one task. The engine writes into an error object that is raised: the place and the backtrace. For an error that belongs to a constant it writes into a copy.
+
+**Constant fields.** The list in a constant field was read-only from the moment it was assigned, so `init` could not add to it, while the map in the field beside it could be filled. Both are finished when `init` returns.
+
+**Where the mark is.** One byte in what every counted value begins with, where there was room. The check is a load from a cache line that the write touches anyway; no program of the twenty in the speed comparison became slower. The way through a value uses a list instead of recursion, since lists can be nested deeper than the stack.
+The barrier that `placeSet` carried down a path to know whether it had crossed a constant field is gone: the value at the end knows.
+
+**Two writes that ask nobody.** `x = x + more` adds to the old value where it is when nothing else holds it, and it was the assignment afterwards that refused the change. `self.name = self.name + "c"` in a method of a constant object would have changed the text and then raised the error. The optimisation looks at the mark of the object now, not only at that of the list.
+It was found by asking, for every write in the interpreter, what comes before the check.
+
+**A step for `loop repeat`.** `1 ~ length(xs)` runs twice for an empty list, first with 1 and then with 0. The reference said so, the FAQ said so, and the author of this note still walked into it while writing a program that draws a landscape. Counting down without being asked cannot be taken back without breaking every countdown there is. The step that was missing
+anyway solves it: it has a sign, and with a sign the direction is no longer a matter of which end is greater.
+
+The word `by` is not reserved, since it is a likely name for a parameter (`grow(number by)`). After an expression no name can follow, so there is no doubt what it means there. `1 ~ 10 ~ 3` would have needed no word, and nobody could read it. `step` was the other candidate; `by` sounds like `add ... to` and `remove at`.
+
+An error at a position in something empty names the step, but only when the position is the variable of a loop that has none. The first version said it for every empty list, also for a slice of one, where it was noise. The IDE marks such a loop before it runs. That is no mistake and is not reported by the check, which says only what is certain.
+
+**Where a program that computes spends its time.** The landscape program was profiled, not guessed at. A fifth of its instructions went into calling `math_floor`, `math_min` and the like: looking at the arguments, a value on the way in and out, a list of numbers for two of them, a handler for errors. The formulas are in a table now, beside what is wrong when they
+have no value, and the machine works them out itself when all arguments are numbers. Taken together with constants on the left of an operator (`1 - t`, `2 * t`) without a register of their own, and a type check that also moves the value it checked, that program needs a quarter less time. A loop that does nothing but `x.floor()` takes a quarter less as well. For programs that do none of this no difference can be measured.
+
+**Numbers that are not finite.** A program cannot make one, but a host can leave one in a list. The functions of `DLC:math` answered as their formulas happened to: `math_floor` gave infinity back, `math_sign` called NaN 0, `math_sqrt` spoke of a negative number, and `math_to_fixed` turned infinity into a whole number, which C++ does not define.
+Putting the formulas in a table made the differences visible, and one check on all results made some of the messages wrong. The rule stands where library functions read a number now, and holds for all of them: a number they work with is finite. The machine's short way asks the same of the arguments by adding them up, one addition each.
+
+**Smaller in return.** Registering a library function took the code for making a text, looking it up and assigning a `std::function`, once for each of some 150 functions. All of them go through one function now, and the program is smaller than 7.0.1 in spite of what was added.
+
+**How it was checked.** The second interpreter learned the new rules first, and agreed on 10,000 programs at the first try; 7.0.1 differs on two of three of them. A model of shared values in Python, 9,000 programs of aliases, rings and copies, and one of ranges, were each compared with the engine. 5,000 programs without the new syntax and without constants that hold more than a number gave the same as 7.0.1,
+every report included.

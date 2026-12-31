@@ -1,0 +1,5 @@
+note: E4-003
+note: What lies inside a constant list belongs to the constant too, also when a variable refers to it.
+constant list ROWS = [[1], [2]]
+list row = ROWS[2]
+row[1] = 5

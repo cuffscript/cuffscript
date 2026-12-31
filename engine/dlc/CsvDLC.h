@@ -188,7 +188,7 @@ namespace cuff
 
     }
 
-    inline void registerCsvDLC(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerCsvDLC(NativeTable &reg)
     {
         // Plain functions, not one closure type each: std::function then needs one handler for all of them, which
         // keeps the library small.

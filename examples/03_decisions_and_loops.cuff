@@ -32,6 +32,15 @@ loop repeat number k = 3 ~ 1 do:
     print(k)
 end
 
+note: by gives the step, and says which way to count: a range with nothing in it is then passed over.
+loop repeat number minute = 0 ~ 60 by 15 do:
+    print("minute", minute)
+end
+list tasks = []
+loop repeat number i = 1 ~ length(tasks) by 1 do:
+    print("never printed", tasks[i])
+end
+
 number n = 1
 loop while n < 20 do:
     n = n * 3

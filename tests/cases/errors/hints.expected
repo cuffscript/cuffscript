@@ -38,7 +38,7 @@ E4-005 'remove' requires a list or map, got str
 4 E4-005 unary '-' requires a number, got Player
 5 E4-005 cannot compare Player and number with '<'
 6 E4-005 length() expects a str, list, or map, got Player
-7 E4-005 list_sum() requires a list of numbers, found a Player
+7 E4-005 list_sum() expects a list of numbers, found a Player
 8 E4-005 list_sort() expects argument 1 to be a list, got Player
 9 E4-005 to_number() cannot convert a Player to a number
 10 E4-005 find() expects argument 2 to be a pattern, got Player

@@ -7,7 +7,7 @@
 namespace cuff
 {
 
-    inline void registerStringDLC(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerStringDLC(NativeTable &reg)
     {
         reg["str_upper"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {

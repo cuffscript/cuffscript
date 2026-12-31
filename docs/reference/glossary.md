@@ -26,7 +26,7 @@ The words this documentation uses in a particular way, in alphabetical order. Ea
 
 **class.** A description of a kind of thing: the fields its objects hold and the methods they have. Declared with `class Name do: ... end` at the top level of a file; its name starts with a capital letter. It is also a type name. See [classes](classes.md).
 
-**constant.** A variable declared `constant`, whose name is written in capitals and which cannot be changed. A field can be a constant too. A constant list is also read-only through every name. See [the language reference](language.md#33-constants).
+**constant.** A variable declared `constant`, whose name is written in capitals and which cannot be changed. A field can be a constant too. What a constant holds is read-only as a whole, at any depth and under every name. See [the language reference](language.md#33-constants).
 
 **cycle.** Lists, maps or objects that refer to each other in a ring, such as a list that contains itself. Counting alone cannot free one, so the engine looks for them from time to time and frees those nothing else refers to. See [memory](../internals/how-it-works.md#memory).
 

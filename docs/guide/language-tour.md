@@ -22,7 +22,7 @@ Ann 26 true
 ```
 
 A declaration names a type, a name and a value, and the variable keeps that type: `age = 26` stores a new value, and a value of another type is an error. `any` is the type of a variable that holds different kinds of values. A constant is written
-`constant number MAX = 10`, with a name in capitals, and cannot be changed.
+`constant number MAX = 10`, with a name in capitals, and cannot be changed. Neither can anything inside it, when it holds a list, a map or an object.
 
 ## Comments
 
@@ -136,6 +136,8 @@ print(n)
 9
 27
 ```
+
+A range counts down when it starts higher (`3 ~ 1`), and `by` gives it a step: `0 ~ 60 by 15`. A range with a step may be empty, so `1 ~ length(items) by 1` is the way to count the positions of a list that may have none.
 
 `loop each` visits the elements of a list, the keys of a map or the characters of a text, and `skip` goes on with the next pass. `stop` ends the nearest loop. A loop does not open a new scope: `i` and `n` are still there afterwards.
 

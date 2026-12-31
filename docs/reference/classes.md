@@ -46,7 +46,7 @@ A field is declared with the same words as a variable: `[constant] TYPE NAME = v
 - The default value is worked out **again for every object**, so each object gets its own list or map. It can call functions and make objects, and can use neither `self` nor any variable: give a field that depends on one its value in `init`.
 - The set of fields is fixed. Reading or writing a field the class does not have is an error that names the fields it does have (`E4-033`), which catches a misspelt name.
 - A field keeps its declared type. The default value is checked as the object is made, and every later assignment is checked against the type (`E4-020`), whether it is written in `init`, in another method or outside the class. A field that holds values of different types is declared `any`, and so is a field that is `empty` until it is set, such as the `next` of a linked list (`any next = empty`).
-- A `constant` field is written in capitals like any constant (`E4-004` otherwise). It can be assigned while `init` runs and cannot be changed afterwards (`E4-003`); what it holds is protected as a [constant](language.md#33-constants)'s value is.
+- A `constant` field is written in capitals like any constant (`E4-004` otherwise). While `init` runs, it can be assigned and what it holds can be built up like that of any field (`add 1 to self.PARTS`). When `init` has returned, or when the object is made if the class has none, the field cannot be assigned any more, and its value becomes read-only as a whole, as that of any [constant](language.md#33-constants) (`E4-003`).
 - A field is read and written with a dot: `player1.name`, `player1.x = 5`. Inside a method it is always reached through `self`.
 - Fields are places, so assignment, `add` and `remove` work on them and on what they hold: `add item to self.items`, `self.grid[2][3] = 0`.
 
@@ -57,6 +57,7 @@ A method is a function declared in a class body. It follows the rules of functio
 - The object the method was called on is `self`. A field is always written `self.name`; a bare `name` in a method is a variable of the method.
 - A method is called with a dot and parentheses: `player1.sayhello()`. A method is not a value, so `player1.sayhello` without the parentheses is an error (`E4-040`), and so is calling a field.
 - A method can be `async` (see [async methods](#async-methods)) or `pure`. A `pure` method may read fields and call other `pure` functions and methods; it cannot change a field (`E4-041`) or call a function that is not `pure` (`E4-029`).
+- A method that changes a field cannot be used on an object that belongs to a [constant](language.md#33-constants): the assignment in it is an error (`E4-003`). Methods that only read work as on any object.
 - Calls to a method count against the step budget and the recursion limit like calls to any function.
 
 ## Making an object

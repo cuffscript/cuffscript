@@ -422,7 +422,7 @@ namespace cuff::bc
                     break;
                 case Op::Sub: case Op::Mul: case Op::Div: case Op::Mod: case Op::Pow:
                 case Op::AddK: case Op::SubK: case Op::MulK: case Op::DivK: case Op::ModK: case Op::PowK:
-                case Op::Neg:
+                case Op::KSub: case Op::KDiv: case Op::Neg:
                     write(ins.a, Number); // or it fails
                     break;
                 case Op::Add:
@@ -442,6 +442,9 @@ namespace cuff::bc
                 case Op::Decl:
                 case Op::BindL:
                     write(ins.a, ofType(static_cast<uint32_t>(ins.c) >> kMetaTypeShift));
+                    break;
+                case Op::ChkDecl:
+                    write(ins.b, ofType(ins.x));
                     break;
                 case Op::ForPrep:
                     write(ins.a + 2 * kCellBytes, Number);
@@ -518,6 +521,11 @@ namespace cuff::bc
                 {
                     if (of(ins.a) != Any && of(ins.b) == Number)
                         known = numbers(op, Op::AddK, Op::AddNK);
+                }
+                else if (op == Op::KSub || op == Op::KDiv)
+                {
+                    if (of(ins.a) != Any && of(ins.b) == Number)
+                        known = op == Op::KSub ? Op::KSubN : Op::KDivN;
                 }
                 else if ((op >= Op::JLt && op <= Op::JEq) || (op >= Op::JNotLt && op <= Op::JNotEq))
                 {
@@ -1198,11 +1206,9 @@ namespace cuff::bc
                 return genLeaf(e, dst);
             guard(locOf(e));
             const uint32_t mark = top_;
+            Operand acc;
             if (!leftOperand(*first))
-            {
-                const Operand left = gen(*first, kNoCell);
-                return genStep(e, left, dst, mark);
-            }
+                return genFromConstant(e, *first, dst, mark, acc) ? acc : genStep(e, gen(*first, kNoCell), dst, mark);
             std::vector<const Expr *> chain;
             const Expr *node = &e;
             while (const Expr *next = leftOperand(*node))
@@ -1210,10 +1216,39 @@ namespace cuff::bc
                 chain.push_back(node);
                 node = next;
             }
-            Operand acc = gen(*node, kNoCell);
-            for (size_t k = chain.size(); k-- > 0;)
+            size_t k = chain.size();
+            if (genFromConstant(*chain.back(), *node, kNoCell, mark, acc)) // a chain has more than one step
+                --k;
+            else
+                acc = gen(*node, kNoCell);
+            while (k-- > 0)
                 acc = genStep(*chain[k], acc, k == 0 ? dst : kNoCell, mark);
             return acc;
+        }
+
+        // `1 - x` and the like, an operator with a number on its left: the number needs no register.
+        bool genFromConstant(const Expr &e, const Expr &first, int32_t dst, uint32_t mark, Operand &out)
+        {
+            double k = 0, other = 0;
+            if (e.kind != ExprKind::BinaryOp || !numberLiteral(first, k))
+                return false;
+            const auto &b = *std::get_if<BinaryOp>(&e.data);
+            Op op;
+            switch (b.op)
+            {
+            case BinOp::Add: op = Op::AddK; break;
+            case BinOp::Mul: op = Op::MulK; break;
+            case BinOp::Sub: op = Op::KSub; break;
+            case BinOp::Div: op = Op::KDiv; break;
+            default: return false;
+            }
+            if (numberLiteral(*b.right, other))
+                return false;
+            const Operand right = gen(*b.right, kNoCell);
+            const uint32_t r = resultCell(dst, &right);
+            emit(op, kConstantLeft, off(r), off(right.cell), numberConst(k), &b);
+            out = done(r, dst, mark);
+            return true;
         }
 
         // Whether working out `e` may run code of the program: a call of any kind, or a value shown in an f-string, which
@@ -2063,9 +2098,11 @@ namespace cuff::bc
             Var *v = top ? nullptr : findVar(curScope_, d.nameId);
             const bool badName = d.isConstant && !isValidConstantName(d.name);
             const bool fits = valueFits(*d.value, meta);
-            const bool mayFreeze = d.isConstant && (d.type.kind == TypeKind::List || d.type.kind == TypeKind::Any);
+            const bool holdsMore = d.type.kind == TypeKind::List || d.type.kind == TypeKind::Map || d.type.kind == TypeKind::Object ||
+                                   d.type.kind == TypeKind::Class || d.type.kind == TypeKind::Any;
+            const bool freezes = d.isConstant && holdsMore;
 
-            if (v && fits && !badName && !mayFreeze)
+            if (v && fits && !badName && !freezes)
             {
                 gen(*d.value, static_cast<int32_t>(v->cell));
                 if (v->needsMeta)
@@ -2080,8 +2117,17 @@ namespace cuff::bc
                     return;
                 }
                 if (!fits)
-                    emit(Op::ChkDecl, static_cast<uint16_t>(d.type.kind), off(value.cell), 0, 0, &d);
-                if (mayFreeze)
+                {
+                    // The check moves the value to where it goes, when nothing is left to be done with it.
+                    const bool moves = v && !v->needsMeta && value.temp && !freezes;
+                    emit(Op::ChkDecl, static_cast<uint16_t>(d.type.kind), off(value.cell), moves ? off(v->cell) : kNoCell, 0, &d);
+                    if (moves)
+                    {
+                        markDefinite(*v, meta, !guarded || (v->sameAttrs && !v->anyConst));
+                        return;
+                    }
+                }
+                if (freezes)
                 {
                     if (!value.temp)
                     {
@@ -2176,8 +2222,10 @@ namespace cuff::bc
                 top_ = base + 2;
                 gen(*loop.repeatEnd, static_cast<int32_t>(base + 1));
                 top_ = base + 3;
+                if (loop.repeatStep)
+                    gen(*loop.repeatStep, static_cast<int32_t>(base + 2));
                 const bool inPlace = direct && (loop.varType.kind == TypeKind::Number || loop.varType.kind == TypeKind::Any);
-                emit(Op::ForPrep, 0, off(base), inPlace ? off(v->cell) : kNoCell, 0, &loop);
+                loops_.back().stops.push_back(emit(Op::ForPrep, 0, off(base), inPlace ? off(v->cell) : kNoCell, 0, &loop));
                 uint32_t body = pc();
                 // A plain register of another declared type needs no binding: ForPrep refuses the type first.
                 if (!inPlace && !direct)
@@ -2442,15 +2490,14 @@ namespace cuff::bc
             const bool objectRoot = root.kind == RootKind::Self || root.kind == RootKind::WithObj;
             const bool touches = objectRoot || hasFieldStep(pl);
             const bool staticRoot = objectRoot || (root.variable && root.attrsKnown);
-            const uint16_t x = static_cast<uint16_t>(static_cast<uint16_t>(root.kind) | (collection ? kRootCollection : 0) |
-                                                     (root.kind == RootKind::Local && root.constant ? kRootConstant : 0));
+            const uint16_t x = static_cast<uint16_t>(static_cast<uint16_t>(root.kind) | (collection ? kRootCollection : 0));
 
-            if (staticRoot && root.constant && pl.steps.empty())
+            if (staticRoot && root.constant)
             {
                 emit(Op::Raise, static_cast<uint16_t>(collection ? RaiseKind::ConstantCollection : RaiseKind::ConstantAssign), 0, 0, 0, node);
                 return false;
             }
-            if (!staticRoot || root.constant || (kind_ != Proto::Kind::Function && touches))
+            if (!staticRoot || (kind_ != Proto::Kind::Function && touches))
             {
                 emit(Op::PlaceChk, x, 0, 0, root.operand, node);
                 return true;

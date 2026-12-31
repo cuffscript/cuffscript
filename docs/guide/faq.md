@@ -54,7 +54,7 @@ tea
 milk
 ```
 
-**Why does a `loop repeat` over an empty list run twice?** A `repeat` range counts down when the start is larger, so `1 ~ length(items)` with an empty list is `1 ~ 0`, which runs twice. Use `loop each` for the elements of a list, and keep `loop repeat` for counting.
+**Why does a `loop repeat` over an empty list run twice?** A `repeat` range counts down when the start is larger, so `1 ~ length(items)` with an empty list is `1 ~ 0`, which runs twice. With a step the loop only counts that way, so `1 ~ length(items) by 1` does not run at all. For the elements themselves use `loop each`, which has no such question.
 
 **How do I loop over a map?** `loop each` visits its keys, in the order they were added:
 
@@ -173,6 +173,12 @@ print(total)
 **How do I read a file?** `use DLC:filesystem`, then `file_read` or `file_readlines`. Files must be inside the script's folder, unless `cuffc` is started with [`--allow-read`](../reference/dlc/filesystem.md#files-outside-the-folder). See [`DLC:filesystem`](../reference/dlc/filesystem.md).
 
 **How do I make an HTTP request?** `use DLC:network`, then `network_get`, `network_post`, or `network_request` for other methods (`PUT`, `DELETE`) and for headers. It is plain HTTP only: there is no TLS, so `https://` addresses are refused. See [`DLC:network`](../reference/dlc/network.md).
+
+**Why are letters such as `é` or `한` garbled when PowerShell handles the output?** `cuffc` always writes UTF-8, and a console it writes to itself shows that correctly. When PowerShell takes the output first, as it does for a variable (`$out = cuffc app.cuff`), a pipe or `ForEach-Object -Parallel`, PowerShell decides how to read the bytes, and by default it uses the code page of the system. Tell it that they are UTF-8, for the session or in your `$PROFILE`:
+
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+```
 
 **Is the random generator suitable for passwords?** No. See [`DLC:random`](../reference/dlc/random.md).
 

@@ -1,0 +1,4 @@
+note: E4-003
+constant map PRICES = {"tea": 3}
+map same = PRICES
+same["tea"] = 4

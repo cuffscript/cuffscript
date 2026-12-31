@@ -69,6 +69,7 @@ await_statement = "await" postfix ;
 - `await postfix` is the statement form; `await` can also be used inside an expression (`number x = await f()`). When the operand is a call of an `async` function, the call runs to its end in place; any other operand is worked out first and must then be a `Task` ([language reference](language.md#65-asynchronous-functions-and-tasks)). Which of the two it is, is known only when the program runs.
 - An `expression` on its own is a statement; its value is discarded. This is how a call such as `print(1)` is a statement. A call of an `async` function written this way starts a task that no `Task` value stands for.
 - `skip` and `stop` act on the nearest enclosing loop and are an error outside one.
+- `by`, before the step of a `loop repeat`, is a word of the language in that place only, like `as` after `or_else`. Everywhere else both are ordinary names: `loop repeat number i = by ~ 9 by by do:` counts from the variable `by` in steps of its size.
 
 ```text
 block_statement = if | loop | with | function | class ;
@@ -78,7 +79,7 @@ if             = "if" expression "do" ":" body
                  [ "else" "do" ":" body ]
                  "end" ;
 
-loop           = "loop" "repeat" type NAME "=" expression "~" expression "do" ":" body "end"
+loop           = "loop" "repeat" type NAME "=" expression "~" expression [ "by" expression ] "do" ":" body "end"
                | "loop" "while" expression "do" ":" body "end"
                | "loop" "each" type NAME "in" expression "do" ":" body "end" ;
 

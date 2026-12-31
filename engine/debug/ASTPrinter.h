@@ -237,6 +237,12 @@ namespace cuff
                     indent(os, depth + 1);
                     os << "end:\n";
                     printExpr(os, *loop.repeatEnd, depth + 2);
+                    if (loop.repeatStep)
+                    {
+                        indent(os, depth + 1);
+                        os << "by:\n";
+                        printExpr(os, *loop.repeatStep, depth + 2);
+                    }
                 }
                 else if (loop.kind == LoopStmt::LoopKind::Each)
                 {

@@ -369,13 +369,13 @@ class Gen:
         kind = r.choices([k for k, _ in kinds], [w for _, w in kinds])[0]
         simple = True
         if kind == 'decl':
-            const = self.chance(0.1)
+            const = self.chance(0.12)
             name = self.fresh(fn, const)
             if const and self.chance(0.05):
                 name = self.fresh(fn)
             if not name:
                 return self.line(f'print({self.any(fn)})')
-            t = self.pick(TYPES)
+            t = self.pick(['number', 'str', 'boolean'] if const and self.old else TYPES)
             e = self.of(fn, t if self.chance(0.975) else self.pick(TYPES))
             self.line(f'{"constant " if const else ""}{t} {name} = {e}')
             fn.declared.append(name)
@@ -443,7 +443,8 @@ class Gen:
                 name = self.fresh(fn) or self.uid('i')
                 t = r.choice(['number', 'number', 'number', 'any', 'str'] if self.chance(0.1) else ['number', 'any'])
                 lo, hi = r.choice([('1', '3'), ('3', '1'), ('0', '0'), ('1', self.num(fn, 2)), (self.num(fn, 2), '2'), ('1', '2.5')] if self.chance(0.3) else [('1', '3'), ('2', '4'), ('3', '1')])
-                self.line(f'loop repeat {t} {name} = {lo} ~ {hi} do:')
+                step = '' if self.old or self.chance(0.6) else ' by ' + (r.choice(['1', '1', '2', '-1', '-1', '-3']) if self.chance(0.9) else self.num(fn, 2))
+                self.line(f'loop repeat {t} {name} = {lo} ~ {hi}{step} do:')
                 fn.declared.append(name)
                 fn.seen[name] = t
                 fn.loops += 1
@@ -687,7 +688,8 @@ def main():
     ap.add_argument('--max-steps', type=int, default=200000, help='the step budget of each run (default 200000)')
     ap.add_argument('--timeout', type=int, default=120, help='seconds one run may take (default 120); a sanitizer build is slow')
     ap.add_argument('--old', action='store_true',
-                    help='leave out what a build before 7.0.0 does not have: return types, and handlers that let other errors pass')
+                    help='leave out what a build before 8.0.0 does not have or has otherwise: return types, handlers that let other errors '
+                         'pass, loops with `by`, and constants that hold more than a number, a str or a boolean')
     ap.add_argument('--keep', default='fuzz-failures', help='where to write the programs that differ')
     args = ap.parse_args()
     a, b = os.path.abspath(args.a), os.path.abspath(args.b)

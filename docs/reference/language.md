@@ -150,8 +150,8 @@ func class extends with async pure private or_else self super is matches isa not
 ```
 
 A reserved word is always reserved: it cannot be the name of a variable, function, parameter, field or loop variable (a syntax error, with a
-hint that says so). `as` (after `or_else`) and `init` (the name of the method that sets up an object) are not reserved; they have their
-meaning only in those places.
+hint that says so). `as` (after `or_else`), `by` (after the range of a `loop repeat`) and `init` (the name of the method that sets up an object) are not
+reserved; they have their meaning only in those places.
 
 The names of the types (`any`, `number`, `str`, `boolean`, `list`, `map`, `match`, `pattern`, `object`, `empty`) and the names of classes are not reserved either. They are read as types only
 where a type may stand: at the start of a declaration, before the name of a parameter, before the name of a function, in a field declaration, in `loop repeat` and
@@ -279,30 +279,58 @@ print(PORT)
 80
 ```
 
-A constant can have any of the types above, and none of them accepts an assignment to the constant's own name. What else is
-protected depends on the type: a number, a string and a boolean have nothing else to protect, a list is read-only through every
-name, and a map or an object is protected only through the constant's own name. A `constant` field of a class protects its value
-in the same way, once `init` has returned.
+A constant is read-only as a whole: its name cannot be given another value, and nothing in the value it holds can be changed. That goes for every type and at any
+depth. When a constant holds a list, a map or an object, everything inside it belongs to the constant too: the elements, the entries, the fields, and what those hold.
 
-**Constant lists.** `constant list PRIMES = [2, 3, 5, 7]` creates a read-only list. `add`,
-`remove` and an assignment to one of its elements are errors (`E4-003`). The value is copied when the constant is created,
-so freezing it never freezes a list another variable already refers to; and the read-only property
-belongs to that list, so it follows the value into other variables and function arguments. The
-protection is shallow: a list or map stored inside the constant list can still be changed unless it
-was itself declared constant.
+The property belongs to the value, not to the name, so there is no way around it. A change is `E4-003` whether it is made through the constant's name, through a variable, a parameter or a
+loop variable that refers to the same thing, in a [`with` block](classes.md#the-with-block), or by a method that assigns to a field of the constant object it is called on:
 
-**Constant maps and objects.** Nothing can be changed through the name of a constant that holds a map or an object, at any depth: when
-`CONFIG` is a constant map, `CONFIG["key"] = ...`, `remove "key" from CONFIG` and `add 443 to CONFIG["ports"]` are all errors (`E4-003`), and so
-is `PLAYER.score = 1` when `PLAYER` is a constant object. The map or object itself is not frozen: another variable that was given it, a
-method of the object, or a [`with` block](classes.md#the-with-block) on it can still change it, and the constant then shows the change. Copy with `copy(CONFIG)` when a program needs a map
-that is independent of the constant.
+```cuff
+class Counter do:
+    number count = 0
+    func up() do:
+        self.count = self.count + 1
+    end
+end
+constant map START = {"levels": [1, 2], "counter": Counter()}
+list levels = START["levels"]
+add 3 to levels or_else as Error e do:
+    print(e.message)
+end
+START["counter"].up() or_else as Error e do:
+    print(e.message)
+end
+print(START["levels"], START["counter"].count)
+```
+
+```output
+cannot change this list: it belongs to a constant, which is read-only under every name
+cannot change this Counter: it belongs to a constant, which is read-only under every name
+[1, 2] 0
+```
+
+**A constant has a value of its own.** What is stored in it and is also held elsewhere, by a variable, a list or an object, is copied as the constant is created: the list `source` below can
+change, and `SNAPSHOT` does not. The copy goes all the way down, and keeps the shape: what was shared in two places of the value is shared in the constant, and lists or objects that refer to each other
+in a ring still do. A value that nothing else holds, such as a list written in the declaration, is not copied but made read-only where it is. So a constant that is made from an object is another object
+than that one (`is` tells them apart), and to keep a reference to an object that goes on changing, use a variable.
+
+**`copy` gives a value that can be changed**, at any depth, also when what it copies belongs to a constant (see [`copy`](builtins.md)):
 
 ```cuff
 list source = [1, 2, 3]
-constant list SNAPSHOT = source   note: a frozen copy of source
-add 99 to source                       note: allowed; SNAPSHOT is still [1, 2, 3]
-list mine = copy(SNAPSHOT)        note: a copy is a new, mutable list
+constant list SNAPSHOT = source
+add 99 to source
+list mine = copy(SNAPSHOT)
+add 4 to mine
+print(source, SNAPSHOT, mine)
 ```
+
+```output
+[1, 2, 3, 99] [1, 2, 3] [1, 2, 3, 4]
+```
+
+An operator or a function that makes a new list, such as `SNAPSHOT + [4]`, a slice or `list_sort(SNAPSHOT)`, gives an ordinary one, whose elements are those of the constant. A `constant` field of a class protects
+its value in the same way, once the object is made ([fields](classes.md#fields)). An `Error` that a constant holds can be raised with `fail`: what is raised is a copy, which gets the place and the backtrace.
 
 ---
 
@@ -548,6 +576,10 @@ loop repeat number i = 1 ~ 10 do:
     print(i)
 end
 
+loop repeat number i = 1 ~ 10 by 3 do:
+    print(i)
+end
+
 loop while [condition] do:
     ...
 end
@@ -558,31 +590,36 @@ end
 ```
 
 - `loop repeat [type] [var] = [start] ~ [end]` runs the body once for each whole number from `start` to
-  `end` inclusive, counting **down** when `start` is greater. Both bounds are evaluated once, before
-  the first pass, and must be whole numbers (`E4-024`). The type must accept numbers (`number` or `any`), which is checked once, before the first pass (`E4-020`).
-- A `repeat` range is never empty: `1 ~ 1` runs once, and `1 ~ 0` runs **twice**, with `i` equal to `1` and then `0`, because the loop counts down. To visit the elements of a list that may be empty, use `loop each`; a `repeat` loop over its positions has
-  to test the length first:
+  `end` inclusive, counting **down** when `start` is greater. `by [step]` after the range counts in steps, and says which way to count: up when the step is positive, down when it is negative.
+  `1 ~ 10 by 3` is 1, 4, 7 and 10; `10 ~ 1 by -4` is 10, 6 and 2. The end is part of the range, but the steps may pass over it.
+- The start, the end and the step are worked out once, in this order, before the first pass. All three must be whole numbers (`E4-024`), no further from 0 than 2<sup>53</sup>, and the step cannot be `0` (`E4-025`). The type must accept numbers
+  (`number` or `any`), which is checked once, before the first pass (`E4-020`).
+- **A range without a step is never empty**: `1 ~ 1` runs once, and `1 ~ 0` runs **twice**, with `i` equal to `1` and then `0`, because the loop counts down. **A range with a step is empty** when the step leads away from
+  the end, and the body then does not run: `1 ~ 0 by 1`. That is what a loop over the positions of a list needs, since the list may be empty. (To visit the elements themselves, `loop each` is shorter.)
 
   ```cuff
-  use DLC:list
   list items = []
-  if length(items) > 0 do:
-      loop repeat number i = 1 ~ length(items) do:
-          print(items[i])
-      end
+  loop repeat number i = 1 ~ length(items) by 1 do:
+      print(i, items[i])
   end
-  print("done")
+  loop repeat number i = 0 ~ 100 by 25 do:
+      print(i)
+  end
   ```
 
   ```output
-  done
+  0
+  25
+  50
+  75
+  100
   ```
 
 - `loop while` re-tests its condition before every pass.
 - `loop each [type] [var] in [collection]` runs the body once for each element of a list, each key of a map (in the order the keys were added, so `str` or `any`) or each character of a string (a code point, so `str` or `any`). The type is checked against every element as it is taken (`E4-020`). Anything else than a list, a map or a string is an error (`E4-005`). An empty collection runs the body no times. The loop visits what the collection held when it started, so adding to the list inside the body does not make the loop longer.
 - `stop` ends the **nearest enclosing** loop only, and `skip` ends the current pass of the nearest enclosing loop and goes on with the next one. Outside a loop either is an error (`E4-023`).
 - A loop does not open a scope: `[var]` and anything declared in the body remain visible after the
-  loop, holding their last values.
+  loop, holding their last values. A loop with no pass at all (over an empty collection, or a range with a step that is empty) declares nothing.
 
 ```cuff
 loop each str word in ["a", "", "b"] do:

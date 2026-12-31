@@ -79,6 +79,8 @@ picked and the run options last until it is closed.
   `cuffc --check`, which reads the program without running it and reports the first syntax error, or every mistake that
   [the check before a run](../reference/check.md) finds; an error that happens only while a program runs shows in the terminal when you run it. Each problem is
   underlined in the editor, the number of its line is red, and clicking it in the list goes there. A `cuffc` from before 7.0.0 only finds syntax errors.
+  In a file without mistakes, **an advice** is marked in the same places in amber: a `loop repeat` from 1 to the length of something that may be empty, which would then
+  [count down](../reference/language.md#53-loops). Nothing is said when the text tests the length above, or puts something in the list.
 
 ## Mending a problem
 
@@ -94,6 +96,7 @@ picked and the run options last until it is closed.
 | A field or a method of the same object without `self.` | The name with `self.` in front. |
 | A method or a function without its parentheses | The parentheses. |
 | A word of another language, such as `null`, `int` or `len` | The word that CuffScript has for it. |
+| A loop that counts down when a list is empty (an advice) | `by 1` behind the range. |
 
 The box says when there is a quick fix. For other problems there is none: what is meant cannot be read from the text.
 

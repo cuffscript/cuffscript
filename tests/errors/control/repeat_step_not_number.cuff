@@ -1,0 +1,5 @@
+note: E4-005
+any step = "2"
+loop repeat number i = 1 ~ 3 by step do:
+    print(i)
+end

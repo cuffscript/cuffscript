@@ -1,0 +1,129 @@
+note: a constant has a value of its own: what others hold as well is copied, once for each thing that is shared
+class Node do:
+    str name = ""
+    any next = empty
+    list seen = []
+    func init(str name) do:
+        self.name = name
+    end
+    func see(any what) do:
+        add what to self.seen
+        return length(self.seen)
+    end
+end
+Node a = Node("a")
+Node b = Node("b")
+a.next = b
+b.next = a
+constant Node RING = a
+a.name = "changed"
+b.see(1)
+print(RING.name, RING.next.name, RING.next.next is RING, RING is a, length(RING.next.seen))
+list shared = [1]
+constant list TWICE = [shared, shared]
+add 2 to shared
+print(TWICE, TWICE[1] is TWICE[2])
+list self_holding = [0]
+add self_holding to self_holding
+constant list ROUND = self_holding
+add 1 to self_holding
+print(length(ROUND), length(ROUND[2][2][2]))
+
+note: a constant made from a constant, or from a part of one
+constant list PART = RING.next.seen
+constant Node AGAIN = RING
+print(PART, AGAIN is RING)
+
+note: a copy can be changed all the way down, and the constant stays as it is
+constant map CONFIG = {"ports": [80, 443], "node": Node("n"), "deep": {"er": [[1]]}}
+map mine = copy(CONFIG)
+add 8080 to mine["ports"]
+mine["node"].name = "mine"
+mine["node"].see("x")
+add 2 to mine["deep"]["er"][1]
+mine["new"] = true
+print(mine["ports"], mine["node"].name, mine["node"].seen, mine["deep"], length(mine))
+print(CONFIG["ports"], CONFIG["node"].name, CONFIG["node"].seen, CONFIG["deep"], length(CONFIG))
+print(copy([1, [2]])[2], CONFIG["ports"] + [1], CONFIG["ports"][1~1])
+
+note: a copy of ordinary values shares what is inside, as ever, and copies only what belongs to a constant
+list inner = [1]
+list both = copy([inner, CONFIG["ports"]])
+add 2 to both[1]
+add 3 to both[2]
+print(inner, both, CONFIG["ports"])
+
+note: what a constant field holds can be built up while init runs, and stays read-only in a copy of the object
+class Report do:
+    constant list LINES = []
+    constant map COUNT = {}
+    constant any MADE = Node("made")
+    number shown = 0
+    func init(list words) do:
+        loop each str word in words do:
+            add word to self.LINES
+            self.COUNT[word] = length(word)
+        end
+        self.MADE.name = "by init"
+    end
+    func add_line(str line) do:
+        add line to self.LINES
+    end
+end
+Report report = Report(["one", "three"])
+print(report.LINES, report.COUNT, report.MADE.name)
+Report other = copy(report)
+other.shown = 1
+loop each Report r in [report, other] do:
+    r.add_line("no") or_else as Error e do:
+        print(e.code, e.message)
+    end
+    r.COUNT["no"] = 1 or_else as Error e do:
+        print(e.code, e.message)
+    end
+    r.MADE.see(1) or_else as Error e do:
+        print(e.code, e.message)
+    end
+end
+print(report.shown, other.shown, report.LINES is other.LINES)
+
+note: an object whose init failed is finished too
+list escaped = []
+class Half do:
+    constant list PARTS = []
+    func init(list where) do:
+        add 1 to self.PARTS
+        add self to where
+        fail "half made"
+    end
+end
+Half(escaped) or_else do: end
+add 2 to escaped[1].PARTS or_else as Error e do:
+    print(e.message)
+end
+print(escaped[1].PARTS)
+
+note: raising a constant error raises a copy, and the constant does not get the place
+class Refused do: end
+constant Error E = Error("told")
+fail E or_else as Error e do:
+    print(e.message, e.line > 0, E.line, length(e.backtrace), length(E.backtrace))
+end
+fail E or_else as Error e do:
+    print(e.message, E.line)
+end
+
+note: a task has nothing that could change
+async func number later(number n) do:
+    return n * 2
+end
+constant Task T = later(4)
+constant any EMPTY = Refused()
+print(await T, T.done(), type_of(EMPTY))
+
+note: `x = x + more` does not reach into a constant either
+str text = "ab"
+constant list TEXTS = [text]
+text = text + "c"
+list parts = TEXTS
+print(text, TEXTS, parts + [text], TEXTS)

@@ -21,15 +21,15 @@ using cuff::Engine;
 
 namespace
 {
-    int pass = 0, fail = 0;
+    int passed = 0, failures = 0;
 
     void check(bool cond, const std::string &msg)
     {
         if (cond)
-            ++pass;
+            ++passed;
         else
         {
-            ++fail;
+            ++failures;
             std::cout << "FAIL: " << msg << "\n";
         }
     }
@@ -109,7 +109,7 @@ namespace
             auto program = cuff::parseProgram(cuff::makeSourceRef(src));
             cuff::Interpreter interp(cfg);
             interp.run(*program, ".");
-            ++pass;
+            ++passed;
         }
         catch (const cuff::CuffError &e)
         {
@@ -589,6 +589,6 @@ int main()
               "a method that the engine runs is called from the line that showed the object:\n" + r.error);
     }
 
-    std::cout << pass << " passed, " << fail << " failed\n";
-    return fail == 0 ? 0 : 1;
+    std::cout << passed << " passed, " << failures << " failed\n";
+    return failures == 0 ? 0 : 1;
 }

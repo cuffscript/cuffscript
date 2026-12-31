@@ -105,7 +105,7 @@ _This table is generated from `engine/common/ErrorCodes.h` by `tools/docs.py`. C
 | <a id="e4-021"></a>`E4-021` | `global` outside a function body. | yes |
 | <a id="e4-022"></a>`E4-022` | `return` outside any function. | yes |
 | <a id="e4-023"></a>`E4-023` | `stop` or `skip` outside any loop. | yes |
-| <a id="e4-024"></a>`E4-024` | A position or range bound that is not a whole number. | yes |
+| <a id="e4-024"></a>`E4-024` | A position, or the start, end or step of a range, that is not a whole number. | yes |
 | <a id="e4-025"></a>`E4-025` | An argument of the right type but a value the function or operator does not accept. | yes |
 | <a id="e4-026"></a>`E4-026` | A string, list, map, class declaration, or number of tasks larger than its limit. | yes |
 | <a id="e4-027"></a>`E4-027` | A `pure` function that reaches a global variable. | yes |
@@ -260,7 +260,7 @@ print(missing)
 print(missing_fn(1))
 ```
 
-**E4-003.** A constant was changed, or what it holds: see [constants](language.md#33-constants) for what is protected. Declare the value without `constant` if it has to change. To change a constant list, copy it first into an ordinary list.
+**E4-003.** A constant was changed, or something that belongs to one: a list, a map or an object in it, at any depth and under any name (see [constants](language.md#33-constants)). Declare the value without `constant` if it has to change, or change a copy: `list mine = copy(NAMES)`.
 
 ```cuff error E4-003
 constant number MAX = 1
@@ -374,13 +374,13 @@ return
 stop
 ```
 
-**E4-024.** A position or a range bound that is not a whole number. Round it first with `math_floor` or `math_round`.
+**E4-024.** A position, or the start, the end or the step of a range, that is not a whole number. Round it first with `math_floor` or `math_round`.
 
 ```cuff error E4-024
 print("abc"[1.5])
 ```
 
-**E4-025.** The argument has the right type, but a value the function cannot use: text that is not a number, a negative square root, an empty list where the function needs one element, and so on. An operator raises it when its result is [too large for a number](language.md#42-arithmetic). The message says which. Check the value first, or recover with `or_else`.
+**E4-025.** The argument has the right type, but a value the function cannot use: text that is not a number, a negative square root, an empty list where the function needs one element, and so on. A `loop repeat` with a step of `0` is one too. An operator raises it when its result is [too large for a number](language.md#42-arithmetic). The message says which. Check the value first, or recover with `or_else`.
 
 ```cuff error E4-025
 print(to_number("abc"))

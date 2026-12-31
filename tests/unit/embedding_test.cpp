@@ -14,15 +14,15 @@ namespace
     using cuff::Engine;
     using cuff::Value;
 
-    int pass = 0, fail = 0;
+    int passed = 0, failures = 0;
 
     void check(bool cond, const std::string &msg)
     {
         if (cond)
-            ++pass;
+            ++passed;
         else
         {
-            ++fail;
+            ++failures;
             std::cout << "FAIL: " << msg << "\n";
         }
     }
@@ -108,6 +108,17 @@ namespace
         check(!r.success && has(r.error, "[E4-020]") && engine.get("n")->asNumber() == 7, "set() keeps a variable to its declared type");
         r = engine.set("LIMIT", Value::makeNumber(11));
         check(!r.success && has(r.error, "[E4-003]") && engine.get("LIMIT")->asNumber() == 10, "set() does not change a constant");
+        {
+            // A list that the host holds too: the constant gets one of its own.
+            auto held = std::make_shared<cuff::ValueList>();
+            held->items.push_back(Value::makeNumber(1));
+            engine.set("given", Value::makeList(held));
+            check(engine.run("constant any GIVEN = given\nadd 2 to given\n").success && held->items.size() == 2 && engine.get("GIVEN")->asList()->items.size() == 1,
+                  "a constant made from a list of the host is a copy, and the host's list goes on being one that a program changes");
+            const Value constant = *engine.get("GIVEN");
+            engine.set("again", constant);
+            check(has(engine.run("add 3 to again\n").error, "[E4-003]"), "a constant's list that the host hands back stays read-only");
+        }
         check(engine.set("loose", Value::makeStr("anything")).success, "set() stores any value in an `any` variable");
 
         check(engine.set("shared", Value::makeNumber(42)).success, "set() declares a variable that the program has not");
@@ -316,7 +327,7 @@ namespace
     }
 
     // The numbers of a program are finite, whatever the host hands it; inside a list or a map the host is trusted, and a
-    // number that is not finite does no harm there.
+    // number that is not finite does no harm there: what works with it says so.
     void finiteNumberTests()
     {
         const double inf = std::numeric_limits<double>::infinity(), nan = std::numeric_limits<double>::quiet_NaN();
@@ -371,6 +382,43 @@ namespace
             check(!engine.run(std::string("print(") + use + ")\n").success, std::string("a result that is not finite is an error: ") + use);
             check(!engine.call("steps", {*engine.get("xs")}).success, "and so it is where a variable of the type number holds one");
         }
+        // A library function works with finite numbers only, and says which argument is none (`?`): also where its formula would
+        // give a finite result for it, and for a method, which the machine calls in another way.
+        check(engine.run("use DLC:string\nuse DLC:datetime\nuse DLC:time\nuse DLC:random\n").success, "the other libraries are there");
+        const std::pair<const char *, const char *> numbers[] = {{"xs[2]", "NaN"}, {"xs[3]", "-Infinity"}, {"xs[5]", "Infinity"}};
+        const auto refuses = [&](std::string use, const std::pair<const char *, const char *> &number, const std::string &what)
+        {
+            use.replace(use.find('?'), 1, number.first);
+            // At the top level and in a function, and there a second time, when the machine knows what is called.
+            static int made = 0;
+            const std::string name = "use_" + std::to_string(++made);
+            const std::string text = "func " + name + "(list xs) do:\n    return " + use + "\nend\n";
+            check(engine.run(text).success, "declared: " + use);
+            for (int turn = 0; turn < 3; ++turn)
+            {
+                const auto got = turn == 0 ? engine.run("print(" + use + ")\n") : engine.call(name, {*engine.get("xs")});
+                check(!got.success && has(got.error, "[E4-025]") && has(got.error, "() expects " + what + number.second), use + " says what is wrong: " + got.error);
+            }
+        };
+        for (const auto &number : numbers)
+        {
+            for (const char *use : {"math_floor(?)", "math_ceil(?)", "math_trunc(?)", "math_abs(?)", "math_sign(?)", "math_sqrt(?)", "math_exp(?)", "math_log(?)", "math_log2(?)",
+                                    "math_log10(?)", "math_sin(?)", "math_atan(?)", "math_asin(?)", "math_round(?)", "math_round(?, 2)", "math_to_fixed(?, 2)", "math_min(?)",
+                                    "math_clamp(?, 0, 1)", "math_bit_not(?, 8)", "list_range(?, 1)", "datetime_parts(?)", "time_sleep(?)", "random_int(?, 1)", "?.floor()", "?.to_fixed(1)"})
+                refuses(use, number, "argument 1 to be a finite number, got ");
+            for (const char *use : {"math_min(1, ?)", "math_max(1, ?)", "math_mod(1, ?)", "math_pow(1, ?)", "math_atan2(1, ?)", "math_log(2, ?)", "str_repeat(\"a\", ?)"})
+                refuses(use, number, "argument 2 to be a finite number, got ");
+            for (const char *use : {"math_clamp(1, 0, ?)", "math_max(1, 2, ?)", "list_range(1, 2, ?)"})
+                refuses(use, number, "argument 3 to be a finite number, got ");
+            for (const char *use : {"list_sum([1, ?])", "list_average([1, ?])", "math_min([1, ?])", "math_max([?])"})
+                refuses(use, number, "a list of finite numbers, found ");
+        }
+        for (const char *use : {"math_max(1e308, 1.5e308) is 1.5e308", "math_clamp(1.5e308, 1e308, 1.7e308) is 1.5e308", "math_abs(-1.7e308) is 1.7e308"})
+            check(printed([&] { engine.run(std::string("print(") + use + ")\n"); }) == "true\n", std::string("large numbers are finite: ") + use);
+
+        // A function of the host gets what the host put in the list.
+        engine.addFunction("host_is_nan", [](Args &args) -> Value { return Value::makeBool(args.number(0) != args.number(0)); });
+        check(printed([&] { engine.run("print(host_is_nan(xs[2]), host_is_nan(xs[5]))\n"); }) == "true false\n", "Args::number gives a number as it is");
         for (const char *use : {"list_sort(xs)", "list_sum(xs)", "list_unique(xs)", "math_max(xs)", "math_min(xs)", "xs[1] + 1", "xs[2] % 3", "5 % xs[2]",
                                 "xs[1] ** 2", "math_mod(1, xs[1])", "math_round(xs[2], 2)", "math_clamp(xs[1], 0, 1)", "list_range(0, xs[4])",
                                 "list_range(xs[1], 1, xs[2])", "math_floor(xs[4])", "to_str(xs)", "[1, 2][xs[1]]", "time_text(xs[4])"})
@@ -450,6 +498,6 @@ int main()
     finiteNumberTests();
     sharedPointerTests();
     vectorFunctionTests();
-    std::cout << pass << " passed, " << fail << " failed\n";
-    return fail == 0 ? 0 : 1;
+    std::cout << passed << " passed, " << failures << " failed\n";
+    return failures == 0 ? 0 : 1;
 }

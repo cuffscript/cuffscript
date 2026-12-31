@@ -268,8 +268,15 @@ namespace
             "class Mine extends Error do: number level = 2 end\nfail Mine(\"m\") or_else as Error e do: if e isa Mine do: print(e.level) end end\n",
             // a constant whose value could not be worked out can be given another
             "constant number A = to_number(\"x\") or_else do: A = 1 end\nconstant list B = [1][5] or_else do: end\nB = [2]\nadd A to B\nprint(A, B)\n",
-            // a constant of a list keeps what is inside it changeable
-            "constant list ROWS = [[1], {}]\nadd 2 to ROWS[1]\nROWS[1][1] = 5\nROWS[2][\"k\"] = 1\nprint(ROWS)\n",
+            // what a constant's value was made from, and a copy of the constant, can be changed
+            "list row = [1]\nconstant list ROWS = [row, {}]\nadd 2 to row\nlist mine = copy(ROWS)\nadd 3 to mine[1]\nmine[2][\"k\"] = 1\nprint(ROWS, mine)\n",
+            // names in a `with` block around a constant that are variables of the block, or members only of the class of the object
+            "class P do: number n = 1 end\nclass Q extends P do: number m = 1 end\nconstant P KP = Q()\nnumber m = 5\nwith KP do:\n    number n = 2\n    n = 3\n    print(n, m)\nend\n"
+            "with P() do:\n    n = 2\n    .n = 3\nend\n",
+            "class P do: list n = [1] end\nconstant P KP = P()\nwith copy(KP) do:\n    add 1 to n\n    n[1] = 2\n    n = []\nend\nP p = KP\nif false do: p.n = [] end\nprint(KP.n)\n",
+            // a loop with a step may not run at all, so what it declares may not be there
+            "loop repeat number i = 1 ~ 0 by 1 do: number late = 1 end\nstr i = \"a\"\nprint(i)\n",
+            "if true do: str i = \"a\" end\nprint(1 / 0) or_else do:\n    loop repeat number i = 1 ~ 0 by 1 do: end\n    print(i + \"b\")\nend\n",
             "func f(number a, number b = a * 2) do: return a + b end\nprint(f(1), f(1, 2))\n",
             "map m = {to_str(1): 2}\nloop each str k in m do: print(k, m[k]) end\nprint(match(\"ab\", p\"<x:a>\")[\"x\"])\n",
             // a function that never gets to its end, by way of others
@@ -316,6 +323,15 @@ namespace
             {"E4-003", "constant number X = 1\nX = 2\n"},
             {"E4-003", "constant list XS = [1]\nXS[1] = 2\n"},
             {"E4-003", "constant map M = {}\nM[\"a\"] = 2\n"},
+            {"E4-003", "constant list XS = [[1]]\nXS[1][1] = 2\n"},
+            {"E4-003", "constant list XS = [[1]]\nadd 2 to XS[1]\n"},
+            {"E4-003", "class P do: number n = 1 end\nconstant P KP = P()\nKP.n = 2\n"},
+            {"E4-003", "class P do: number n = 1 end\nconstant P KP = P()\nwith KP do: n = 2 end\n"},
+            {"E4-003", "class P do: number n = 1 end\nconstant P KP = P()\nwith KP do: .n = 2 end\n"},
+            {"E4-003", "class P do: list n = [1] end\nconstant P KP = P()\nwith KP do: n[1] = 2 end\n"},
+            {"E4-003", "class P do: list n = [1] end\nconstant P KP = P()\nwith KP do: add 2 to n end\n"},
+            {"E4-003", "class P do: map n = {} end\nconstant P KP = P()\nwith KP do: remove \"a\" from n end\n"},
+            {"E4-003", "class P do: map n = {} end\nclass Q do: P p = P() end\nconstant Q KQ = Q()\nwith KQ.p do: n[1] = 2 end\n"},
             {"E4-003", "constant number X = 1\nfunc f() do:\n    global X\n    X = 3\nend\nf()\n"},
             {"E4-004", "constant number low = 1\n"},
             {"E4-005", "print(\"a\" + 1)\n"},
@@ -330,6 +346,8 @@ namespace
             {"E4-005", "print([1][\"a\"~2])\n"},
             {"E4-005", "loop each any x in 5 do: end\n"},
             {"E4-005", "loop repeat number i = \"a\" ~ 2 do: end\n"},
+            {"E4-005", "loop repeat number i = 1 ~ 2 by \"a\" do: end\n"},
+            {"E4-020", "loop repeat str s = 1 ~ 0 by 1 do: end\n"},
             {"E4-005", "number n = 1\nadd 1 to n\n"},
             {"E4-005", "map m = {}\nremove 1 from m\n"},
             {"E4-005", "fail 5\n"},

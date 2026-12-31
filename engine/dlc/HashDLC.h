@@ -566,7 +566,7 @@ namespace cuff
 
     }
 
-    inline void registerHashDLC(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerHashDLC(NativeTable &reg)
     {
         // Plain functions, not one closure type each: std::function then needs one handler for all of them, which
         // keeps the library small.

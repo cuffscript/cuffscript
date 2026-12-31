@@ -45,19 +45,21 @@ class ListValue:
 
 
 class MapValue:
-    __slots__ = ('value',)
+    __slots__ = ('value', 'const')
 
     def __init__(self, v):
         self.value = v
+        self.const = False
 
 
 class ObjectValue:
-    __slots__ = ('cls', 'own', 'making')
+    __slots__ = ('cls', 'own', 'making', 'const')
 
     def __init__(self, c):
         self.cls = c
         self.own = {}
         self.making = False
+        self.const = False
 
 
 class TaskValue:
@@ -86,6 +88,45 @@ class CopiedTask(TaskValue):
 
     def __setattr__(self, k, v):
         setattr(self.of, k, v)
+
+
+
+def read_only(v, made=None):
+    """What a constant holds: a copy of the value and of everything in it, none of which can be changed."""
+    made = {} if made is None else made
+    if not isinstance(v, (ListValue, MapValue, ObjectValue, ErrorValue)) or v.const or (isinstance(v, ObjectValue) and not v.own):
+        return v
+    if id(v) in made:
+        return made[id(v)]
+    if isinstance(v, ErrorValue):
+        new = made[id(v)] = v.copied()
+    else:
+        new = made[id(v)] = ObjectValue(v.cls) if isinstance(v, ObjectValue) else type(v)(None)
+        copy_into(new, v, lambda x: read_only(x, made))
+    new.const = True
+    return new
+
+
+def ordinary(v, made=None):
+    """The value itself, or a copy that can be changed when it belongs to a constant."""
+    made = {} if made is None else made
+    if not isinstance(v, (ListValue, MapValue, ObjectValue)) or not v.const:
+        return v
+    if id(v) in made:
+        return made[id(v)]
+    new = made[id(v)] = ObjectValue(v.cls) if isinstance(v, ObjectValue) else type(v)(None)
+    copy_into(new, v, lambda x: ordinary(x, made))
+    return new
+
+
+def copy_into(new, v, part):
+    if isinstance(v, ListValue):
+        new.value = [part(x) for x in v.value]
+    elif isinstance(v, MapValue):
+        new.value = {k: part(x) for k, x in v.value.items()}
+    else:  # what a constant field holds stays read-only
+        new.own = {n: x if isinstance(x, (ListValue, MapValue, ObjectValue)) and x.const and v.cls.field(n)[1][4] else part(x)
+                   for n, x in v.own.items()}
 
 # ---- how a statement ends early --------------------------------------------------------------------------------------------
 
@@ -343,11 +384,8 @@ class Reference:
             self.fail('E4-034')
         if not self.accepts(f[1][1], v):
             self.fail('E4-020')
-        if f[1][4] and (not o.making):
+        if o.const or (f[1][4] and (not o.making)):
             self.fail('E4-003')
-        if f[1][4] and isinstance(v, ListValue):
-            v = ListValue(list(v.value))
-            v.const = True
         o.own[name] = v
 
     def enter(self, fn, args, self_=None, owner=None, awaited=False, frame=None):
@@ -488,9 +526,6 @@ class Reference:
                 v = self.evaluate(e, Frame(Scope(), None, k))
                 if not self.accepts(t, v):
                     self.fail('E4-020')
-                if const and isinstance(v, ListValue):
-                    v = ListValue(list(v.value))
-                    v.const = True
                 o.own[n] = v
         self.line = line
         m = c.method('init')
@@ -499,11 +534,20 @@ class Reference:
         if not m:
             if args:
                 self.fail('E4-010')
+            self.finished(o)
             return o
         o.making = True
-        self.call(m[1], args, o, m[0])
-        o.making = False
+        try:
+            self.call(m[1], args, o, m[0])
+        finally:
+            self.finished(o)
         return o
+
+    def finished(self, o):
+        o.making = False
+        for n in o.own:
+            if o.cls.field(n)[1][4]:
+                o.own[n] = read_only(o.own[n])
 
     def call_name(self, frame, name, args, aw=False):
         sc = frame.scope
@@ -560,19 +604,15 @@ class Reference:
             return truthy(a[0])
         if name == 'copy':
             v = a[0]
-            if isinstance(v, ListValue):
-                return ListValue(list(v.value))
-            if isinstance(v, MapValue):
-                return MapValue(dict(v.value))
             if isinstance(v, TaskValue):
                 while hasattr(v, 'of'):
                     v = v.of
                 n = CopiedTask(v)
                 return n
-            if isinstance(v, ObjectValue):
-                o = ObjectValue(v.cls)
-                o.own = dict(v.own)
-                return o
+            if isinstance(v, (ListValue, MapValue, ObjectValue)):
+                new, made = ObjectValue(v.cls) if isinstance(v, ObjectValue) else type(v)(None), {}
+                copy_into(new, v, lambda x: ordinary(x, made))
+                return new
             self.fail('E4-005')
         if name == 'to_number':
             v = a[0]
@@ -603,6 +643,13 @@ class Reference:
     def number(self, x):
         if not isinstance(x, float) or isinstance(x, bool):
             self.fail('E4-005')
+        return x
+
+    def whole(self, x):
+        if x != math.floor(x):
+            self.fail('E4-024')
+        if abs(x) > 2 ** 53:
+            self.fail('E4-025')
         return x
 
     def finite(self, x):
@@ -821,7 +868,7 @@ class Reference:
                 sc = sc.up
             return ('field', sc.holder)
 
-    def assign(self, frame, p, v, barrier=None):
+    def assign(self, frame, p, v):
         k = p[0]
         if k in ('var', 'dot'):
             r, x = self.root(frame, p)
@@ -837,17 +884,13 @@ class Reference:
             o = self.evaluate(p[1], frame)
             if not isinstance(o, ObjectValue):
                 self.fail('E4-033' if isinstance(o, (ErrorValue, TaskValue)) else 'E4-035')  # objects without the fields used here
-            if (o.cls.field(p[2]) or o.cls.method(p[2])) and self.barrier(frame, p[1]):
-                self.fail('E4-003')
             return self.write_field(frame, o, p[2], v)
         if k == 'idx':
             x = self.evaluate(p[1], frame)
             i = self.evaluate(p[2], frame)
-            if self.barrier(frame, p[1]):
+            if isinstance(x, (ListValue, MapValue)) and x.const:
                 self.fail('E4-003')
             if isinstance(x, ListValue):
-                if x.const:
-                    self.fail('E4-003')
                 if not isinstance(i, float):
                     self.fail('E4-005')
                 x.value[self.position(i, len(x.value))] = v
@@ -859,19 +902,7 @@ class Reference:
                 return
             self.fail('E4-005')
 
-    def first(self, frame, p, assign=False):
-        whole = p[0] in ('var', 'dot')
-        while p[0] in ('idx', 'fld'):
-            p = p[1]
-        if p[0] == 'var':
-            r = self.find(frame, p[1])
-            if r is None:
-                self.undefined(frame, p[1])
-            if whole and assign and (r[0] == 'var') and r[1].const:
-                self.fail('E4-003')
-
     def check_root(self, frame, p):
-        whole = p[0] in ('var', 'dot')
         touch = False
         while p[0] in ('idx', 'fld'):
             touch = touch or p[0] == 'fld'
@@ -882,35 +913,11 @@ class Reference:
             r = self.find(frame, p[1])
             if r is None:
                 self.undefined(frame, p[1])
-            if r[0] == 'var' and r[1].const and (whole or not isinstance(r[1].value, ListValue)):
+            if r[0] == 'var' and r[1].const:
                 self.fail('E4-003')
             touch = touch or r[0] == 'field'
         if touch and frame.pure:
             self.fail('E4-041')
-
-    def barrier(self, frame, p):
-        """a constant field that holds no list, crossed on the way to the place (its own last step not counted)"""
-        o = None
-        if p[0] == 'fld':
-            o = self.evaluate(p[1], frame)
-            if self.barrier(frame, p[1]):
-                return True
-        elif p[0] == 'idx':
-            return self.barrier(frame, p[1])
-        elif p[0] == 'var':
-            r = self.find(frame, p[1])
-            if r and r[0] == 'field':
-                o = r[1]
-        elif p[0] == 'dot':
-            sc = frame.scope
-            while sc.holder is None:
-                sc = sc.up
-            o = sc.holder
-        if not isinstance(o, ObjectValue) or o.making:
-            return False
-        n = p[1] if p[0] in ('var', 'dot') else p[2]
-        f = o.cls.field(n)
-        return bool(f and f[1][4] and (not isinstance(o.own[n], ListValue)))
 
     def block(self, body, frame):
         for st in body:
@@ -948,9 +955,8 @@ class Reference:
                 self.fail('E4-004')
             if not self.accepts(t[2], v):
                 self.fail('E4-020')
-            if t[5] and isinstance(v, ListValue):
-                v = ListValue(list(v.value))
-                v.const = True
+            if t[5]:
+                v = read_only(v)
             frame.scope.names[t[3]] = Variable(t[2], v, t[5])
         elif k == 'expr':
             r = self.evaluate(t[2], frame)
@@ -962,6 +968,8 @@ class Reference:
             if isinstance(v, str):
                 raise Raised('E7-001', self.line, None, 'Error', v)
             if isinstance(v, ErrorValue):
+                if v.const:
+                    v = v.copied()
                 if not v.error.line:
                     v.error.line = self.line
                 raise Raised(v.error.code, v.error.line, v, v.error.name, v.error.msg)
@@ -983,8 +991,6 @@ class Reference:
             self.check_root(frame, t[3])
             v = self.evaluate(t[2], frame)
             x = self.evaluate(t[3], frame)
-            if self.barrier(frame, t[3]):
-                self.fail('E4-003')
             if not isinstance(x, ListValue):
                 self.fail('E4-005')
             if x.const:
@@ -994,12 +1000,10 @@ class Reference:
             self.check_root(frame, t[3])
             i = self.evaluate(t[2], frame)
             x = self.evaluate(t[3], frame)
-            if self.barrier(frame, t[3]):
+            if isinstance(x, (ListValue, MapValue)) and x.const:
                 self.fail('E4-003')
             if not isinstance(x, ListValue):
                 self.fail('E4-005')
-            if x.const:
-                self.fail('E4-003')
             if not isinstance(i, float):
                 self.fail('E4-005')
             del x.value[self.position(i, len(x.value))]
@@ -1007,7 +1011,7 @@ class Reference:
             self.check_root(frame, t[3])
             i = self.evaluate(t[2], frame)
             x = self.evaluate(t[3], frame)
-            if self.barrier(frame, t[3]):
+            if isinstance(x, (ListValue, MapValue)) and x.const:
                 self.fail('E4-003')
             if isinstance(x, MapValue):
                 if not isinstance(i, str):
@@ -1016,8 +1020,6 @@ class Reference:
                 return
             if not isinstance(x, ListValue):
                 self.fail('E4-005')
-            if x.const:
-                self.fail('E4-003')
             for n, y in enumerate(x.value):
                 if equal(y, i):
                     del x.value[n]
@@ -1033,13 +1035,17 @@ class Reference:
         elif k == 'repeat':
             a = self.evaluate(t[4], frame)
             b = self.evaluate(t[5], frame)
+            step = self.evaluate(t[7], frame) if t[7] else None
             self.number(a)
             self.number(b)
-            if a != math.floor(a) or b != math.floor(b):
-                self.fail('E4-024')
-            a = int(a)
-            b = int(b)
-            self.loop((float(i) for i in (range(a, b + 1) if a <= b else range(a, b - 1, -1))), t, frame)
+            self.whole(a)
+            self.whole(b)
+            if t[7] and self.whole(self.number(step)) == 0:
+                self.fail('E4-025')
+            if not self.accepts(t[3], a):
+                self.fail('E4-020')
+            step = int(step) if t[7] else 1 if a <= b else -1
+            self.loop((float(i) for i in range(int(a), int(b) + (1 if step > 0 else -1), step)), t, frame)
         elif k == 'each':
             c = self.evaluate(t[4], frame)
             if not isinstance(c, (ListValue, MapValue, str)):
@@ -1145,7 +1151,12 @@ class ErrorValue:
 
     def __init__(self, e):
         self.error = e
+        self.const = False
     cls = None
+
+    def copied(self):
+        e = self.error
+        return ErrorValue(Raised(e.code, e.line, None, e.name, e.msg))
 
 # ---- writing a program out -------------------------------------------------------------------------------------------------
 
@@ -1289,10 +1300,11 @@ class Writer:
             self.finite(d, tail)
             return ('if', arms[0][0], arms)
         elif k == 'repeat':
-            n = self.put(d, f'loop repeat {t[3]} {t[2]} = {written(t[4])} ~ {written(t[5])} do:')
+            step = f' by {written(t[7])}' if t[7] else ''
+            n = self.put(d, f'loop repeat {t[3]} {t[2]} = {written(t[4])} ~ {written(t[5])}{step} do:')
             b = self.body(t[6], d + 1)
             self.finite(d, tail)
-            return t[:1] + (n,) + t[2:6] + (b,)
+            return t[:1] + (n,) + t[2:6] + (b, t[7])
         elif k == 'each':
             n = self.put(d, f'loop each {t[3]} {t[2]} in {written(t[4])} do:')
             b = self.body(t[6], d + 1)
@@ -1322,7 +1334,7 @@ class RandomProgram:
 
 
 CONSTS = ['KA', 'KB', 'KC']
-NAMES = ['a', 'b', 'c', 'd', 'e', 'g', 'h', 'k']
+NAMES = ['a', 'b', 'c', 'd', 'e', 'g', 'h', 'k', 'by']
 FIELDS = ['a', 'b', 'c', 'p', 'q', 'r']
 
 
@@ -1623,7 +1635,7 @@ class Generator:
                 t = 'Task'
             e = self.expression(c, t)
             n = self.fresh(c)
-            const = self.chance(0.15)
+            const = self.chance(0.2)
             if const:
                 n = self.pick(*([z for z in CONSTS if z not in set().union(*c.held)] or [None]))
             if not n:
@@ -1689,7 +1701,10 @@ class Generator:
             body = self.statements(c, r.randint(1, 3), d - 1)
             c.held.pop()
             c.loops -= 1
-            st = ('repeat', 0, n, t, a, b, body)
+            step = None
+            if self.chance(0.4):
+                step = ('lit', float(self.pick(1, 1, 1, 2, 3, -1, -1, -2))) if self.chance(0.9) else self.expression(c, 'number', 1)
+            st = ('repeat', 0, n, t, a, b, body, step)
         elif w < 89 and d > 0:
             n = self.fresh(c)
             if not n:
@@ -1939,7 +1954,7 @@ def flattened(b):
         if t[0] == 'if':
             t = ('if', 0, [(l, c, flattened(q)) for l, c, q in t[2]])
         elif t[0] in ('repeat', 'each'):
-            t = t[:6] + (flattened(t[6]),)
+            t = t[:6] + (flattened(t[6]),) + t[7:]
         elif t[0] in ('while', 'with'):
             t = t[:3] + (flattened(t[3]),)
         elif t[0] == 'orelse':

@@ -72,6 +72,7 @@ pattern gp = p"a"
 constant number LIMIT = 3
 constant list PRIMES = [2, 3]
 constant map CONFIG = {"k": 1}
+constant Animal REX = Dog("rex")
 number loose = to_number("x") or_else do: end
 """
 
@@ -94,7 +95,7 @@ FORMS = {
     "pattern": ['p"a"', "gp", "pattern({str})", "same({pattern})"],
     "match": ['match("a", p"a")', 'same(match("a", p"a"))'],
     "empty": ["empty", "quiet({any})", 'find("b", p"x")', "nothing()", "loose"],
-    "Animal": ["gd", "make()", "Animal()", "Animal({str})", "copy({Animal})", "{Dog}"],
+    "Animal": ["gd", "REX", "make()", "Animal()", "Animal({str})", "copy({Animal})", "{Dog}"],
     "Dog": ["gd", 'Dog("d")', "Dog({str})", "make()", "same(Dog())"],
     "Rock": ["gr", "Rock()", "go", "copy(gr)"],
     "object": ["go", "gd", "{Rock}", "{Animal}", "{Error}"],
@@ -102,7 +103,7 @@ FORMS = {
     "Task": ["later({number})", "gd.slow()", "{Animal}.slow()"],
 }
 GLOBALS = {"gn": "number", "gs": "str", "gb": "boolean", "gl": "list", "gm": "map", "ga": "any", "gd": "Animal", "gr": "Rock", "go": "object", "gp": "pattern",
-           "LIMIT": "number", "PRIMES": "list", "CONFIG": "map", "loose": "number"}
+           "LIMIT": "number", "PRIMES": "list", "CONFIG": "map", "REX": "Animal", "loose": "number"}
 WRONG = ["undefined_name", "no_such({any})", "{any}.nope()", "{Animal}.nope", "{Animal}.hidden()", "{Animal}.secret", "{Animal}.say", "{Dog}.legs({any})", "{str}.name", "plus({number})",
          "greet()", "Rock({any})", "Nope()", "({any} isa Nope)", "(await plus({number}, {number}))", "{number}.upper()", "{list}[{str}]", "{map}[{number}]", "csv_parse({str})",
          "{any}[{any}]", "{any}.to_number()", "{Animal}.age", "{any}.legs", "Task()", "{Rock}.say({str})", "length({any})", "same()", "(await {any})"]
@@ -140,7 +141,7 @@ class Maker:
     def fill(self, form, depth):
         text = HOLE.sub(lambda m: self.value(m.group(1), depth + 1) if m.group(1) != "gn" else m.group(0), form)
         # The names of the prelude are there only if the code sees them.
-        for name in set(re.findall(r"\b(?:g[nsblmadrop]|LIMIT|PRIMES|CONFIG|loose)\b", form)) - set(self.names):
+        for name in set(re.findall(r"\b(?:g[nsblmadrop]|LIMIT|PRIMES|CONFIG|REX|loose)\b", form)) - set(self.names):
             text = re.sub(r"\b%s\b" % name, {"number": "3", "str": '"q"', "boolean": "false", "list": "[1]", "map": '{"a": 5}', "any": "7", "Animal": "Dog()", "Rock": "Rock()",
                                               "object": "Rock()", "pattern": 'p"q"'}[GLOBALS[name]], text)
         return text
@@ -186,11 +187,15 @@ class Maker:
             if name:
                 return "remove at %s from %s" % (r.choice(["1", "-1", self.value("number")]), name)
         if k == 12:
-            return "loop repeat %s i%d = %s ~ %s do: %s end" % (r.choice(["number", "any"]), number, r.choice(["1", "2"]), self.value("number"), r.choice(["", "stop", "skip"]))
+            step = r.choice(["", "", " by 1", " by -1", " by " + self.value("number")])
+            return "loop repeat %s i%d = %s ~ %s%s do: %s end" % (r.choice(["number", "any"]), number, r.choice(["1", "2"]), self.value("number"), step, r.choice(["", "stop", "skip"]))
         if k == 13:
             return "loop each any e%d in %s do: %s end" % (number, self.value("list|map|str"), r.choice(["", "print(e%d)" % number]))
         if k == 14:
-            return "with %s do: print(%s) end" % (self.value("Animal"), r.choice(["legs", "count_legs()", ".name", "say(\"w\")", self.value("any")]))
+            body = r.choice(["print(%s)" % r.choice(["legs", "count_legs()", ".name", "say(\"w\")", self.value("any")]),
+                             "%slegs = %s" % (r.choice(["", "."]), self.value("number")), "%sextra = %s" % (r.choice(["", "."]), self.value("any")),
+                             "add %s to tags" % self.value("any"), "tags[1] = %s" % self.value("any")])
+            return "with %s do: %s end" % (self.value("Animal"), body)
         return "print(%s)" % ", ".join(self.value("any") for _ in range(r.randrange(3)))
 
 

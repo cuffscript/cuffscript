@@ -68,7 +68,7 @@ namespace cuff
     }
 
 #ifdef CUFF_DISABLE_NETWORK
-    inline void registerNetworkDLC(std::unordered_map<std::string, NativeFn> &reg, NetworkDLCOptions)
+    inline void registerNetworkDLC(NativeTable &reg, NetworkDLCOptions)
     {
         for (const char *name : {"network_get", "network_post", "network_request"})
             reg[name] = [name](Arguments &, const SourceLocation &loc) -> Value
@@ -181,7 +181,7 @@ namespace cuff
         Value operator()(Arguments &args, const SourceLocation &loc) const { return fn(args, loc, opts); }
     };
 
-    inline void registerNetworkDLC(std::unordered_map<std::string, NativeFn> &reg, NetworkDLCOptions options)
+    inline void registerNetworkDLC(NativeTable &reg, NetworkDLCOptions options)
     {
         auto add = [&](const char *name, Value (*fn)(Arguments &, const SourceLocation &, const NetworkDLCOptions &))
         { reg[name] = NetworkFn{fn, options}; };

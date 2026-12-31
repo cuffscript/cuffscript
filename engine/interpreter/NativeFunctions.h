@@ -27,7 +27,7 @@
 namespace cuff
 {
 
-    inline void registerConvertDLC(std::unordered_map<std::string, NativeFn> &reg);
+    inline void registerConvertDLC(NativeTable &reg);
 
     namespace textbuiltins
     {
@@ -52,7 +52,7 @@ namespace cuff
     }
 
     // The text functions: the text is always the first argument, the pattern the second. They need no `use`.
-    inline void registerTextBuiltins(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerTextBuiltins(NativeTable &reg)
     {
         using regex::RegexEngine;
         using namespace textbuiltins;
@@ -208,7 +208,7 @@ namespace cuff
         out.write(line.data(), static_cast<std::streamsize>(line.size()));
     }
 
-    inline void registerBuiltins(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerBuiltins(NativeTable &reg)
     {
         // What every program asks of a str, a list or a map, whichever libraries it loads.
         reg["length"] = nativeLength;
@@ -314,43 +314,17 @@ namespace cuff
 
         registerTextBuiltins(reg);
 
-        // A shallow copy: the new list, map or object holds the same elements, fields or values as the old one.
         reg["copy"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("copy", args, 1, loc);
-            const Value &v = args[0];
-            if (v.isList())
-            {
-                auto out = makeRef<ValueList>();
-                out->items = v.asList()->items;
-                return Value::makeList(std::move(out));
-            }
-            if (v.isMap())
-            {
-                const ValueMap &src = *v.asMap();
-                auto out = makeRef<ValueMap>();
-                out->reserve(src.size());
-                for (size_t i = 0; i < src.size(); ++i)
-                    out->set(src.keys()[i], src.values()[i]);
-                return Value::makeMap(std::move(out));
-            }
-            if (v.isObject())
-            {
-                const ObjectData &src = *v.asObject();
-                auto out = makeRef<ObjectData>();
-                out->cls = src.cls;
-                out->fields = src.fields;
-                out->origin = src.origin;
-                return Value::makeObject(std::move(out));
-            }
-            throw TypeError("copy() expects a list, map or object, got " + typeNameOf(v), loc);
+            if (!holdsValues(args[0]))
+                throw TypeError("copy() expects a list, map or object, got " + typeNameOf(args[0]), loc);
+            return ordinaryCopy(args[0]);
         };
 
         // Conversion functions are available as core builtins.
         registerConvertDLC(reg);
     }
-
-    using NativeTable = std::unordered_map<std::string, NativeFn>;
 
     // Host settings that individual libraries read when `use DLC:<name>` loads them.
     struct DLCOptions

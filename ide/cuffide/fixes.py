@@ -12,6 +12,39 @@ NAME_PAIR = re.compile(r"(?<![\w.])([A-Za-z_]\w*)[ \t]+(?=([A-Za-z_]\w*))")
 MOST_NAMES = 3
 
 
+COUNTS_POSITIONS = re.compile(
+    r"(?<![\w.])loop[ \t]+repeat[ \t]+\w+[ \t]+\w+[ \t]*=[ \t]*1[ \t]*~[ \t]*(length\([ \t]*(\w+)[ \t]*\))[ \t]*(?=do[ \t]*:)"
+)
+
+
+def advice_for(source):
+    """What is no mistake, but may well do something else than it says, as problems with "advice" set: a loop over the
+    positions of a list that can be empty, since `1 ~ 0` counts down."""
+    masked = blank_literals(source)
+    found = []
+    for loop in COUNTS_POSITIONS.finditer(masked):
+        name = re.escape(loop.group(2))
+        before = masked[: loop.start()]
+        # Nothing is said where the text shows that somebody thought of it, or that there is something in the list.
+        if re.search(rf"\blength\([ \t]*{name}[ \t]*\)[ \t]*(?:is\b|[<>])|(?<![\w.])if[ \t]+!?{name}\b", before) or re.search(
+            rf"(?<![\w.]){name}[ \t]*=[ \t]*[\[\"][ \t]*[^\]\" \t]", source[: loop.start()]
+        ):
+            continue
+        line_start = before.rfind("\n") + 1
+        found.append(
+            {
+                "code": "",
+                "line": before.count("\n") + 1,
+                "column": loop.start(1) - line_start + 1,
+                "length": len(loop.group(1)),
+                "message": f"this loop runs twice when {loop.group(2)} is empty: it counts down, from 1 to 0",
+                "hint": f"`{loop.group(1)} by 1` runs it only for what is there, and `loop each` visits the elements themselves",
+                "advice": True,
+            }
+        )
+    return found
+
+
 def _fix(label, replace=None, library="", insert=None):
     """`replace` takes the place of the marked word, `library` gets a `use`, and `insert` is (line, text) of a new line."""
     return {"label": label, "replace": replace, "library": library, "insert": insert}
@@ -99,6 +132,8 @@ def _known_names(code, source, masked, symbols, line):
 
 def fixes_for(problem, word, source, line):
     """The ways to mend `problem`, best first. `word` is the text it marks, and `line` the line where that is now."""
+    if problem.get("advice"):
+        return [_fix("Add 'by 1'", replace=word + " by 1")]
     if not re.fullmatch(r"[A-Za-z_]\w*", word):
         return []
     hint, code = problem["hint"], problem["code"]

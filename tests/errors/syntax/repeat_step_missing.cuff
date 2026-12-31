@@ -1,0 +1,4 @@
+note: E2-001
+loop repeat number i = 1 ~ 3 by do:
+    print(i)
+end

@@ -142,10 +142,10 @@ whose work is described by the node itself.
 | `SetG g r`, `SetGU g r` | Assigns to one; `SetG` checks the value against the declared type, `SetGU` is used when the compiler has already proved the type. |
 | `CheckG g` | The checks an assignment makes before its right-hand side is worked out: the variable exists and is not a constant. |
 | `DeclG g r m`, `Decl r r m` | Declares a variable of the top level, or one in a register, with the meta `m`. |
-| `ChkDecl r`, `ChkLoop r` | Checks a value against the type of the declaration or loop variable it is about to be stored in. |
+| `ChkDecl r r`, `ChkLoop r` | Checks a value against the type of the declaration or loop variable it is about to be stored in. `ChkDecl` moves it there as well when nothing else has to be done with it. |
 | `Store r r t` | Assigns to a variable in a register, checking the type `t` when the compiler could not prove it. |
 | `GetName r n` | Finds a variable by name at run time (see [Names](#names)). |
-| `SetMeta r m`, `Undecl r i`, `Freeze r` | Marks a register as a declared variable; marks a block's registers as not declared when the block is entered; makes a list read-only for a constant. |
+| `SetMeta r m`, `Undecl r i`, `Freeze r` | Marks a register as a declared variable; marks a block's registers as not declared when the block is entered; makes a value part of a constant, with all that is in it (see [Constants](#constants)). |
 | `PlaceholdG g m`, `PlaceholdL r m` | After a declaration failed, before its `or_else` runs: declares the name `empty`, whatever it held. |
 | `BindG g r m`, `BindL r r m`, `Bridge r` | Gives a loop variable its value; records that `global name` has run in this call. |
 
@@ -155,8 +155,9 @@ whose work is described by the node itself.
 | :--- | :--- |
 | `Add` `Sub` `Mul` `Div` `Mod` `Pow` | `a = b op c` on registers. Two numbers are handled in place; anything else (text joined with `+`, a type error) goes to the general routine. A flag on `Add` says that the left operand is a temporary, whose text or list may be added to where it is: when nothing else holds it, or only the global, field or item that the instruction after the `Add` overwrites with the result (`placeOverwritten`). |
 | `JoinPart r r r`, `JoinEnd r r r` | `x = x + a + b`, unless the compiler knows that it is about numbers. `JoinPart` checks a part against `x` and adds it to the parts already in register `a`; `JoinEnd` adds them all to `x`, where it is if `Add` might. For an `x` that is short, or neither a text nor a list, they add in turn as `Add` does. Lists wait only when no later part can run code, which could change them. |
-| `AddK` ... `PowK` | The same with a number constant on the right, as in `n - 1`. |
-| `AddN` ... `ModN`, `AddNK` ... `ModNK` | The same for operands that can only be numbers (see [Numbers](#numbers)). |
+| `AddK` ... `PowK` | The same with a number constant on the right, as in `n - 1`. `AddK` and `MulK` also do `1 + n` and `2 * n`: a flag says that the constant stands on the left, for the messages. |
+| `KSub`, `KDiv` | `1 - n` and `1 / n`: a number constant on the left. |
+| `AddN` ... `ModN`, `AddNK` ... `ModNK`, `KSubN`, `KDivN` | The same for operands that can only be numbers (see [Numbers](#numbers)). |
 | `Neg` `Not` `ToBool` | `-x`, `!x`, and the truth of a value as a boolean. |
 | `Lt` `Le` `Gt` `Ge` `Eq` `Ne` `Matches` `Isa` | Comparisons that leave a boolean in a register. |
 | `Jmp`, `JmpIf r` | Jumps always, or on the truth of a register. |
@@ -193,7 +194,7 @@ A jump that goes back to the start of a loop carries a flag that counts one pass
 | `Ret r`, `RetNil` | Returns a value, or `empty`. |
 | `ChkRet r` | Checks what is about to be returned against the function's return type, when the compiler could not prove it. |
 | `ArgJmp i j`, `DefChk r i m` | The start of a function with default values: skips the code of a default whose argument was given; checks a default's value against the parameter's type. |
-| `ForPrep r r`, `ForNext r r j` | `loop repeat`: works out both ends once, then steps. |
+| `ForPrep r r j`, `ForNext r r j` | `loop repeat`: works out both ends and the step once, and jumps past the loop when a step leaves nothing to count; then steps. |
 | `EachPrep r r`, `EachNext r r j`, `EachLoop r r j` | `loop each`: takes what the loop walks, then hands out one element each pass. `EachNext` stands before the body and jumps past it when there is none; `EachLoop` stands after it and jumps back while there is one. |
 | `GlobalChk`, `DefFunc`, `Use i`, `Fail r`, `RetChk`, `ErrChk r`, `Raise`, `DynReset i i` | `global` outside a function, a nested `func`, `use`, `fail`, `return value` outside a function, a class after `or_else as` that does not exist, an error the compiler could already see, and the bookkeeping of a `use` inside a block. |
 
@@ -300,8 +301,8 @@ runs the other tasks from where it is until the wait is over ([tasks](how-it-wor
 
 ## Loops
 
-`loop repeat` keeps three hidden registers: the current number, the last one, and the direction. `ForPrep` fills them
-from the two ends, and `ForNext` steps, writes the loop variable and jumps back. `loop each` keeps what it walks (the
+`loop repeat` keeps three hidden registers: the current number, the last one, and the step. `ForPrep` fills them
+from the two ends and what follows `by`, with 1 or -1 as the step when there is none. The last number is the last one that the steps reach, so `ForNext` has to compare for equality only; it steps, writes the loop variable and jumps back. `loop each` keeps what it walks (the
 list's items, the map's keys or the text) in hidden registers too, taken once by `EachPrep`, which is why changing the
 list inside the loop does not change what the loop visits. For a map of more than a few keys that is a `KeyWalk`, which reads the keys from the map until they are about to change. A loop variable of the top level is declared by `BindG` on the first pass, and written
 by the loop instruction on the others, unless the statement declares the name as something else too.
@@ -309,6 +310,22 @@ by the loop instruction on the others, unless the statement declares the name as
 `loop while` is compiled with its condition at the bottom, so one pass is the body and one compare-and-jump. `stop` and
 `skip` are jumps; the compiler knows the loop they belong to, and one that is in no loop compiles to the instruction that
 raises the error.
+
+## Constants
+
+The compiler refuses what is written through a constant's own name. Everything else is up to the value: a list, a map and an object each carry a mark (`Counted::constant`), and every instruction that changes one looks at it first, on
+its fast path too. `Freeze` sets the marks when a constant is declared, and `Interpreter::finishObject` does the same for the constant fields of an object when its `init` returns.
+
+What lies inside something marked is always marked itself, so one look is enough at any depth. `ConstantMarker` (`Value.h`) keeps that true. It goes through the value with a list of its own instead of recursion. What only the value itself holds is marked in place, which costs nothing for a list written in
+the declaration; what something else holds too is copied first, once for each such thing, so that nobody else sees the change and shared parts stay shared. `copy` takes the same way backwards.
+
+Two optimisations write to a value without going through such an instruction, and have to ask as well: `x = x + more`, which adds to the old value where it is (`placeOverwritten`), and a walk down a place that stores at its end (`replaceableAt`).
+
+## Library functions of numbers
+
+A function such as `math_floor` or `math_clamp` is a formula on up to three numbers, and calling it the general way costs many times more than working it out. So it is registered with that formula beside it (`NativeFn::ofNumbers`). `CallN`, and a method call on a number, use the formula when
+every argument is a number and there are as many as it takes. A formula that has no value for its arguments gives NaN; the function itself is then called and raises the error. It is also called when an argument is not finite, which only a host can bring about, since a formula such as the one of
+`math_sign` would have an answer even then.
 
 ## Errors and `or_else`
 

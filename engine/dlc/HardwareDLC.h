@@ -330,7 +330,7 @@ namespace cuff
 
     }
 
-    inline void registerHardwareDLC(std::unordered_map<std::string, NativeFn> &reg, const HardwareDLCOptions &opts)
+    inline void registerHardwareDLC(NativeTable &reg, const HardwareDLCOptions &opts)
     {
         static const Hardware none;
         static const struct

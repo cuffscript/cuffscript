@@ -50,6 +50,7 @@ USES = {
     'flatten': 'print(length(list_flatten([h])))',
     'remove': 'list all = [1, h]\nremove h from all\nprint(length(all))',
     'copy': 'any c = copy(h)\nh = empty\nc = empty',
+    'constant': 'constant any KEPT = h\nconstant any OWN = nest()\nany c = copy(KEPT)\nh = empty\nc = empty\nprint(type_of(KEPT), type_of(OWN))',
     'fail': 'fail to_str(h)',
     'cycle': 'any ring = [h]\nadd ring to ring\nring = empty\nh = empty\nloop repeat number i = 1 ~ 30000 do: any z = [i] end',
 }

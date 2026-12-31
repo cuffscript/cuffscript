@@ -173,7 +173,7 @@ which is also the largest whole number the functions that need one (a `digits`, 
 
 ## Errors
 
-A result that is not a finite number is reported as an error rather than returned as `inf` or `nan`, so a program never
+The functions take finite numbers and give finite numbers: a result that is not one is reported as an error rather than returned as `inf` or `nan`, so a program never
 has to test for them. All of these errors can be caught with `or_else`.
 
 ```cuff error E4-025

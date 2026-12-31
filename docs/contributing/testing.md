@@ -258,7 +258,7 @@ python3 tests/fuzz.py ./cuffc ./cuffc-dynamic                       # 2000 progr
 python3 tests/fuzz.py ./cuffc ./cuffc-asan --count 500 --seed 9000  # a release build against a sanitizer build
 ```
 
-The programs run with `--no-check`, since the check would refuse most of them. `--old` leaves out what a build before 7.0.0 does not have, to compare with one.
+The programs run with `--no-check`, since the check would refuse most of them. `--old` leaves out what a build before 8.0.0 does not have or does otherwise (return types, handlers for one class of errors, loops with `by`, constants that hold more than a number, a str or a boolean), to compare with one.
 
 A program on which the builds differ is written to `fuzz-failures/seed_<n>.cuff`, and `--seed <n> --count 1` makes it again. Run
 the comparison after any change to `engine/bytecode/Compiler.h` or to `Interpreter::runLoop`, against the build from before the

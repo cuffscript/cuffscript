@@ -9,5 +9,7 @@
 Hello World
 [1, 2, 3, 4]
 [1, 2, 3, 4] [1, 2, 3, 4, 5]
+cannot change this list: it belongs to a constant, which is read-only under every name
+[1, 5, 10] [1, 5, 10, 20]
 position 99 does not exist; using 0
 safe_value = 0

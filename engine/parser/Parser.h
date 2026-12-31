@@ -647,6 +647,15 @@ namespace cuff
                 loop.repeatStart = ExpressionParser::parse(p);
                 p.consume(TokenType::TILDE, "expected '~' for repeat range");
                 loop.repeatEnd = ExpressionParser::parse(p);
+                // `by` is a word like `as` after `or_else`: it means something here only, and is an ordinary name elsewhere.
+                const Token &next = p.current();
+                if (next.is(TokenType::IDENTIFIER) && next.value == "by")
+                {
+                    p.advance();
+                    loop.repeatStep = ExpressionParser::parse(p);
+                }
+                else if (next.is(TokenType::TILDE) || (next.is(TokenType::IDENTIFIER) && next.value == "step"))
+                    p.failUnexpected("expected 'do' for repeat loop", "the step of a loop is written with `by`: `loop repeat number i = 1 ~ 10 by 2 do:`");
                 after = "for repeat loop";
             }
             else if (p.match(TokenType::WHILE))

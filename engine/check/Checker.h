@@ -50,11 +50,12 @@ namespace cuff
         using Exprs = std::vector<std::unique_ptr<Expr>>;
 
         // What a value can be. For an object, `cls` is its class or an ancestor of it (null: any), and `exact` says that
-        // it is of that very class.
+        // it is of that very class. `constant`: it belongs to a constant, so what it holds cannot be changed.
         struct Type
         {
             Kinds kinds = kAnyKind;
             bool exact = false;
+            bool constant = false;
             const ClassInfo *cls = nullptr;
         };
 
@@ -258,6 +259,7 @@ namespace cuff
             if ((a.kinds & b.kinds & kObjectKind) && a.cls != b.cls)
                 t.cls = nullptr;
             t.exact = t.exact && t.cls && (!(a.kinds & b.kinds & kObjectKind) || (a.exact && b.exact));
+            t.constant = a.constant && b.constant;
             return t;
         }
 
@@ -459,6 +461,7 @@ namespace cuff
             f.constant = v.constant;
             f.code = v.code;
             f.type = v.type;
+            f.type.constant = v.constant;
             return f;
         }
 
@@ -478,6 +481,7 @@ namespace cuff
             f.type = ofCode(f.code);
             if (reg->meta() & bc::kMetaLoose)
                 f.type.kinds |= kEmptyKind;
+            f.type.constant = f.constant;
             return f;
         }
 
@@ -764,11 +768,13 @@ namespace cuff
             {
                 const Type start = expression(*l.repeatStart);
                 const Type end = expression(*l.repeatEnd);
-                if (!(start.kinds & end.kinds & kNumberKind))
+                const Type step = l.repeatStep ? expression(*l.repeatStep) : of(kNumberKind);
+                if (!(start.kinds & end.kinds & step.kinds & kNumberKind))
                     report(&l, [&]
                            {
                                cells[0].v = sample(start.kinds & kNumberKind ? of(kNumberKind) : start);
                                cells[1].v = sample(end.kinds & kNumberKind ? of(kNumberKind) : end);
+                               cells[2].v = sample(step.kinds & kNumberKind ? of(kNumberKind) : step);
                                in_.forPrepare(cells, l);
                            });
                 store(&l, l.varType, of(kNumberKind), l.repeatVar, l.varType.loc, "loop variable");
@@ -817,6 +823,30 @@ namespace cuff
 
         // ---- places ----------------------------------------------------------------------------------------------------
 
+        // Whether a place starts at a member of the innermost `with` object for certain: `.name`, or the name of a field that
+        // no variable of the block hides.
+        bool startsInWith(const Place &pl)
+        {
+            if (pl.root != Place::Root::Name)
+                return pl.root == Place::Root::With;
+            const uint32_t with = scopes_.back().with, at = slot(pl.nameId);
+            if (with == 0 || dynamic_ || (at != 0 && vars_[at - 1].scope >= with))
+                return false;
+            const Type &object = withTypes_.back();
+            const ClassInfo::Field *f = object.kinds == kObjectKind && object.cls ? object.cls->findField(pl.nameId) : nullptr;
+            return f && !f->isPrivate;
+        }
+
+        // Reports a change to something that belongs to a constant, when it is of one of the kinds that can be changed so. False
+        // when it is not certain to be the mistake that the run finds first.
+        bool constantValue(const void *node, const Type &holder, Kinds kinds, const SourceLocation &loc)
+        {
+            if (!holder.constant || (holder.kinds & ~kinds) != 0)
+                return false;
+            report(node, [&] { Interpreter::throwConstantValue(sample(holder), loc); });
+            return true;
+        }
+
         // What stands at a place, up to its step number `count`; the last step is left to the caller. `loc` is the
         // statement's.
         CUFF_COLD Type placeUpTo(const Place &pl, size_t count, bool collection, const void *stmt, const SourceLocation &loc, Found &root)
@@ -825,7 +855,7 @@ namespace cuff
             bool field = pl.root != Place::Root::Name;
             if (pl.root == Place::Root::Self)
                 at = objectOf(owner_, false);
-            else if (pl.root == Place::Root::With)
+            else if (startsInWith(pl))
                 at = member(nullptr, withTypes_.empty() ? Type() : withTypes_.back(), pl.nameId, pl.name, pl.loc);
             else
             {
@@ -838,7 +868,7 @@ namespace cuff
                                    Interpreter::throwUndefinedTarget(context(pl.nameId), pl);
                                Interpreter::throwUndefinedVariable(context(pl.nameId), pl.nameId, pl.name, pl.loc);
                            });
-                if (root.constant && (pl.steps.empty() || !(at.kinds & kListKind)))
+                if (root.constant)
                     report(Interpreter::guardOf(stmt), [&] { Interpreter::throwConstantChange(pl.name, loc); });
             }
             for (size_t k = 0; k < pl.steps.size(); ++k)
@@ -862,8 +892,12 @@ namespace cuff
             const Type value = expression(*a.value);
             if (pl.steps.empty())
             {
-                if (pl.root == Place::Root::With)
-                    assignField(nullptr, withTypes_.empty() ? Type() : withTypes_.back(), pl.nameId, pl.loc, value);
+                if (startsInWith(pl))
+                {
+                    const Type object = withTypes_.empty() ? Type() : withTypes_.back();
+                    assignField(nullptr, object, pl.nameId, pl.loc, value);
+                    constantValue(nullptr, object, kObjectKind, pl.loc);
+                }
                 else if (root.state == Found::Certain && root.uniform && !mayStore(root.code, value))
                     report(&a, [&] { in_.throwAssignedMismatch(root.code, sample(value), pl.name, pl.loc); });
                 return;
@@ -872,15 +906,15 @@ namespace cuff
             if (last.isIndex)
             {
                 const Type index = expression(*last.index);
-                if (root.constant && pl.steps.size() == 1 && holder.kinds == kListKind)
-                    report(&last, [&] { Interpreter::throwConstantListMutation(last.loc); });
                 const bool fits = ((holder.kinds & kListKind) && (index.kinds & kNumberKind)) || ((holder.kinds & kMapKind) && (index.kinds & kStrKind));
-                if (!fits)
+                if (!root.constant && !constantValue(&last, holder, kListKind | kMapKind, last.loc) && !fits)
                     report(&last, [&] { in_.writeIndex(sample(holder), sample(index), Value(), last.loc, last.index.get()); });
                 return;
             }
             member(&last, holder, last.nameId, last.name, last.loc);
             assignField(&last, holder, last.nameId, last.loc, value);
+            if (!root.constant)
+                constantValue(&last, holder, kObjectKind, last.loc);
         }
 
         // The type of a field that is assigned to, once `member` has said whether there is one.
@@ -898,7 +932,8 @@ namespace cuff
             const Type value = expression(*co.value);
             const bool list = (target.kinds & kListKind) && (!co.atPosition || (value.kinds & kNumberKind));
             const bool map = (target.kinds & kMapKind) && co.opKind == CollectionOpStmt::OpKind::Remove && !co.atPosition && (value.kinds & kStrKind);
-            if (!list && !map)
+            const Kinds changed = co.opKind == CollectionOpStmt::OpKind::Add ? kListKind : static_cast<Kinds>(kListKind | kMapKind);
+            if (!root.constant && !constantValue(&co, target, changed, co.loc) && !list && !map)
                 report(&co, [&]
                        {
                            Value held = sample(target);
@@ -1106,7 +1141,9 @@ namespace cuff
             const bool text = ((target.kinds & (kStrKind | kMatchKind)) && (index.kinds & kNumberKind)) || ((target.kinds & kMatchKind) && (index.kinds & kStrKind));
             if (!list && !map && !text)
                 report(node, [&] { in_.indexInto(sample(target), sample(index), loc, at); });
-            return text && !list && !map ? of(kStrKind) : Type();
+            Type t = text && !list && !map ? of(kStrKind) : Type();
+            t.constant = target.constant;
+            return t;
         }
 
         // object.name
@@ -1124,7 +1161,9 @@ namespace cuff
             {
                 if (f->isPrivate && f->declaredIn != owner_)
                     report(node, [&] { Interpreter::throwPrivate(*f->declaredIn, name, "field", loc); });
-                return ofCode(bc::typeCode(f->decl->type));
+                Type t = ofCode(bc::typeCode(f->decl->type));
+                t.constant = object.constant;
+                return t;
             }
             if (cls.findMethod(nameId) || closed(object))
                 report(node, [&] { Interpreter::throwNoField(cls, name, nameId, loc); });
@@ -1279,6 +1318,7 @@ namespace cuff
             {
                 Type t = arguments_[base];
                 t.kinds &= result;
+                t.constant = false;
                 return t;
             }
             return of(result);

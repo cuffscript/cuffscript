@@ -69,10 +69,10 @@ namespace cuff::bc
 #define CUFF_OPCODES(X)                                                                                                \
     X(LoadK, "rk-") X(LoadNil, "r--") X(LoadBool, "r--") X(Move, "rr-") X(Take, "rr-") X(GetG, "rg-")                  \
     X(GetGC, "rg-") X(SetG, "gr-") X(SetGU, "gr-") X(CheckG, "g--") X(DeclG, "grm") X(PlaceholdG, "g-m")               \
-    X(GetName, "rn-") X(Store, "rrt") X(Decl, "rrm") X(SetMeta, "r-m") X(Undecl, "ri-") X(ChkDecl, "r--")              \
+    X(GetName, "rn-") X(Store, "rrt") X(Decl, "rrm") X(SetMeta, "r-m") X(Undecl, "ri-") X(ChkDecl, "rr-")              \
     X(Freeze, "r--") X(PlaceholdL, "r-m") X(BindL, "rrm") X(BindG, "grm") X(ChkLoop, "r--") X(Add, "rrr")              \
     X(Sub, "rrr") X(Mul, "rrr") X(Div, "rrr") X(Mod, "rrr") X(Pow, "rrr") X(AddK, "rrk") X(SubK, "rrk")                \
-    X(MulK, "rrk") X(DivK, "rrk") X(ModK, "rrk") X(PowK, "rrk") X(Neg, "rr-") X(Not, "rr-") X(ToBool, "rr-")           \
+    X(MulK, "rrk") X(DivK, "rrk") X(ModK, "rrk") X(PowK, "rrk") X(KSub, "rrk") X(KDiv, "rrk") X(Neg, "rr-") X(Not, "rr-") X(ToBool, "rr-") \
     X(Lt, "rrr") X(Le, "rrr") X(Gt, "rrr") X(Ge, "rrr") X(Eq, "rrr") X(Ne, "rrr") X(Matches, "rrr") X(Isa, "rr-")      \
     X(Jmp, "--j")                                                                                                      \
     X(JmpIf, "r-j") X(JLt, "rrj") X(JLe, "rrj") X(JGt, "rrj") X(JGe, "rrj") X(JEq, "rrj")                              \
@@ -80,7 +80,7 @@ namespace cuff::bc
     X(JNotIf, "r-j") X(JNotLt, "rrj") X(JNotLe, "rrj") X(JNotGt, "rrj") X(JNotGe, "rrj") X(JNotEq, "rrj")              \
     X(JNotLtK, "rkj") X(JNotLeK, "rkj") X(JNotGtK, "rkj") X(JNotGeK, "rkj") X(JNotEqK, "rkj")                          \
     X(MoveN, "rr-") X(AddN, "rrr") X(SubN, "rrr") X(MulN, "rrr") X(DivN, "rrr") X(ModN, "rrr")                         \
-    X(AddNK, "rrk") X(SubNK, "rrk") X(MulNK, "rrk") X(DivNK, "rrk") X(ModNK, "rrk")                                    \
+    X(AddNK, "rrk") X(SubNK, "rrk") X(MulNK, "rrk") X(DivNK, "rrk") X(ModNK, "rrk") X(KSubN, "rrk") X(KDivN, "rrk")    \
     X(JLtN, "rrj") X(JLeN, "rrj") X(JGtN, "rrj") X(JGeN, "rrj") X(JEqN, "rrj")                                         \
     X(JLtNK, "rkj") X(JLeNK, "rkj") X(JGtNK, "rkj") X(JGeNK, "rkj") X(JEqNK, "rkj")                                    \
     X(JNotLtN, "rrj") X(JNotLeN, "rrj") X(JNotGtN, "rrj") X(JNotGeN, "rrj") X(JNotEqN, "rrj")                          \
@@ -89,7 +89,7 @@ namespace cuff::bc
     X(NewList, "rri") X(ListAdd, "rr-") X(NewMap, "r-i") X(MapSet, "rrr") X(ChkKey, "r--") X(Index, "rrr") X(IndexK, "rrk") X(Index2, "rrr")             \
     X(Slice, "rrr") X(ToStr, "r--") X(Concat, "rr-") X(JoinPart, "rrr") X(JoinEnd, "rrr") X(GetField, "rrc") X(SetField, "rrc") X(With, "rr-")              \
     X(Call, "rif") X(CallF, "rif") X(CallN, "rif") X(CallC, "rif") X(CallW, "rii") X(CallM, "ric") X(CallS, "ri-") X(AwaitF, "--i") X(AwaitM, "r--")                   \
-    X(AwaitS, "---") X(Await, "r--") X(Ret, "r--") X(RetNil, "---") X(ArgJmp, "i-j") X(DefChk, "rim") X(ForPrep, "rr-")                \
+    X(AwaitS, "---") X(Await, "r--") X(Ret, "r--") X(RetNil, "---") X(ArgJmp, "i-j") X(DefChk, "rim") X(ForPrep, "rrj")                \
     X(ForNext, "rrj") X(EachPrep, "rr-") X(EachNext, "rrj") X(EachLoop, "rrj") X(GlobalChk, "---") X(Bridge, "r--") X(DefFunc, "---")     \
     X(Use, "i--") X(Fail, "r--") X(PlaceChk, "--o") X(PlaceSet, "rro") X(CollOp, "rro") X(ListPush, "rr-")             \
     X(SetIndex, "rrr") X(ErrChk, "r--") X(ChkRet, "r--") X(RetChk, "---") X(Raise, "---") X(DynReset, "ii-")
@@ -130,6 +130,9 @@ namespace cuff::bc
     // `x` of Store, of Add and of the instructions that take a value out of a register.
     constexpr uint16_t kKindMask = 0xFF;
     constexpr uint16_t kMoveSource = 0x100; // the source is a temporary: take it instead of copying it (Add: the left one)
+
+    // `x` of an operator with a number constant: the constant is what stands on the left.
+    constexpr uint16_t kConstantLeft = 0x200;
 
     // `x` of JoinPart. JoinEnd has kJoinLists as well, with kMoveSource for its left operand as Add has it.
     constexpr uint16_t kJoinFirst = 1; // `a` holds nothing yet
@@ -176,7 +179,6 @@ namespace cuff::bc
     };
     constexpr uint16_t kRootMask = 0x0F;
     constexpr uint16_t kRootCollection = 0x10; // the place is the target of `add` or `remove`, not of an assignment
-    constexpr uint16_t kRootConstant = 0x20;   // a Local root is a constant (the register's own meta may not be kept)
 
     // An `or_else`: an error raised by instructions [start, end) of the function continues at `target`. `errCell`
     // is the register that receives the Error object, or kNoCell. `type` is the type it is declared with (see

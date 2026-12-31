@@ -418,7 +418,7 @@ namespace cuff
         }
     };
 
-    inline void registerJsonDLC(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerJsonDLC(NativeTable &reg)
     {
         reg["to_json"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {

@@ -401,6 +401,7 @@ namespace cuff
             std::vector<FieldInit> inits;
             std::vector<Value> defaults; // every default is a literal of its field's type: a new object starts as a copy of these
             bool plain = false;
+            bool hasConstantFields = false;
             Proto *init = nullptr;
         };
 
@@ -431,10 +432,10 @@ namespace cuff
             if (at != refused_.end())
                 throw InternalEngineError("the check before the run refuses what works: " + at->second);
         }
-        std::unordered_map<std::string, NativeFn> hostNatives_;
+        NativeTable hostNatives_;
         bc::VarTable globals_;
         bc::Compiler compiler_{globals_};
-        std::unordered_map<std::string, NativeFn> natives_;
+        NativeTable natives_;
         std::vector<UserFn> userById_;
         std::vector<uint32_t> programFunctions_; // see programFunctions()
         std::unordered_map<const void *, std::unique_ptr<Proto>> protos_; // by FunctionDecl, or FieldDecl for a default
@@ -1269,20 +1270,19 @@ namespace cuff
             return out;
         }
 
-        // Freeze a shallow copy: only its top-level slots are immutable; nested containers keep their own mutability.
-        static Value freezeList(const Value &v)
+        [[noreturn]] CUFF_COLD static void throwConstantValue(const Value &v, const SourceLocation &loc)
         {
-            auto frozen = makeRef<ValueList>();
-            frozen->items = v.asList()->items;
-            frozen->isConstant = true;
-            return Value::makeList(std::move(frozen));
+            const std::string type = typeNameOf(v);
+            throw ConstantError(ErrorCode::ConstantReassignment,
+                                "cannot change this " + type + ": it belongs to a constant, which is read-only under every name", loc,
+                                "make a copy to change: `" + type + " mine = copy(...)`");
         }
 
-        [[noreturn]] CUFF_COLD static void throwConstantListMutation(const SourceLocation &loc)
+        // Before anything in a list, a map or an object is changed (see setConstant).
+        CUFF_ALWAYS_INLINE static void checkMayChange(const Counted &c, const Value &v, const SourceLocation &loc)
         {
-            throw ConstantError(ErrorCode::ConstantReassignment,
-                                "cannot change a constant list — it was declared with 'constant', and is read-only under any other name too",
-                                loc, "make a copy to change: `list mine = copy(...)`");
+            if (CUFF_UNLIKELY(c.constant))
+                throwConstantValue(v, loc);
         }
 
         [[noreturn]] CUFF_COLD static void throwPureGlobalAccess(const std::string &name, const SourceLocation &loc)
@@ -1832,6 +1832,12 @@ namespace cuff
             throw ValueError(std::string("'") + binOpName(b.op) + "' result is too large to represent", b.loc);
         }
 
+        // The same for the operands of an instruction, which have changed places when a constant stands on the left.
+        [[noreturn]] CUFF_COLD static void throwNotFiniteAt(const Instr &ins, const BinaryOp &b, const Value &l, const Value &r)
+        {
+            throwNotFinite(b, ins.x & bc::kConstantLeft ? l : r);
+        }
+
         CUFF_NOINLINE static double powerOf(double x, double y, const SourceLocation &loc)
         {
             double r = 0.0;
@@ -2021,19 +2027,27 @@ namespace cuff
                                 "a constant field gets its value while the object is being made, and keeps it");
         }
 
-        void writeField(ObjectData &o, size_t index, Value v, const ClassInfo *owner, const SourceLocation &loc)
+        void writeField(const Value &object, size_t index, Value v, const ClassInfo *owner, const SourceLocation &loc)
         {
+            ObjectData &o = *object.asObject();
             const ClassInfo::Field &f = o.cls->fields[index];
             checkFieldAccess(f, owner, loc);
             checkDeclaredType(f.decl->type, v, f.name, loc, "field");
-            if (f.isConstant)
-            {
-                if (!o.constructing)
-                    throwConstantField(f.name, loc);
-                if (v.isList())
-                    v = freezeList(v);
-            }
+            if (f.isConstant && !o.constructing)
+                throwConstantField(f.name, loc);
+            checkMayChange(o, object, loc);
             o.fields[index] = std::move(v);
+        }
+
+        // A new object is finished when its `init` has returned, or once its fields have their defaults when it has none:
+        // from then on its constant fields, and what they hold, stay as they are.
+        void finishObject(ObjectData &o)
+        {
+            o.constructing = false;
+            if (CUFF_UNLIKELY(runtimeOf(*o.cls).hasConstantFields))
+                for (size_t k = 0; k < o.fields.size(); ++k)
+                    if (o.cls->fields[k].isConstant)
+                        setConstant(o.fields[k]);
         }
 
         // Whether the class is one of this interpreter, which keeps it for as long as it lives: only then can its address
@@ -2059,9 +2073,9 @@ namespace cuff
 
         CUFF_NOINLINE void setFieldSlow(const Value &holder, Value v, const PlaceStep &s, const ClassInfo *owner, bc::FieldCache &cache)
         {
-            ObjectData &o = expectObject(holder, s.name, s.loc);
+            const ObjectData &o = expectObject(holder, s.name, s.loc);
             const size_t index = fieldIndexOrThrow(o, s.nameId, s.name, s.loc);
-            writeField(o, index, std::move(v), owner, s.loc);
+            writeField(holder, index, std::move(v), owner, s.loc);
             const ClassInfo::Field &f = o.cls->fields[index];
             if (!f.isConstant && isOwnClass(*o.cls))
             {
@@ -2364,24 +2378,18 @@ namespace cuff
             const CollectionOpStmt *op = collection ? static_cast<const CollectionOpStmt *>(node) : nullptr;
             const Place &pl = collection ? op->target : assign->target;
             const PlaceRoot root = placeRoot(fr, kind, ins.c, pl, collection);
-            // What a variable of the running code was declared as is the compiler's to say; what one found by name, or
-            // one of the program, was declared as is in its meta.
-            const bool constant = kind == bc::RootKind::Local ? (ins.x & bc::kRootConstant) != 0
-                                                              : root.var && (root.var->meta() & bc::kMetaConst);
-            // What lies inside a constant list is not protected; whatever is reached through any other constant is.
-            if (constant && (pl.steps.empty() || !root.var->v.isList()))
+            // Of a variable of the running code, the compiler knows what it was declared as. What one found by name, or one of
+            // the program, was declared as is in its meta.
+            if (kind != bc::RootKind::Local && root.var && (root.var->meta() & bc::kMetaConst))
                 throwConstantChange(pl.name, collection ? op->loc : assign->loc);
             if (fr.flags.isPure && touchesField(pl, root))
                 throwPureFieldWrite(collection ? op->loc : assign->loc);
         }
 
-        // The value a place has reached so far, and whether a constant slot was crossed on the way: a constant field
-        // that holds something other than a list protects whatever lies below it.
+        // The value a place has reached so far.
         struct Walk
         {
             Value current;
-            bool barrier = false;
-            const std::string *barrierName = nullptr;
             const ClassInfo *owner = nullptr;
         };
 
@@ -2417,7 +2425,7 @@ namespace cuff
         // The item an assignment to container[index] replaces; null when there is none, or it may not be replaced.
         static Value *replaceableItem(const Value &container, const Value &index)
         {
-            return container.isList() && container.asList()->isConstant ? nullptr : itemOf(container, index);
+            return holdsValues(container) && countedOf(container).constant ? nullptr : itemOf(container, index);
         }
 
         // What an assignment of `v` to a place replaces, when it is found without a second look and the assignment
@@ -2433,7 +2441,7 @@ namespace cuff
             if (last.isIndex)
                 return replaceableItem(*holder, indexes->v);
             Value *field = knownField(*holder, last);
-            return field && fits(last.known.type, v) ? field : nullptr;
+            return field && !holder->asObject()->constant && fits(last.known.type, v) ? field : nullptr;
         }
 
         static Value *knownField(const Value &object, const PlaceStep &s)
@@ -2455,13 +2463,7 @@ namespace cuff
             const ClassInfo::Field &f = o.cls->fields[index];
             checkFieldAccess(f, w.owner, op.loc);
             noteField(op, o, index, f);
-            Value next = o.fields[index];
-            if (f.isConstant && !o.constructing && !next.isList())
-            {
-                w.barrier = true;
-                w.barrierName = &f.name;
-            }
-            w.current = std::move(next);
+            w.current.put(o.fields[index]);
         }
 
         // container[index] = newVal
@@ -2469,8 +2471,7 @@ namespace cuff
         {
             if (container.isList())
             {
-                if (container.asList()->isConstant)
-                    throwConstantListMutation(loc);
+                checkMayChange(*container.asList(), container, loc);
                 if (!index.isNumber())
                     raiseAbout(TypeError("list index must be a number (1-based)", loc), at, 1);
                 const size_t real = resolveIndex1Based(expectWholeNumber(index.asNumber(), "list index", loc, at, 1),
@@ -2480,9 +2481,10 @@ namespace cuff
             }
             if (container.isMap())
             {
+                ValueMap &map = *container.asMap();
+                checkMayChange(map, container, loc);
                 if (!index.isStr())
                     raiseAbout(TypeError("map keys are strings — cannot assign with " + withArticle(index), loc), at, 1);
-                ValueMap &map = *container.asMap();
                 if (map.size() >= limits::kMaxCollectionItems && !map.has(index.asStrData()))
                     throwSizeLimit("collection", loc);
                 map.set(index.asStrData(), std::move(newVal));
@@ -2496,16 +2498,12 @@ namespace cuff
         {
             if (!op.isIndex)
             {
-                ObjectData &o = expectObject(w.current, *op.name, op.loc);
+                const ObjectData &o = expectObject(w.current, *op.name, op.loc);
                 const size_t index = fieldIndexOrThrow(o, op.nameId, *op.name, op.loc);
-                if (w.barrier)
-                    throwConstantField(*w.barrierName, op.loc);
-                writeField(o, index, std::move(newVal), w.owner, op.loc);
+                writeField(w.current, index, std::move(newVal), w.owner, op.loc);
                 noteField(op, o, index, o.cls->fields[index]);
                 return;
             }
-            if (w.barrier)
-                throwConstantField(*w.barrierName, op.loc);
             writeIndex(w.current, *op.index, std::move(newVal), op.loc, op.indexExpr);
         }
 
@@ -2544,8 +2542,7 @@ namespace cuff
             {
                 if (!target.isList())
                     throw TypeError("'add ... to' requires a list, got " + typeNameOf(target), co.loc);
-                if (target.asList()->isConstant)
-                    throwConstantListMutation(co.loc);
+                checkMayChange(*target.asList(), target, co.loc);
                 checkCollectionSize(target.asList()->items.size() + 1, co.loc);
                 target.asList()->items.push_back(std::move(operand));
                 return;
@@ -2553,8 +2550,7 @@ namespace cuff
 
             if (target.isList())
             {
-                if (target.asList()->isConstant)
-                    throwConstantListMutation(co.loc);
+                checkMayChange(*target.asList(), target, co.loc);
                 auto &items = target.asList()->items;
                 if (co.atPosition)
                 {
@@ -2575,6 +2571,7 @@ namespace cuff
             }
             else if (target.isMap())
             {
+                checkMayChange(*target.asMap(), target, co.loc);
                 if (co.atPosition)
                     throw TypeError("'remove at' needs a list, got a map", co.loc, "remove a key with `remove \"key\" from map`");
                 if (!operand.isStr())
@@ -2596,7 +2593,7 @@ namespace cuff
             {
                 const Reg *indexes = &cellAt(fr, ins.a);
                 const Value *target = followPlace(root, pl, pl.steps.size(), indexes);
-                if (target && target->isList() && !target->asList()->isConstant && target->asList()->items.size() < limits::kMaxCollectionItems)
+                if (target && target->isList() && !target->asList()->constant && target->asList()->items.size() < limits::kMaxCollectionItems)
                 {
                     target->asList()->items.push_back(source);
                     if (ins.x & bc::kMoveSource)
@@ -2612,8 +2609,6 @@ namespace cuff
             OpIter ops(pl, root.synthetic, &cellAt(fr, ins.a));
             while (ops.pos < ops.total)
                 readOp(w, ops.next());
-            if (w.barrier)
-                throwConstantField(*w.barrierName, co.loc);
             applyCollectionOp(co, w.current, std::move(operand));
         }
 
@@ -2629,9 +2624,10 @@ namespace cuff
             checkDeclaredType(loop.varType, v, loop.repeatVar, loop.varType.loc, "loop variable");
         }
 
-        // `loop repeat T name = start ~ end`: the bounds are in the first two of three registers; the third gets the
-        // direction, and the first becomes the counter.
-        CUFF_NOINLINE void forPrepare(Reg *base, const LoopStmt &loop)
+        // `loop repeat T name = start ~ end by step`: the three are in as many registers. The first becomes the counter, the
+        // second the last number the counter has, and the third is the step, which is 1 or -1 when none is written. Gives
+        // false when the step leads away from the end, so that there is no pass at all.
+        CUFF_NOINLINE bool forPrepare(Reg *base, const LoopStmt &loop)
         {
             const Value &startV = base[0].v;
             const Value &endV = base[1].v;
@@ -2640,8 +2636,22 @@ namespace cuff
                                 whereIs(startV.isNumber() ? loop.repeatEnd.get() : loop.repeatStart.get(), loop.loc));
             const long long start = expectWholeNumber(startV.asNumber(), "'loop repeat' start bound", loop.loc, loop.repeatStart.get());
             const long long end = expectWholeNumber(endV.asNumber(), "'loop repeat' end bound", loop.loc, loop.repeatEnd.get());
+            long long step = start <= end ? 1 : -1;
+            if (loop.repeatStep)
+            {
+                const Expr *at = loop.repeatStep.get();
+                if (!base[2].v.isNumber())
+                    throw TypeError("'loop repeat' step must be a number", whereIs(at, loop.loc));
+                step = expectWholeNumber(base[2].v.asNumber(), "'loop repeat' step", loop.loc, at);
+                if (step == 0)
+                    throw ValueError("'loop repeat' step must not be 0", whereIs(at, loop.loc));
+            }
             checkDeclaredType(loop.varType, startV, loop.repeatVar, loop.varType.loc, "loop variable");
-            base[2].v.setNumber(start <= end ? 1.0 : -1.0);
+            if (step > 0 ? start > end : start < end)
+                return false;
+            base[1].v.setNumber(static_cast<double>(start + (end - start) / step * step));
+            base[2].v.setNumber(static_cast<double>(step));
+            return true;
         }
 
         // `loop each`: a list gives its items, a map its keys (in insertion order) and a str its characters. The loop
@@ -2721,6 +2731,9 @@ namespace cuff
                 throw TypeError("'fail' needs an Error or a str, got " + typeNameOf(v), whereIs(f.value.get(), f.loc),
                                 "write fail \"message\", or fail Error(\"message\")");
 
+            // What a constant holds stays as it is: the error that is raised, which gets its place and its trace, is a copy.
+            if (error.asObject()->constant)
+                error = ordinaryCopy(error);
             ObjectData &o = *error.asObject();
             const std::string message = displayText(o.fields[errMessageIdx_]);
             const std::string hint = displayText(o.fields[errHintIdx_]);
@@ -2885,8 +2898,16 @@ namespace cuff
         // Leaves the top frame: its registers give up what they hold.
         void dropFrame(Frame &f)
         {
-            if (ObjectData *made = f.constructing())
-                made->constructing = false; // before the registers go: one of them may hold the object alone
+            if (ObjectData *made = f.constructing()) // before the registers go: one of them may hold the object alone
+            {
+                try
+                {
+                    finishObject(*made); // its `init` failed, but may have handed the object on
+                }
+                catch (const std::bad_alloc &)
+                {
+                }
+            }
             releaseCells(f.regs, f.proto->numCells);
             if (f.proto->hasModuleUse)
                 dynVars_.resize(dynVarsFrom(f));
@@ -3311,6 +3332,28 @@ namespace cuff
             return f;
         }
 
+        // A call of a library function that works on numbers with as many of them: its value takes the place of the first
+        // argument. False when it has to be made in the ordinary way.
+        CUFF_ALWAYS_INLINE static bool callOfNumbers(const NativeFn::OfNumbers &f, Reg *args, uint32_t argc)
+        {
+            if (f.count != argc || !f.fn)
+                return false;
+            double numbers[NativeFn::OfNumbers::kMost] = {};
+            double sum = 0; // not finite if an argument is not; when it only got too large, the ordinary way is right too
+            for (uint32_t k = 0; k < argc; ++k)
+            {
+                if (CUFF_UNLIKELY(!args[k].v.isNumber()))
+                    return false;
+                numbers[k] = args[k].v.asNumber();
+                sum += numbers[k];
+            }
+            const double result = f.fn(numbers);
+            if (CUFF_UNLIKELY(arith::notFinite(result) || arith::notFinite(sum)))
+                return false;
+            args->v.setNumber(result);
+            return true;
+        }
+
         // Runs a library function whose arguments are in the registers from `args` on; its value goes to `ret`. True when it
         // failed and an `or_else` of a frame that the loop is running took the error, false when the loop goes on.
         CUFF_NOINLINE bool callLibrary(const NativeFn &fn, Reg *args, uint32_t argc, Value *ret, const SourceLocation &loc)
@@ -3337,6 +3380,20 @@ namespace cuff
             }
             if (CUFF_UNLIKELY(pendingWait_ != nullptr))
                 beginWait(ret, loc);
+            return false;
+        }
+
+        // Whether it is the first position of something empty that was not found, and the position is the variable of a
+        // `loop repeat` without a step: `1 ~ length(xs)`, most likely.
+        CUFF_COLD static bool countsPositionsOfNothing(const CuffError &e, const Expr &index, const Proto &p)
+        {
+            const auto *name = std::get_if<IdentifierExpr>(&index.data);
+            if (!name || e.message != "index 1 is out of range (length 0)")
+                return false;
+            for (size_t k = 0; k < p.code.size(); ++k)
+                if (static_cast<Op>(p.code[k].op) == Op::ForPrep)
+                    if (const auto &loop = *static_cast<const LoopStmt *>(p.nodes[k]); loop.repeatVarId == name->nameId && !loop.repeatStep)
+                        return true;
             return false;
         }
 
@@ -3377,7 +3434,11 @@ namespace cuff
                     part = n.index.get();
                 }
                 if (part && e.location.offset == at->offset && e.location.line == at->line)
+                {
                     e.relocate(startOf(*part));
+                    if (op != Op::Slice && e.code == ErrorCode::IndexOutOfRange && countsPositionsOfNothing(e, *part, p))
+                        e.hint = "there is nothing to count, and `1 ~ 0` counts down: a loop over the positions ends with `by 1`, as in `1 ~ length(xs) by 1`";
+                }
                 return;
             }
             if (!bc::isCall(op))
@@ -3554,11 +3615,14 @@ namespace cuff
         // the result is that of callLibrary.
         CUFF_NOINLINE bool callBuiltinMethod(Frame &fr, const Instr &ins, Reg *base, uint32_t argc, bc::MethodCache &cache)
         {
-            const CallSite site = siteOf(*fr.proto, ins);
             const Value &receiver = base->v;
             const uint32_t kind = static_cast<uint32_t>(receiver.type()) + 1;
-            if (CUFF_LIKELY(cache.receiver == kind))
-                return callLibrary(*static_cast<const NativeFn *>(cache.library), base, argc + 1, &base->v, *site.loc);
+            const NativeFn *const known = cache.receiver == kind ? static_cast<const NativeFn *>(cache.library) : nullptr;
+            if (known && callOfNumbers(known->ofNumbers, base, argc + 1))
+                return false;
+            const CallSite site = siteOf(*fr.proto, ins);
+            if (CUFF_LIKELY(known != nullptr))
+                return callLibrary(*known, base, argc + 1, &base->v, *site.loc);
             auto it = builtinMethods_.find(site.nameId);
             if (it != builtinMethods_.end())
             {
@@ -3661,6 +3725,7 @@ namespace cuff
             if (rt->plain)
                 for (const FieldInit &init : rt->inits)
                     rt->defaults.push_back(init.constant);
+            rt->hasConstantFields = std::any_of(cls.fields.begin(), cls.fields.end(), [](const ClassInfo::Field &f) { return f.isConstant; });
             cls.runtime = std::move(rt);
         }
 
@@ -3709,8 +3774,6 @@ namespace cuff
                 }
                 if (!init.fits)
                     checkFieldDefault(f, v);
-                if (f.isConstant && v.isList())
-                    v = freezeList(v);
                 obj.fields.push_back(std::move(v));
             }
         }
@@ -3754,6 +3817,7 @@ namespace cuff
             {
                 if (argc != 0)
                     throwNoInit(cls, argc, at());
+                finishObject(*obj);
                 *ret = std::move(object);
                 return false;
             }
@@ -4681,7 +4745,7 @@ namespace cuff
                     return nullptr;
                 const ObjectData &o = *holder.asObject();
                 const bc::FieldCache &cache = f.proto->fieldCaches[static_cast<size_t>(n->c)];
-                return o.cls.get() == cache.cls && fits(cache.type, value) ? &o.fields[cache.index] : nullptr;
+                return o.cls.get() == cache.cls && !o.constant && fits(cache.type, value) ? &o.fields[cache.index] : nullptr;
             }
             case Op::SetIndex:
                 return &reg(n->c) == &out ? replaceableItem(reg(n->a), reg(n->b)) : nullptr;
@@ -4736,7 +4800,7 @@ namespace cuff
                         CUFF_TAKE(out, const_cast<Value &>(l), at->x & bc::kMoveSource);
                     return;
                 }
-                if (l.isList() && r.isList() && l.asList() != r.asList() && !l.asList()->isConstant &&
+                if (l.isList() && r.isList() && l.asList() != r.asList() && !l.asList()->constant &&
                     soleHolder(l.asList().use_count(), out, l, r, at))
                 {
                     ItemVector<Value> &items = l.asList()->items;
@@ -4748,7 +4812,8 @@ namespace cuff
                     return;
                 }
             }
-            Value v = evalBinaryOpSlow(b, l, r);
+            const bool turned = (at->x & bc::kConstantLeft) != 0;
+            Value v = evalBinaryOpSlow(b, turned ? r : l, turned ? l : r);
             out = std::move(v);
         }
 
@@ -5107,7 +5172,7 @@ namespace cuff
             if (CUFF_UNLIKELY(arith::notFinite(result)))                                                               \
             {                                                                                                          \
                 CUFF_SAVE();                                                                                           \
-                throwNotFinite(*CUFF_NODE(BinaryOp), r);                                                               \
+                throwNotFiniteAt(*i, *CUFF_NODE(BinaryOp), l, r);                                                      \
             }                                                                                                          \
             CUFF_RA.v.setNumber(result);                                                                               \
             CUFF_VM_NEXT();                                                                                            \
@@ -5125,7 +5190,7 @@ namespace cuff
         if (CUFF_UNLIKELY(arith::notFinite(result)))                                                                   \
         {                                                                                                              \
             CUFF_SAVE();                                                                                               \
-            throwNotFinite(*CUFF_NODE(BinaryOp), RIGHT);                                                               \
+            throwNotFiniteAt(*i, *CUFF_NODE(BinaryOp), CUFF_RB.v, RIGHT);                                              \
         }                                                                                                              \
         CUFF_RA.v.setNumberOverPlain(result);                                                                          \
         CUFF_VM_NEXT();                                                                                                \
@@ -5405,16 +5470,16 @@ namespace cuff
                     }
                     CUFF_VM_CASE(ChkDecl)
                     {
-                        const Value &v = CUFF_RA.v;
+                        Value &v = CUFF_RA.v;
                         if (CUFF_UNLIKELY(!isKind(v, i->x)))
                             checkDeclaration(*CUFF_NODE(DeclarationStmt), v);
+                        if (i->b != bc::kNoCell)
+                            CUFF_RB.v.take(v);
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(Freeze)
                     {
-                        Value &v = CUFF_RA.v;
-                        if (v.isList())
-                            v = freezeList(v);
+                        setConstant(CUFF_RA.v);
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(PlaceholdL)
@@ -5463,6 +5528,8 @@ namespace cuff
                     CUFF_ARITH(DivK, CUFF_KC, true, x / y)
                     CUFF_ARITH(ModK, CUFF_KC, true, arith::floorModWhole(x, y))
                     CUFF_ARITH(PowK, CUFF_KC, true, (CUFF_SAVE(), powerOf(x, y, CUFF_NODE(BinaryOp)->loc)))
+                    CUFF_ARITH(KSub, CUFF_KC, true, y - x)
+                    CUFF_ARITH(KDiv, CUFF_KC, true, y / x)
                     CUFF_ARITH_N(AddN, CUFF_RC.v, x + y)
                     CUFF_ARITH_N(SubN, CUFF_RC.v, x - y)
                     CUFF_ARITH_N(MulN, CUFF_RC.v, x * y)
@@ -5473,6 +5540,8 @@ namespace cuff
                     CUFF_ARITH_N(MulNK, CUFF_KC, x * y)
                     CUFF_ARITH_N(DivNK, CUFF_KC, x / y)
                     CUFF_ARITH_N(ModNK, CUFF_KC, arith::floorModWhole(x, y))
+                    CUFF_ARITH_N(KSubN, CUFF_KC, y - x)
+                    CUFF_ARITH_N(KDivN, CUFF_KC, y / x)
                     CUFF_VM_CASE(Neg)
                     {
                         const Value &v = CUFF_RB.v;
@@ -5724,7 +5793,7 @@ namespace cuff
                         if (CUFF_LIKELY(holder.isObject()))
                         {
                             ObjectData &o = *holder.asObject();
-                            if (CUFF_LIKELY(o.cls.get() == cache.cls && fits(cache.type, src)))
+                            if (CUFF_LIKELY(o.cls.get() == cache.cls && !o.constant && fits(cache.type, src)))
                             {
                                 CUFF_TAKE(o.fields[cache.index], src, i->x & bc::kMoveSource);
                                 CUFF_VM_NEXT();
@@ -5797,9 +5866,12 @@ namespace cuff
                         CUFF_ENTER_FRAME(entered, p);
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(CallN)
+                    CUFF_VM_FAST(CallN)
                     {
                         const NativeFn *fn = freeNatives_[static_cast<size_t>(i->c)];
+                        if (CUFF_LIKELY(fn != nullptr) && callOfNumbers(fn->ofNumbers, &CUFF_RA, static_cast<uint32_t>(i->b)))
+                            CUFF_VM_NEXT();
+                        CUFF_SAVE();
                         if (CUFF_UNLIKELY(!fn))
                         {
                             become(const_cast<Instr &>(*i), Op::Call);
@@ -5940,10 +6012,14 @@ namespace cuff
                     {
                         Reg *base = &CUFF_RA;
                         const LoopStmt &loop = *CUFF_NODE(LoopStmt);
-                        forPrepare(base, loop);
-                        CUFF_TICK(loop.loc);
-                        if (i->b != bc::kNoCell)
-                            CUFF_RB.v.setNumber(base[0].v.asNumber());
+                        if (forPrepare(base, loop))
+                        {
+                            CUFF_TICK(loop.loc);
+                            if (i->b != bc::kNoCell)
+                                CUFF_RB.v.setNumber(base[0].v.asNumber());
+                        }
+                        else
+                            ip += i->c;
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_FAST(ForNext)
@@ -6021,7 +6097,7 @@ namespace cuff
                         if (CUFF_LIKELY(CUFF_RA.v.isList()))
                         {
                             ValueList &list = *CUFF_RA.v.asList();
-                            if (CUFF_LIKELY(!list.isConstant && list.items.size() < limits::kMaxCollectionItems))
+                            if (CUFF_LIKELY(!list.constant && list.items.size() < limits::kMaxCollectionItems))
                             {
                                 if (i->x & bc::kMoveSource)
                                     list.items.push_back(std::move(CUFF_RB.v));
@@ -6041,7 +6117,7 @@ namespace cuff
                     {
                         const Value &target = CUFF_RA.v;
                         const Value &index = CUFF_RB.v;
-                        if (CUFF_LIKELY(target.isList() && index.isNumber() && !target.asList()->isConstant))
+                        if (CUFF_LIKELY(target.isList() && index.isNumber() && !target.asList()->constant))
                             if (Value *item = itemAt(*target.asList(), index.asNumber()); CUFF_LIKELY(item != nullptr))
                             {
                                 CUFF_TAKE(*item, CUFF_RC.v, i->x & bc::kMoveSource);
@@ -6094,7 +6170,10 @@ namespace cuff
                 do_return:
                 {
                     if (CUFF_UNLIKELY(fr->flags.kind == bc::FrameKind::Construct))
-                        static_cast<ObjectData *>(fr->extra)->constructing = false;
+                    {
+                        CUFF_SAVE();
+                        finishObject(*static_cast<ObjectData *>(fr->extra));
+                    }
 #ifdef CUFF_VM_CHECK
                     for (uint32_t k = 1; k < P->numCells; ++k)
                         if ((k < P->heldBegin || k >= P->heldEnd) && !regs[k].v.isPlain())

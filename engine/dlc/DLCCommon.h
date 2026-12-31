@@ -29,6 +29,15 @@ namespace cuff
     public:
         using Plain = Value (*)(Arguments &, const SourceLocation &);
 
+        // What the function does with `count` arguments that are all numbers. NaN says that it has no value for them, and the
+        // function itself is called to say why. A call that goes this way takes a fraction of the time.
+        struct OfNumbers
+        {
+            static constexpr uint32_t kMost = 3;
+            double (*fn)(const double *) = nullptr;
+            uint32_t count = 0;
+        };
+
         NativeFn() = default;
         template <typename F, std::enable_if_t<std::is_convertible_v<F, Plain>, int> = 0>
         NativeFn(F &&f) : plain_(static_cast<Plain>(f)) {}
@@ -46,6 +55,14 @@ namespace cuff
         {
         }
 
+        // What registering a plain function comes to, once and not in the code of each of them.
+        template <typename F, std::enable_if_t<std::is_convertible_v<F, Plain>, int> = 0>
+        NativeFn &operator=(F &&f)
+        {
+            become(static_cast<Plain>(f));
+            return *this;
+        }
+
         Value operator()(Arguments &args, const SourceLocation &loc) const
         {
             return plain_ ? plain_(args, loc) : general_(args, loc);
@@ -57,9 +74,29 @@ namespace cuff
         }
         explicit operator bool() const { return plain_ != nullptr || static_cast<bool>(general_); }
 
+        OfNumbers ofNumbers;
+
     private:
+        CUFF_NOINLINE void become(Plain f)
+        {
+            plain_ = f;
+            general_ = nullptr;
+            ofNumbers = OfNumbers();
+        }
+
         Plain plain_ = nullptr;
         std::function<Value(Arguments &, const SourceLocation &)> general_;
+    };
+
+    // The library functions by their names.
+    class NativeTable : public std::unordered_map<std::string, NativeFn>
+    {
+    public:
+        CUFF_NOINLINE NativeFn &operator[](const char *name) { return entry(name); }
+        NativeFn &operator[](const std::string &name) { return entry(name); }
+
+    private:
+        NativeFn &entry(const std::string &name) { return unordered_map::operator[](name); }
     };
 
     // The failures of the checks below, kept out of line: the checks themselves are then a compare and a branch
@@ -89,11 +126,25 @@ namespace cuff
             throwArgCount(fn, args.size(), lo, hi, loc);
     }
 
+    // A program has no number that is not finite, but a list or a map that its host made can hold one. No library function
+    // works with it: the two readers below are where that is said, for a number that is an argument and for one in a list.
     CUFF_NOINLINE inline double expectNumber(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
     {
         if (CUFF_UNLIKELY(!args[i].isNumber()))
             throwArgType(fn, args, i, "a number", loc);
-        return args[i].asNumber();
+        const double d = args[i].asNumber();
+        if (CUFF_UNLIKELY(!std::isfinite(d)))
+            throw ValueError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a finite number, got " + formatCuffNumber(d), loc, i + 1);
+        return d;
+    }
+
+    CUFF_NOINLINE inline double expectNumberItem(const char *fn, const Value &item, const SourceLocation &loc)
+    {
+        if (CUFF_UNLIKELY(!item.isNumber()))
+            throw TypeError(std::string(fn) + "() expects a list of numbers, found " + withArticle(item), loc);
+        if (CUFF_UNLIKELY(!std::isfinite(item.asNumber())))
+            throw ValueError(std::string(fn) + "() expects a list of finite numbers, found " + formatCuffNumber(item.asNumber()), loc);
+        return item.asNumber();
     }
 
     CUFF_NOINLINE inline const std::string &expectStr(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
@@ -121,7 +172,7 @@ namespace cuff
     inline long long expectWhole(const char *fn, Arguments &args, size_t i, const SourceLocation &loc)
     {
         double d = expectNumber(fn, args, i, loc);
-        if (!std::isfinite(d) || d != std::floor(d))
+        if (d != std::floor(d))
             throw ValueError(std::string(fn) + "() expects argument " + std::to_string(i + 1) + " to be a whole number, got " + formatCuffNumber(d), loc, i + 1);
         if (std::fabs(d) > 9007199254740992.0)
             throw ValueError(std::string(fn) + "() argument " + std::to_string(i + 1) + " is outside the supported range, got " + formatCuffNumber(d), loc, i + 1);

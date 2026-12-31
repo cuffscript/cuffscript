@@ -661,6 +661,7 @@ namespace cuff
         uint32_t repeatVarId = 0;
         std::unique_ptr<Expr> repeatStart;
         std::unique_ptr<Expr> repeatEnd;
+        std::unique_ptr<Expr> repeatStep; // what follows `by`; null when the bounds alone say which way to count
 
         std::unique_ptr<Expr> collection; // Each
 

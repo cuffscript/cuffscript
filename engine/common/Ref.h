@@ -18,11 +18,13 @@
 namespace cuff
 {
 
-    // What can be referred to begins with its count. A copy is another object, which nothing refers to yet.
+    // What can be referred to begins with its count. A copy is another object, which nothing refers to yet and which can be
+    // changed.
     struct Counted
     {
         mutable uint32_t refs = 0;
         mutable bool hostHeld = false; // a host made it with std::make_shared (see HostShared)
+        bool constant = false;         // a list, map or object that belongs to a constant: nothing may change it (setConstant)
 
         Counted() noexcept = default;
         Counted(const Counted &) noexcept {}

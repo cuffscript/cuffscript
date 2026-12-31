@@ -85,6 +85,10 @@ TOKEN = re.compile(
 OPENS_CALL = re.compile(r"[ \t\r\n]*\(")
 PATH_AFTER = re.compile(r"[ \t]*(?![ \t\"'])(\S*)|[ \t]*")
 END_OF_COMMENT = re.compile(r"(?<![A-Za-z_0-9])endnote(?![A-Za-z_0-9])")
+WORD_IN_PLACE = {  # words that mean something only behind this, on one line, and are ordinary names elsewhere
+    "as": re.compile(r"(?<![\w.])or_else[ \t]+$"),
+    "by": re.compile(r"(?<![\w.])loop[ \t]+repeat[ \t][^\n]*~(?![^\n]*[\w\])][ \t]+by[ \t]+$)[^\n]*[\w\])][ \t]+$"),
+}
 USE_BEFORE = re.compile(r"(?<![\w.])use[ \t]+[A-Za-z_]\w*[ \t]+$")
 
 
@@ -156,6 +160,8 @@ def scan_highlights(source):
                 end = path.end()
                 if path.group(1):
                     add((path.start(1), end, "string"))
+        elif word in WORD_IN_PLACE and WORD_IN_PLACE[word].search(source[source.rfind("\n", 0, start) + 1 : start]):
+            add((start, end, "keyword"))
         elif OPENS_CALL.match(source, end):
             add((start, end, "builtin" if word in FUNCTIONS else "function"))
         match = search(source, end)

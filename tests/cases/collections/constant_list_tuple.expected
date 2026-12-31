@@ -2,6 +2,7 @@
 4
 [1, 2, 3, 99]
 [1, 2, 3]
-[1, [999, 3]]
+E4-003 cannot change this list: it belongs to a constant, which is read-only under every name
+[1, [2, 3]]
 [2, 3, 5, 7, 11]
 [2, 3, 5, 7]

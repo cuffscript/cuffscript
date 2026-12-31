@@ -67,7 +67,7 @@ namespace cuff
         InvalidGlobalDeclaration = 4021, // `global` outside a function body.
         ReturnOutsideFunction = 4022, // `return` outside any function.
         StopOutsideLoop = 4023, // `stop` or `skip` outside any loop.
-        FractionalIndex = 4024, // A position or range bound that is not a whole number.
+        FractionalIndex = 4024, // A position, or the start, end or step of a range, that is not a whole number.
         InvalidArgumentValue = 4025, // An argument of the right type but a value the function or operator does not accept.
         SizeLimitExceeded = 4026, // A string, list, map, class declaration, or number of tasks larger than its limit.
         PureFunctionGlobalAccess = 4027, // A `pure` function that reaches a global variable.

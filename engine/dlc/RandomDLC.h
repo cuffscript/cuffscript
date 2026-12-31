@@ -21,7 +21,7 @@ inline RandomState &randomState()
 }
 }
 
-inline void registerRandomDLC(std::unordered_map<std::string, NativeFn> &reg)
+inline void registerRandomDLC(NativeTable &reg)
 {
     reg["random_float"] = [](Arguments &args, const SourceLocation &loc) -> Value
     {

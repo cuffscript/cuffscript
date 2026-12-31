@@ -39,6 +39,16 @@ list c = copy(a)
 add 5 to c
 print(a, c)
 
+note: A constant is read-only as a whole, under any name. It has a value of its own, and so has a copy of it.
+constant map LIMITS = {"levels": [1, 5, 10], "lives": 3}
+list levels = LIMITS["levels"]
+add 20 to levels or_else as Error e do:
+    print(e.message)
+end
+map easy = copy(LIMITS)
+add 20 to easy["levels"]
+print(LIMITS["levels"], easy["levels"])
+
 note: A position that does not exist is an error, which or_else can catch.
 number safe_value = nums[99] or_else do:
     print("position 99 does not exist; using 0")

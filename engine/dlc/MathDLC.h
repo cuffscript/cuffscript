@@ -257,7 +257,7 @@ namespace cuff
         }
     }
 
-    inline void registerMathDLC(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerMathDLC(NativeTable &reg)
     {
         // One std::function type for all of them: a lambda each would add its own copy of the call machinery.
         using Fn = Value (*)(Arguments &, const SourceLocation &);
@@ -275,29 +275,50 @@ namespace cuff
         for (const auto &f : bitFunctions)
             reg[f.name] = f.fn;
 
-        auto unary = [&reg](const char *name, double (*fn)(double), const char *problem)
+        // The functions whose whole work is a formula on numbers. What is wrong when there is no finite
+        // result is said in the last column, which is empty for a formula that always has one.
+        static constexpr double kNone = std::numeric_limits<double>::quiet_NaN();
+        static const struct
         {
-            reg[name] = [name, fn, problem](Arguments &args, const SourceLocation &loc) -> Value
+            const char *name;
+            NativeFn::OfNumbers formula;
+            const char *problem;
+        } formulas[] = {
+            {"math_floor", {[](const double *a) { return std::floor(a[0]); }, 1}, ""},
+            {"math_ceil", {[](const double *a) { return std::ceil(a[0]); }, 1}, ""},
+            {"math_trunc", {[](const double *a) { return std::trunc(a[0]); }, 1}, ""},
+            {"math_abs", {[](const double *a) { return std::fabs(a[0]); }, 1}, ""},
+            {"math_sign", {[](const double *a) { return a[0] > 0 ? 1.0 : a[0] < 0 ? -1.0 : 0.0; }, 1}, ""},
+            {"math_sqrt", {[](const double *a) { return a[0] < 0 ? kNone : std::sqrt(a[0]); }, 1}, "cannot take the square root of a negative number"},
+            {"math_log10", {[](const double *a) { return a[0] > 0 ? std::log10(a[0]) : kNone; }, 1}, "requires a positive number"},
+            {"math_log2", {[](const double *a) { return a[0] > 0 ? std::log2(a[0]) : kNone; }, 1}, "requires a positive number"},
+            {"math_exp", {[](const double *a) { return std::exp(a[0]); }, 1}, "result is too large to represent"},
+            {"math_sin", {[](const double *a) { return std::sin(a[0]); }, 1}, ""},
+            {"math_cos", {[](const double *a) { return std::cos(a[0]); }, 1}, ""},
+            {"math_tan", {[](const double *a) { return std::tan(a[0]); }, 1}, ""},
+            {"math_asin", {[](const double *a) { return std::asin(a[0]); }, 1}, "requires a number between -1 and 1"},
+            {"math_acos", {[](const double *a) { return std::acos(a[0]); }, 1}, "requires a number between -1 and 1"},
+            {"math_atan", {[](const double *a) { return std::atan(a[0]); }, 1}, ""},
+            {"math_atan2", {[](const double *a) { return std::atan2(a[0], a[1]); }, 2}, ""},
+            {"math_clamp", {[](const double *a) { return a[1] > a[2] ? kNone : std::min(std::max(a[0], a[1]), a[2]); }, 3},
+             "expects the lower bound to be <= the upper bound"},
+            {"math_pi", {[](const double *) { return 3.14159265358979323846; }, 0}, ""},
+            {"math_e", {[](const double *) { return 2.71828182845904523536; }, 0}, ""},
+        };
+        for (const auto &f : formulas)
+        {
+            NativeFn &fn = reg[f.name];
+            fn = [&f](Arguments &args, const SourceLocation &loc) -> Value
             {
-                expectArgCount(name, args, 1, loc);
-                double x = expectNumber(name, args, 0, loc);
-                return Value::makeNumber(checkedResult(name, fn(x), problem, loc));
+                double numbers[NativeFn::OfNumbers::kMost];
+                expectArgCount(f.name, args, f.formula.count, loc);
+                for (size_t k = 0; k < args.size(); ++k)
+                    numbers[k] = expectNumber(f.name, args, k, loc);
+                return Value::makeNumber(checkedResult(f.name, f.formula.fn(numbers), f.problem, loc));
             };
-        };
+            fn.ofNumbers = f.formula;
+        }
 
-        reg["math_sqrt"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_sqrt", args, 1, loc);
-            double v = expectNumber("math_sqrt", args, 0, loc);
-            if (v < 0)
-                throw ValueError("math_sqrt() cannot take the square root of a negative number", loc);
-            return Value::makeNumber(std::sqrt(v));
-        };
-        reg["math_abs"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_abs", args, 1, loc);
-            return Value::makeNumber(std::fabs(expectNumber("math_abs", args, 0, loc)));
-        };
         reg["math_pow"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_pow", args, 2, loc);
@@ -317,6 +338,12 @@ namespace cuff
             }
             return Value::makeNumber(r);
         };
+        reg["math_pow"].ofNumbers = {[](const double *a)
+                                     {
+                                         double r = 0;
+                                         return arith::power(a[0], a[1], r) == arith::PowStatus::Ok ? r : kNone;
+                                     },
+                                     2};
         reg["math_round"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgRange("math_round", args, 1, 2, loc);
@@ -328,76 +355,45 @@ namespace cuff
             // From 2^53 on, x is nearer the rounded decimal than any other double is.
             return Value::makeNumber(decimals::scaleAndRound(x, digits, rounded) ? rounded / decimals::kPowers[digits] : x);
         };
+        reg["math_round"].ofNumbers = {[](const double *a) { return std::round(a[0]); }, 1};
         reg["math_to_fixed"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
             expectArgCount("math_to_fixed", args, 2, loc);
             const double x = expectNumber("math_to_fixed", args, 0, loc);
             return Value::makeStr(decimals::fixedText(x, decimals::count("math_to_fixed", args, loc)));
         };
-        reg["math_floor"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_floor", args, 1, loc);
-            return Value::makeNumber(std::floor(expectNumber("math_floor", args, 0, loc)));
-        };
-        reg["math_ceil"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_ceil", args, 1, loc);
-            return Value::makeNumber(std::ceil(expectNumber("math_ceil", args, 0, loc)));
-        };
-        reg["math_trunc"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_trunc", args, 1, loc);
-            return Value::makeNumber(std::trunc(expectNumber("math_trunc", args, 0, loc)));
-        };
-        reg["math_sign"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_sign", args, 1, loc);
-            double x = expectNumber("math_sign", args, 0, loc);
-            return Value::makeNumber(x > 0 ? 1.0 : (x < 0 ? -1.0 : 0.0));
-        };
-
         auto extremum = [&reg](const char *name, bool wantMax)
         {
             reg[name] = [name, wantMax](Arguments &args, const SourceLocation &loc) -> Value
             {
                 if (args.empty())
                     throw ArgumentError(std::string(name) + "() expects at least 1 argument", loc);
-                std::vector<double> nums;
+                double best = 0;
+                bool any = false;
+                const auto take = [&](double n)
+                {
+                    best = !any ? n : wantMax ? std::max(best, n) : std::min(best, n);
+                    any = true;
+                };
                 if (args.size() == 1 && args[0].isList())
                 {
                     for (const auto &item : args[0].asList()->items)
-                    {
-                        if (!item.isNumber())
-                            throw TypeError(std::string(name) + "() expects a list of numbers, found " + withArticle(item), loc);
-                        nums.push_back(item.asNumber());
-                    }
-                    if (nums.empty())
+                        take(expectNumberItem(name, item, loc));
+                    if (!any)
                         throw ValueError(std::string(name) + "() cannot take an empty list", loc);
                 }
                 else
                 {
                     for (size_t i = 0; i < args.size(); ++i)
-                        nums.push_back(expectNumber(name, args, i, loc));
+                        take(expectNumber(name, args, i, loc));
                 }
-                double best = nums[0];
-                for (double n : nums)
-                    best = wantMax ? std::max(best, n) : std::min(best, n);
                 return Value::makeNumber(best);
             };
         };
         extremum("math_min", false);
         extremum("math_max", true);
-
-        reg["math_clamp"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_clamp", args, 3, loc);
-            double x = expectNumber("math_clamp", args, 0, loc);
-            double lo = expectNumber("math_clamp", args, 1, loc);
-            double hi = expectNumber("math_clamp", args, 2, loc);
-            if (lo > hi)
-                throw ValueError("math_clamp() expects the lower bound to be <= the upper bound", loc);
-            return Value::makeNumber(std::min(std::max(x, lo), hi));
-        };
+        reg["math_min"].ofNumbers = {[](const double *a) { return std::min(a[0], a[1]); }, 2};
+        reg["math_max"].ofNumbers = {[](const double *a) { return std::max(a[0], a[1]); }, 2};
 
         // Floored modulo: the result takes the sign of the divisor (like Python's %).
         reg["math_mod"] = [](Arguments &args, const SourceLocation &loc) -> Value
@@ -409,6 +405,7 @@ namespace cuff
                 throw DivisionByZeroError("math_mod() cannot divide by zero", loc);
             return Value::makeNumber(arith::floorMod(a, b));
         };
+        reg["math_mod"].ofNumbers = {[](const double *a) { return arith::floorMod(a[0], a[1]); }, 2};
 
         reg["math_log"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
@@ -426,48 +423,6 @@ namespace cuff
             const double whole = std::round(quotient);
             const bool isWhole = std::fabs(quotient - whole) <= std::fabs(whole) * 1e-14 && std::pow(base, whole) == x;
             return Value::makeNumber(isWhole ? whole : quotient);
-        };
-        reg["math_log10"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_log10", args, 1, loc);
-            double x = expectNumber("math_log10", args, 0, loc);
-            if (!(x > 0))
-                throw ValueError("math_log10() requires a positive number", loc);
-            return Value::makeNumber(std::log10(x));
-        };
-        reg["math_log2"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_log2", args, 1, loc);
-            double x = expectNumber("math_log2", args, 0, loc);
-            if (!(x > 0))
-                throw ValueError("math_log2() requires a positive number", loc);
-            return Value::makeNumber(std::log2(x));
-        };
-
-        unary("math_exp", [](double x) { return std::exp(x); }, "result is too large to represent");
-        unary("math_sin", [](double x) { return std::sin(x); }, "requires a finite number");
-        unary("math_cos", [](double x) { return std::cos(x); }, "requires a finite number");
-        unary("math_tan", [](double x) { return std::tan(x); }, "requires a finite number");
-        unary("math_asin", [](double x) { return std::asin(x); }, "requires a number between -1 and 1");
-        unary("math_acos", [](double x) { return std::acos(x); }, "requires a number between -1 and 1");
-        unary("math_atan", [](double x) { return std::atan(x); }, "requires a number");
-
-        reg["math_atan2"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_atan2", args, 2, loc);
-            double y = expectNumber("math_atan2", args, 0, loc);
-            double x = expectNumber("math_atan2", args, 1, loc);
-            return Value::makeNumber(checkedResult("math_atan2", std::atan2(y, x), "requires finite numbers", loc));
-        };
-        reg["math_pi"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_pi", args, 0, loc);
-            return Value::makeNumber(3.14159265358979323846);
-        };
-        reg["math_e"] = [](Arguments &args, const SourceLocation &loc) -> Value
-        {
-            expectArgCount("math_e", args, 0, loc);
-            return Value::makeNumber(2.71828182845904523536);
         };
     }
 

@@ -17,7 +17,7 @@ namespace cuff
         Clock::time_point wakeAt() const override { return until; }
     };
 
-    inline void registerTimeDLC(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerTimeDLC(NativeTable &reg)
     {
         auto nowFn = [](Arguments &args, const SourceLocation &loc) -> Value
         {

@@ -419,7 +419,7 @@ namespace cuff
 
     }
 
-    inline void registerPackDLC(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerPackDLC(NativeTable &reg)
     {
         reg["pack_encode"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {

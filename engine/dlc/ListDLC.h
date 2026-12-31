@@ -124,7 +124,7 @@ namespace cuff
             throw ValueError(std::string(fn) + "() cannot order a list that contains NaN", loc);
     }
 
-    inline void registerListDLC(std::unordered_map<std::string, NativeFn> &reg)
+    inline void registerListDLC(NativeTable &reg)
     {
         reg["list_sort"] = [](Arguments &args, const SourceLocation &loc) -> Value
         {
@@ -301,11 +301,7 @@ namespace cuff
             expectArgCount("list_sum", args, 1, loc);
             double total = 0;
             for (const auto &v : expectList("list_sum", args, 0, loc).items)
-            {
-                if (!v.isNumber())
-                    throw TypeError("list_sum() requires a list of numbers, found " + withArticle(v), loc);
-                total += v.asNumber();
-            }
+                total += expectNumberItem("list_sum", v, loc);
             return Value::makeNumber(checkedResult("list_sum", total, "result is too large to represent", loc));
         };
 
@@ -317,11 +313,7 @@ namespace cuff
                 throw ValueError("list_average() cannot take an empty list", loc);
             double total = 0;
             for (const auto &v : items)
-            {
-                if (!v.isNumber())
-                    throw TypeError("list_average() requires a list of numbers, found " + withArticle(v), loc);
-                total += v.asNumber();
-            }
+                total += expectNumberItem("list_average", v, loc);
             return Value::makeNumber(checkedResult("list_average", total, "found a sum that is too large to represent", loc) / static_cast<double>(items.size()));
         };
 
