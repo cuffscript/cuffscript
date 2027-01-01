@@ -1,3 +1,49 @@
+## v8.1.0 - 2027-01-01
+
+## Description
+
+This version adds two statements that say in one line what took two: names in brackets, which take a list apart, and `+=`, `-=`, `*=` and `/=`. It also corrects an old mistake with lists that are added to their own items. No program for 8.0.0 has to be changed.
+
+- **New: names in brackets declare a variable for each item of a list.** That is how a function gives back several values:
+
+    ```cuff
+    func list divide(number a, number b) do:
+        return [(a - a % b) / b, a % b]
+    end
+
+    [number whole, number rest] = divide(17, 5)
+    constant [str HOST, number PORT] = ["localhost", 8080]
+    ```
+
+    - Each name is a declaration as any other: it has a type, which is checked (`E4-020`), and the name must be new. `any` takes every value.
+    - The list must have exactly one item for each name (`E4-025`). To use only the first ones, take a slice: `[number a, number b] = row[1~2]`.
+- **New: the same brackets in `loop each`.** `loop each [str name, number score] in rows do:` takes each row apart. Over a map, `loop each [str item, number count] in stock do:` gives the key and its value, as they were when the loop began. `loop each str item in stock do:` gives the keys, as before.
+- **New: `+=`, `-=`, `*=` and `/=`.** `total += price`, `counts[word] += 1`, `self.balance -= amount`. The result is that of `place = place + (value)`, for a variable, a list item, a map entry and a field, with the same types and the same errors.
+    - The place is looked up once: in `items[next()] += 1`, `next()` runs one time.
+    - They are statements and give no value. There is no `++`, `%=` or `**=`; the message for each says what to write.
+    - `xs += [4]` makes a new list, as `xs = xs + [4]` does. To change a list for every name that refers to it, use `add 4 to xs`.
+- **Fixed: a list could end up inside itself.** `g[1] = g[1] + g`, which adds a list to one of its own items, gave an item that contained itself. It holds the old item, as it should. 8.0.0 has the mistake too.
+- **The check before a run** knows both statements. It reports a list written in the program that has another number of items than there are names, a loop over a map with other than two names, and a wrong type in any of them.
+- **The IDE:**
+    - **Problems:** a long message goes on in the next line instead of being cut off. Messages can be selected and copied, with Ctrl+C or the right-click menu, one or all of them. The code of the error stands beside the place, and the arrow keys and Enter go to a problem.
+    - **Fixed: no cursor in the editor or the terminal, whatever was clicked.** It happened when Windows brought the window back without activating it, for example by showing the desktop twice, and ended only when the window was minimised once more.
+    - **Fixed: a minimised window came back black** and drew itself from there, which could be seen well on a busy computer. It is shown when it is drawn.
+    - **Fixed:** the explorer read and filled the whole tree again each time the window came to the front. It does so when the folder has changed.
+    - **Fixed:** after a change of the theme the cursor of the terminal could not be seen until the next command.
+    - The outline shows the names in brackets, and there are hints for the methods of such variables.
+- **The formatter** writes `x += 1` and `[number a, str b] = f(1)`.
+- **Smaller than it would be:** code that hardly ever runs, such as the printers of `--ast` and `--bytecode`, is compiled for size. So `cuffc` for Windows is only 4 KB larger than 8.0.0. Programs run as fast as before: on 22 small ones the number of instructions is the same to within 1.2%.
+- **For C++ hosts:** the syntax tree has the statement `UnpackStmt`, `AssignStmt::compound`, `LoopStmt::names` and the expression `AgainExpr`. Nothing else changes for a host.
+- **Tests.** The second interpreter of `tests/reference_fuzz.py`, `fuzz.py` and `check_fuzz.py` know both statements; the first found the mistake above. `fuzz.py --old VERSION` compares with a build of that version. New cases cover the order in which the parts of a place run, shared lists, constants, `with`, mistakes that are caught, loops over maps that change, and values nested a hundred thousand deep.
+- **Documentation.** The language reference has a section about several variables from one list; the grammar, the guide, the cookbook, the FAQ, the error catalogue and the pages about the machine follow. The examples use the new forms, and `03_decisions_and_loops.cuff` and `04_functions.cuff` explain them. Design notes, item 103.
+- **Checked:**
+    - The whole suite (755 tests on Linux, 753 on Windows) on Windows and Linux with GCC, on Linux with Clang, as C++20 and C++23, without optimisation, under AddressSanitizer and UndefinedBehaviorSanitizer with `CUFF_VM_CHECK`, looking for cycles at nearly every step, on the machine's other routes and for processors with fused multiply-add. All 442 programs of the suite with Visual C++ and on 32-bit Windows, and the 144 that print a result on Linux with musl. Everything compiles for macOS. The WebAssembly module with 136 programs and 275 errors. The shell, the formatter and the IDE with their own tests.
+    - 16,000 random programs with the new statements against the second interpreter, 36,000 changes of places deep in lists, maps and objects against the same change written out step by step, 4,500 damaged programs, and 1,200 programs before and after formatting: no difference, and every report names a place in the text. 5,000 programs for the check: it refused none that runs.
+    - 5,000 random programs without the new statements against 8.0.0: the same output and the same reports.
+- **Not checked:** running on Android and ARM Windows, and installing with the installer.
+
+---
+
 ## v8.0.0 - 2027-01-01
 
 ## Description
