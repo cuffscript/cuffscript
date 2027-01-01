@@ -129,7 +129,7 @@ Reading a value as a type it is not is a programming error, which a build withou
 
 A list, map or object is shared, as it is between two variables of a script: a change the host makes through a value it took with `get` is
 seen by the program. So is one it makes through the `std::shared_ptr` that a value was made from. What belongs to a [constant](language.md#33-constants) of the program (`asList()->constant`, and the same for a map and an object) is read-only for scripts; nothing keeps a host
-from changing it, so a host should change a copy.
+from changing it, so a host should change a copy. `cuff::ordinaryCopy(value)` makes one as `copy` does in a script, and everything in it can be changed. Copying the `ValueList` itself copies only the outermost list: a list inside it is still the one of the constant.
 
 ## Memory
 
