@@ -228,11 +228,9 @@ class SidebarMixin:
         self.explorer_panel.pack(fill=tk.BOTH, expand=True)
         self.side_panel = "explorer"
 
-    def _make_result_tree(
-        self, parent, style="Explorer.Treeview", background="#f3f3f3"
-    ):
-        holder = tk.Frame(parent, background=background)
-        tree = ttk.Treeview(holder, show="tree", selectmode="browse", style=style)
+    def _make_result_tree(self, parent):
+        holder = tk.Frame(parent, background="#f3f3f3")
+        tree = ttk.Treeview(holder, show="tree", selectmode="browse", style="Explorer.Treeview")
         tree.column("#0", width=100, stretch=True)
         scrollbar = ttk.Scrollbar(
             holder,

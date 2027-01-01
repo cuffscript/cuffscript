@@ -51,6 +51,7 @@ USES = {
     'remove': 'list all = [1, h]\nremove h from all\nprint(length(all))',
     'copy': 'any c = copy(h)\nh = empty\nc = empty',
     'constant': 'constant any KEPT = h\nconstant any OWN = nest()\nany c = copy(KEPT)\nh = empty\nc = empty\nprint(type_of(KEPT), type_of(OWN))',
+    'unpack': '[any one, list two] = [h, [h]]\nconstant [any ONE] = two\nloop each [str key, any value] in {"k": h} do: two += [value] end\nh = empty\nvalue = empty\none = empty\ntwo = []\nprint(type_of(ONE))',
     'fail': 'fail to_str(h)',
     'cycle': 'any ring = [h]\nadd ring to ring\nring = empty\nh = empty\nloop repeat number i = 1 ~ 30000 do: any z = [i] end',
 }

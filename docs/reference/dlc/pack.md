@@ -79,7 +79,7 @@ str data = pack_encode(reading, [0, 21.5]) + pack_encode(reading, [60, 21.75]) +
 number position = 1
 loop while position <= pack_length(data) do:
     print(pack_decode(reading, data, position))
-    position = position + pack_size(reading)
+    position += pack_size(reading)
 end
 ```
 

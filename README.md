@@ -83,7 +83,7 @@ number total = 0
 
 loop each number score in scores do:
     if score >= 70 do:
-        total = total + 1
+        total += 1
     end
 end
 
@@ -103,7 +103,7 @@ class Player do:
     end
 
     func score(number n) do:
-        self.points = self.points + n
+        self.points += n
     end
 end
 

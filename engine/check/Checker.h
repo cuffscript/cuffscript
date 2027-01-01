@@ -117,6 +117,7 @@ namespace cuff
         std::vector<uint32_t> sure_; // the variables that are `sure`, in the order of their declarations
         std::vector<Type> withTypes_;
         std::vector<Type> arguments_; // of the calls that are being looked at, one after the other
+        std::vector<std::pair<const Expr *, Type>> again_; // of the indexes of the place that is assigned to (AgainExpr)
         std::vector<Queued> functions_;
         std::vector<std::unique_ptr<CuffError>> problems_;
         std::vector<uint32_t> toldNames_; // the names that were reported as missing from the code being looked at
@@ -161,6 +162,9 @@ namespace cuff
                 e.source = program_.source;
                 if (held && node)
                     in_.refused_.emplace(node, errorHeadline(e));
+                for (const auto &known : problems_) // `place += value` looks at its place twice
+                    if (known->location.offset == e.location.offset && known->message == e.message)
+                        return;
                 // In the order of the text.
                 size_t at = problems_.size();
                 problems_.push_back(std::make_unique<CuffError>(e));
@@ -389,15 +393,15 @@ namespace cuff
             switch (s.kind)
             {
             case StmtKind::Declaration:
-            {
-                const auto &d = *std::get_if<DeclarationStmt>(&s.data);
-                note(d.nameId, d.type, d.isConstant);
+            case StmtKind::Unpack:
+                eachDeclaration(s, [&](const DeclarationStmt &d) { note(d.nameId, d.type, d.isConstant); });
                 break;
-            }
             case StmtKind::LoopStmt:
             {
                 const auto &loop = s.apart<LoopStmt>();
-                if (loop.kind != LoopStmt::LoopKind::While)
+                for (const DeclarationStmt &d : loop.names)
+                    note(d.nameId, d.type, false);
+                if (loop.hasVariable())
                     note(loop.repeatVarId, loop.varType, false);
                 body(loop.body, names);
                 break;
@@ -413,7 +417,7 @@ namespace cuff
             case StmtKind::OrElse:
             {
                 const auto &oe = *std::get_if<OrElseStmt>(&s.data);
-                collect(*oe.primaryStmt, oe.primaryStmt->kind == StmtKind::Declaration, names);
+                collect(*oe.primaryStmt, oe.primaryStmt->kind == StmtKind::Declaration || oe.primaryStmt->kind == StmtKind::Unpack, names);
                 if (whole)
                     body(oe.fallbackBody, Names::Bridged);
                 break;
@@ -627,13 +631,12 @@ namespace cuff
             {
                 const auto &d = *std::get_if<DeclarationStmt>(&s.data);
                 noClass(d.type, &d); // before `Name()` on the right, which is the same mistake
-                const Type value = expression(*d.value);
-                if (d.isConstant && !Interpreter::isValidConstantName(d.name))
-                    report(&d, [&] { Interpreter::throwConstantName(d.name, d.nameLoc); });
-                store(&d, d.type, value, d.name, d.nameLoc, "variable");
-                markDeclared(d.nameId);
+                declared(d, expression(*d.value));
                 break;
             }
+            case StmtKind::Unpack:
+                unpacked(*std::get_if<UnpackStmt>(&s.data));
+                break;
             case StmtKind::Assign:
                 assignment(*std::get_if<AssignStmt>(&s.data));
                 break;
@@ -733,6 +736,36 @@ namespace cuff
             }
         }
 
+        void declared(const DeclarationStmt &d, const Type &value)
+        {
+            if (d.isConstant && !Interpreter::isValidConstantName(d.name))
+                report(&d, [&] { Interpreter::throwConstantName(d.name, d.nameLoc); });
+            store(&d, d.type, value, d.name, d.nameLoc, "variable");
+            markDeclared(d.nameId);
+        }
+
+        // `[TYPE NAME, ...] = value`. Of a list that is written there, the items are known.
+        CUFF_COLD void unpacked(const UnpackStmt &u)
+        {
+            for (const DeclarationStmt &d : u.names)
+                noClass(d.type, &d);
+            const auto *list = std::get_if<ListLiteral>(&u.value->data);
+            std::vector<Type> items(u.names.size());
+            if (list && list->elements.size() == items.size())
+                for (size_t k = 0; k < items.size(); ++k)
+                    items[k] = expression(*list->elements[k]);
+            else if (const Type value = expression(*u.value); list || !(value.kinds & kListKind))
+                report(&u, [&]
+                       {
+                           const Value v = sample(value);
+                           if (list)
+                               v.asList()->items.resize(list->elements.size());
+                           Interpreter::throwNotInParts(u.names, v, startOf(*u.value));
+                       });
+            for (size_t k = 0; k < items.size(); ++k)
+                declared(u.names[k], items[k]);
+        }
+
         CUFF_COLD void orElse(const OrElseStmt &oe)
         {
             // An error the check knows of is one that the engine raises: an object of the class Error itself.
@@ -756,7 +789,7 @@ namespace cuff
 
         CUFF_COLD void loop(const LoopStmt &l)
         {
-            bc::Reg cells[3];
+            bc::Reg cells[4];
             const size_t from = sure_.size();
             switch (l.kind)
             {
@@ -784,10 +817,21 @@ namespace cuff
             case LoopStmt::LoopKind::Each:
             {
                 const Type collection = expression(*l.collection);
-                if (!(collection.kinds & (kListKind | kMapKind | kStrKind)))
+                const bool parts = !l.names.empty();
+                if (!(collection.kinds & (parts ? kListKind | kMapKind : kListKind | kMapKind | kStrKind)) ||
+                    (parts && l.names.size() != 2 && collection.kinds == kMapKind))
                     report(&l, [&] { in_.eachPrepare(cells, sample(collection), l); });
-                noClass(l.varType); // the values it will have are not known
-                markDeclared(l.repeatVarId);
+                // The values that the variables will have are not known, nor whether there is one.
+                for (const DeclarationStmt &d : l.names)
+                {
+                    noClass(d.type);
+                    markDeclared(d.nameId);
+                }
+                if (!parts)
+                {
+                    noClass(l.varType);
+                    markDeclared(l.repeatVarId);
+                }
                 break;
             }
             }
@@ -876,11 +920,19 @@ namespace cuff
                 const PlaceStep &s = pl.steps[k];
                 field = field || !s.isIndex;
                 if (k < count)
-                    at = s.isIndex ? item(nullptr, at, expression(*s.index), s.loc, s.index.get()) : member(nullptr, at, s.nameId, s.name, s.loc);
+                    at = s.isIndex ? item(nullptr, at, indexOf(s), s.loc, s.index.get()) : member(nullptr, at, s.nameId, s.name, s.loc);
             }
             if (field && decl_ && decl_->isPure)
                 report(Interpreter::guardOf(stmt), [&] { Interpreter::throwPureFieldWrite(loc); });
             return at;
+        }
+
+        // The type of an index of a place, kept for where `place += value` reads the place.
+        Type indexOf(const PlaceStep &s)
+        {
+            const Type index = expression(*s.index);
+            again_.emplace_back(s.index.get(), index);
+            return index;
         }
 
         CUFF_COLD void assignment(const AssignStmt &a)
@@ -888,8 +940,13 @@ namespace cuff
             const Place &pl = a.target;
             Found root;
             const size_t before = pl.steps.empty() ? 0 : pl.steps.size() - 1;
+            again_.clear();
             const Type holder = placeUpTo(pl, before, false, &a, a.loc, root);
+            const size_t told = problems_.size() + moreProblems_;
+            const Type early = a.compound && before < pl.steps.size() && pl.steps[before].isIndex ? indexOf(pl.steps[before]) : Type();
             const Type value = expression(*a.value);
+            if (a.compound && problems_.size() + moreProblems_ > told) // it ends there, and writes nothing
+                return;
             if (pl.steps.empty())
             {
                 if (startsInWith(pl))
@@ -905,7 +962,7 @@ namespace cuff
             const PlaceStep &last = pl.steps.back();
             if (last.isIndex)
             {
-                const Type index = expression(*last.index);
+                const Type index = a.compound ? early : expression(*last.index);
                 const bool fits = ((holder.kinds & kListKind) && (index.kinds & kNumberKind)) || ((holder.kinds & kMapKind) && (index.kinds & kStrKind));
                 if (!root.constant && !constantValue(&last, holder, kListKind | kMapKind, last.loc) && !fits)
                     report(&last, [&] { in_.writeIndex(sample(holder), sample(index), Value(), last.loc, last.index.get()); });
@@ -1045,6 +1102,11 @@ namespace cuff
                 return methodCall(*std::get_if<MethodCall>(&e.data), withTypes_.empty() ? Type() : withTypes_.back(), nullptr);
             case ExprKind::Await:
                 return awaited(*std::get_if<AwaitExpr>(&e.data));
+            case ExprKind::Again:
+                for (const auto &known : again_)
+                    if (known.first == std::get_if<AgainExpr>(&e.data)->of)
+                        return known.second;
+                return Type();
             default:
                 return Type();
             }

@@ -190,6 +190,7 @@ namespace cuff::bc
         bool usesMeta_ = false;
         bool usesSnapshot_ = false;
         std::vector<Undo> undo_;
+        std::vector<std::pair<const Expr *, uint32_t>> again_; // the registers of the indexes of the place being assigned to (AgainExpr)
         std::vector<LoopCtx> loops_;
         std::unordered_map<uint32_t, bool> topDefinite_;
         std::unordered_map<uint64_t, int32_t> numberConsts_;
@@ -457,6 +458,12 @@ namespace cuff::bc
                 case Op::EachPrep:
                     write(ins.a, Any);
                     write(ins.a + kCellBytes, Number);
+                    if (ins.x & kEachParts)
+                        write(ins.a + 3 * kCellBytes, Any);
+                    break;
+                case Op::Unpack:
+                    for (int32_t k = 0; k < ins.c; ++k)
+                        write(ins.a + k * kCellBytes, Any);
                     break;
                 case Op::EachNext:
                 case Op::EachLoop:
@@ -671,17 +678,17 @@ namespace cuff::bc
             switch (stmt.kind)
             {
             case StmtKind::Declaration:
-            {
-                const auto &d = *std::get_if<DeclarationStmt>(&stmt.data);
-                guard(d.loc);
-                addSite(scope, d.nameId, makeMeta(typeCode(d.type), d.isConstant), guarded, false);
+            case StmtKind::Unpack:
+                guard(stmt.location());
+                eachDeclaration(stmt, [&](const DeclarationStmt &d) { addSite(scope, d.nameId, makeMeta(typeCode(d.type), d.isConstant), guarded, false); });
                 break;
-            }
             case StmtKind::LoopStmt:
             {
                 const auto &l = stmt.apart<LoopStmt>();
                 guard(l.loc);
-                if (l.kind != LoopStmt::LoopKind::While)
+                for (const DeclarationStmt &d : l.names)
+                    addSite(scope, d.nameId, makeMeta(typeCode(d.type), false), false, false);
+                if (l.hasVariable())
                     addSite(scope, l.repeatVarId, makeMeta(typeCode(l.varType), false), false, true);
                 scanBody(l.body, scope);
                 break;
@@ -707,7 +714,7 @@ namespace cuff::bc
             {
                 const auto &oe = *std::get_if<OrElseStmt>(&stmt.data);
                 guard(oe.loc);
-                scanStmt(*oe.primaryStmt, scope, oe.primaryStmt->kind == StmtKind::Declaration);
+                scanStmt(*oe.primaryStmt, scope, true);
                 const uint32_t inner = newScope(scope, false, &oe);
                 if (!oe.errorName.empty())
                     addSite(inner, oe.errorNameId, makeMeta(typeCode(oe.errorType), false), false, false);
@@ -1273,6 +1280,7 @@ namespace cuff::bc
             case ExprKind::Pattern:
             case ExprKind::Identifier:
             case ExprKind::Self:
+            case ExprKind::Again:
                 return false;
             case ExprKind::UnaryOp:
                 return mayRunCode(*std::get_if<UnaryOp>(&e.data)->operand, budget);
@@ -1397,7 +1405,8 @@ namespace cuff::bc
             {
                 const auto &idx = *std::get_if<IndexAccess>(&e.data);
                 int32_t k = 0;
-                if (literalConst(*idx.index, k))
+                const auto *again = std::get_if<AgainExpr>(&idx.index->data);
+                if (literalConst(again ? *again->of : *idx.index, k))
                 {
                     const uint32_t r = resultCell(dst, &left);
                     emit(Op::IndexK, 0, off(r), off(left.cell), k, &idx);
@@ -1755,6 +1764,11 @@ namespace cuff::bc
                 emit(Op::Move, 0, off(base), innermostWith());
                 return genMethodCall(mc, base, dst, mark, nullptr);
             }
+            case ExprKind::Again: // only as the index of an IndexAccess, which asks for no register
+                for (const auto &known : again_)
+                    if (known.first == std::get_if<AgainExpr>(&e.data)->of)
+                        return Operand{known.second, false};
+                break;
             default:
                 break;
             }
@@ -1962,6 +1976,9 @@ namespace cuff::bc
             case StmtKind::Assign:
                 compileAssign(*std::get_if<AssignStmt>(&stmt.data));
                 break;
+            case StmtKind::Unpack:
+                compileUnpack(*std::get_if<UnpackStmt>(&stmt.data), false);
+                break;
             case StmtKind::Global:
             {
                 const auto &g = *std::get_if<GlobalStmt>(&stmt.data);
@@ -2090,63 +2107,85 @@ namespace cuff::bc
                 emit(value.temp ? Op::Take : Op::Move, 0, off(v.cell), off(value.cell));
         }
 
+        // The register of a variable that a statement here declares; null for a variable of the top level.
+        Var *declaredHere(uint32_t nameId)
+        {
+            return curScope_ == 0 && kind_ == Proto::Kind::TopLevel ? nullptr : findVar(curScope_, nameId);
+        }
+
         void compileDeclaration(const DeclarationStmt &d, bool guarded)
         {
             guard(d.loc);
             const uint32_t meta = makeMeta(typeCode(d.type), d.isConstant);
-            const bool top = curScope_ == 0 && kind_ == Proto::Kind::TopLevel;
-            Var *v = top ? nullptr : findVar(curScope_, d.nameId);
-            const bool badName = d.isConstant && !isValidConstantName(d.name);
+            Var *v = declaredHere(d.nameId);
             const bool fits = valueFits(*d.value, meta);
-            const bool holdsMore = d.type.kind == TypeKind::List || d.type.kind == TypeKind::Map || d.type.kind == TypeKind::Object ||
-                                   d.type.kind == TypeKind::Class || d.type.kind == TypeKind::Any;
-            const bool freezes = d.isConstant && holdsMore;
-
-            if (v && fits && !badName && !freezes)
+            if (v && fits && !(d.isConstant && (freezes(d) || !isValidConstantName(d.name))))
             {
                 gen(*d.value, static_cast<int32_t>(v->cell));
                 if (v->needsMeta)
                     emit(Op::SetMeta, 0, off(v->cell), 0, static_cast<int32_t>(meta));
+                markDefinite(*v, meta, !guarded || (v->sameAttrs && !v->anyConst));
+                return;
             }
-            else
+            declareAs(d, v, gen(*d.value, kNoCell), fits, guarded);
+        }
+
+        // Whether a constant of the type can hold something that has to be made read-only.
+        static bool freezes(const DeclarationStmt &d)
+        {
+            return d.type.kind == TypeKind::List || d.type.kind == TypeKind::Map || d.type.kind == TypeKind::Object || d.type.kind == TypeKind::Class ||
+                   d.type.kind == TypeKind::Any;
+        }
+
+        // Declares a variable with a value that is in a register. `fits`: the value is known to be of the type.
+        void declareAs(const DeclarationStmt &d, Var *v, Operand value, bool fits, bool guarded)
+        {
+            const uint32_t meta = makeMeta(typeCode(d.type), d.isConstant);
+            if (d.isConstant && !isValidConstantName(d.name))
             {
-                Operand value = gen(*d.value, kNoCell);
-                if (badName)
-                {
-                    emit(Op::Raise, static_cast<uint16_t>(RaiseKind::ConstantName), 0, 0, 0, &d);
-                    return;
-                }
-                if (!fits)
-                {
-                    // The check moves the value to where it goes, when nothing is left to be done with it.
-                    const bool moves = v && !v->needsMeta && value.temp && !freezes;
-                    emit(Op::ChkDecl, static_cast<uint16_t>(d.type.kind), off(value.cell), moves ? off(v->cell) : kNoCell, 0, &d);
-                    if (moves)
-                    {
-                        markDefinite(*v, meta, !guarded || (v->sameAttrs && !v->anyConst));
-                        return;
-                    }
-                }
-                if (freezes)
-                {
-                    if (!value.temp)
-                    {
-                        const uint32_t t = allocTemp();
-                        emit(Op::Move, 0, off(t), off(value.cell));
-                        value = Operand{t, true};
-                    }
-                    emit(Op::Freeze, 0, off(value.cell));
-                }
-                if (v)
-                    storeLocal(*v, value, meta, true);
-                else
-                    emit(Op::DeclG, value.temp ? kMoveSource : 0, gcell(table_->slotFor(d.nameId)), off(value.cell),
-                         static_cast<int32_t>(meta));
+                emit(Op::Raise, static_cast<uint16_t>(RaiseKind::ConstantName), 0, 0, 0, &d);
+                return;
             }
+            const bool frozen = d.isConstant && freezes(d);
+            // The check moves the value to where it goes, when nothing is left to be done with it.
+            const bool moves = !fits && v && !v->needsMeta && value.temp && !frozen;
+            if (!fits)
+                emit(Op::ChkDecl, static_cast<uint16_t>(d.type.kind), off(value.cell), moves ? off(v->cell) : kNoCell, 0, &d);
+            if (frozen)
+            {
+                if (!value.temp)
+                {
+                    const uint32_t t = allocTemp();
+                    emit(Op::Move, 0, off(t), off(value.cell));
+                    value = Operand{t, true};
+                }
+                emit(Op::Freeze, 0, off(value.cell));
+            }
+            if (v && !moves)
+                storeLocal(*v, value, meta, true);
+            else if (!v)
+                emit(Op::DeclG, value.temp ? kMoveSource : 0, gcell(table_->slotFor(d.nameId)), off(value.cell), static_cast<int32_t>(meta));
             if (v)
                 markDefinite(*v, meta, !guarded || (v->sameAttrs && !v->anyConst));
             else
                 markGlobalDefinite(d.nameId);
+        }
+
+        CUFF_COLD void compileUnpack(const UnpackStmt &u, bool guarded)
+        {
+            guard(u.loc);
+            const Operand value = gen(*u.value, kNoCell);
+            unpack(u.names, value, 0, &u, guarded);
+        }
+
+        // Declares a variable for each item of the list in `from`. `node` is the statement, or the loop that gives the list.
+        void unpack(const std::vector<DeclarationStmt> &names, Operand from, uint16_t x, const void *node, bool guarded)
+        {
+            const uint32_t base = top_, count = static_cast<uint32_t>(names.size());
+            reserveTo(base + count);
+            emit(Op::Unpack, static_cast<uint16_t>(x | (from.temp ? kMoveSource : 0)), off(base), off(from.cell), static_cast<int32_t>(count), node);
+            for (uint32_t k = 0; k < count; ++k)
+                declareAs(names[k], declaredHere(names[k].nameId), Operand{base + k, true}, names[k].type.kind == TypeKind::Any, guarded);
         }
 
         void compileIf(const IfStmt &ifs)
@@ -2184,13 +2223,13 @@ namespace cuff::bc
             hasLoop_ = true;
             const size_t defMark = undo_.size();
             const bool top = curScope_ == 0 && kind_ == Proto::Kind::TopLevel;
-            Var *v = loop.kind == LoopStmt::LoopKind::While || top ? nullptr : findVar(curScope_, loop.repeatVarId);
+            Var *v = !loop.hasVariable() || top ? nullptr : findVar(curScope_, loop.repeatVarId);
             const uint32_t meta = makeMeta(typeCode(loop.varType), false);
             const bool direct = v && !v->needsMeta;
             // A variable of the top level is bound on the first pass, which declares it. If nothing in this statement declares
             // it as something else, the loop instruction can write it on the others.
             uint32_t topCell = 0;
-            if (top && loop.kind != LoopStmt::LoopKind::While && !hasModuleUse_ && topSites_.at(loop.repeatVarId).same)
+            if (top && loop.hasVariable() && !hasModuleUse_ && topSites_.at(loop.repeatVarId).same)
                 if (Reg *slot = table_->slotFor(loop.repeatVarId); inReach(slot))
                     topCell = globalCell(gcell(slot), loop.varType.kind);
             loops_.emplace_back();
@@ -2242,18 +2281,21 @@ namespace cuff::bc
             case LoopStmt::LoopKind::Each:
             {
                 const uint32_t base = top_;
-                reserveTo(base + 3);
-                top_ = base + 3;
+                const bool parts = !loop.names.empty();
+                const uint32_t own = base + (parts ? 4 : 3);
+                reserveTo(own);
                 const Operand coll = gen(*loop.collection, kNoCell);
-                emit(Op::EachPrep, 0, off(base), off(coll.cell), 0, &loop);
-                top_ = base + 3;
+                emit(Op::EachPrep, parts ? kEachParts : 0, off(base), off(coll.cell), 0, &loop);
+                top_ = own;
                 const TypeKind kind = loop.varType.kind;
                 const bool simpleKind = kind != TypeKind::Class;
                 const bool inPlace = direct && simpleKind;
                 const uint16_t check = inPlace ? static_cast<uint16_t>(kind) : 0;
                 const uint32_t next = emit(Op::EachNext, check, off(base), inPlace ? off(v->cell) : off(base + 2), 0, &loop);
                 uint32_t body = pc();
-                if (!inPlace)
+                if (parts)
+                    unpack(loop.names, Operand{base + 2, true}, kEachParts, &loop, false);
+                else if (!inPlace)
                 {
                     if (kind != TypeKind::Any)
                         emit(Op::ChkLoop, static_cast<uint16_t>(kind), off(base + 2), 0, 0, &loop);
@@ -2284,7 +2326,7 @@ namespace cuff::bc
         {
             if (v)
                 markDefinite(*v, meta, v->sameAttrs && !v->anyConst);
-            else if (loop.kind != LoopStmt::LoopKind::While)
+            else if (loop.hasVariable())
                 markGlobalDefinite(loop.repeatVarId);
         }
 
@@ -2324,16 +2366,14 @@ namespace cuff::bc
         {
             guard(oe.loc);
             const uint32_t scope = scopeOf_.at(&oe);
-            const bool declares = oe.primaryStmt->kind == StmtKind::Declaration;
-            const DeclarationStmt *decl = declares ? std::get_if<DeclarationStmt>(&oe.primaryStmt->data) : nullptr;
-            const bool top = curScope_ == 0 && kind_ == Proto::Kind::TopLevel;
-            Var *declared = declares && !top ? findVar(curScope_, decl->nameId) : nullptr;
             const size_t defMark = undo_.size();
 
             const uint32_t start = pc();
             const uint32_t mark = top_;
-            if (declares)
+            if (const auto *decl = std::get_if<DeclarationStmt>(&oe.primaryStmt->data))
                 compileDeclaration(*decl, true);
+            else if (const auto *several = std::get_if<UnpackStmt>(&oe.primaryStmt->data))
+                compileUnpack(*several, true);
             else
                 compileStmt(*oe.primaryStmt);
             top_ = mark;
@@ -2343,17 +2383,18 @@ namespace cuff::bc
             // The handler: what the primary statement declared for certain is not certain here.
             restoreDefinite(defMark);
             const uint32_t target = pc();
-            const uint32_t placeholderMeta = declares ? (makeMeta(typeCode(decl->type), false) | kMetaLoose) : 0;
-            if (declared)
-            {
-                emit(Op::PlaceholdL, 0, off(declared->cell), 0, static_cast<int32_t>(placeholderMeta));
-                markDefinite(*declared, placeholderMeta, declared->sameAttrs && !declared->anyConst);
-            }
-            else if (declares)
-            {
-                emit(Op::PlaceholdG, 0, gcell(table_->slotFor(decl->nameId)), 0, static_cast<int32_t>(placeholderMeta));
-                markGlobalDefinite(decl->nameId);
-            }
+            eachDeclaration(*oe.primaryStmt, [&](const DeclarationStmt &d)
+                            {
+                                const uint32_t meta = makeMeta(typeCode(d.type), false) | kMetaLoose;
+                                if (Var *v = declaredHere(d.nameId))
+                                {
+                                    emit(Op::PlaceholdL, 0, off(v->cell), 0, static_cast<int32_t>(meta));
+                                    markDefinite(*v, meta, v->sameAttrs && !v->anyConst);
+                                    return;
+                                }
+                                emit(Op::PlaceholdG, 0, gcell(table_->slotFor(d.nameId)), 0, static_cast<int32_t>(meta));
+                                markGlobalDefinite(d.nameId);
+                            });
             enterScope(scope);
             Var *error = oe.errorName.empty() ? nullptr : findVar(scope, oe.errorNameId);
             if (error)
@@ -2375,10 +2416,13 @@ namespace cuff::bc
             patchTo(skip, pc());
 
             restoreDefinite(defMark);
-            if (declared)
-                markDefinite(*declared, makeMeta(typeCode(decl->type), decl->isConstant), declared->sameAttrs && !declared->anyConst);
-            else if (declares)
-                markGlobalDefinite(decl->nameId);
+            eachDeclaration(*oe.primaryStmt, [&](const DeclarationStmt &d)
+                            {
+                                if (Var *v = declaredHere(d.nameId))
+                                    markDefinite(*v, makeMeta(typeCode(d.type), d.isConstant), v->sameAttrs && !v->anyConst);
+                                else
+                                    markGlobalDefinite(d.nameId);
+                            });
         }
 
         // ---- places ------------------------------------------------------------------------------------------------
@@ -2464,6 +2508,7 @@ namespace cuff::bc
                     continue;
                 top_ = base + i + 1;
                 gen(*s.index, static_cast<int32_t>(base + i));
+                again_.emplace_back(s.index.get(), base + i);
                 ++i;
             }
             top_ = base + n;
@@ -2587,6 +2632,7 @@ namespace cuff::bc
         void compileAssign(const AssignStmt &c)
         {
             guard(c.loc);
+            again_.clear();
             const Place &pl = c.target;
             const Root root = classifyRoot(pl);
             const bool plainVar = root.variable && root.attrsKnown && !root.constant;
@@ -2639,6 +2685,7 @@ namespace cuff::bc
             if (plainVar && pl.steps.size() == 1 && pl.steps[0].isIndex)
             {
                 const Operand index = settle(gen(*pl.steps[0].index, kNoCell), *c.value);
+                again_.emplace_back(pl.steps[0].index.get(), index.cell);
                 const Operand v = genAssigned(c, kNoCell);
                 const uint32_t container = rootValue(root);
                 emit(Op::SetIndex, v.temp ? kMoveSource : 0, off(container), off(index.cell), off(v.cell), &pl.steps[0]);

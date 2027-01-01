@@ -128,12 +128,12 @@ its widgets in `_build_...`, and calls what it needs of another part on `self`.
 
 | Path | Part |
 | :--- | :--- |
-| `app.py`, `engine.py`, `menus.py`, `theme.py`, `about.py` | Start and end, finding `cuffc` and `cufffmt`, the menu bar and the keys, colours and fonts, Help > About |
+| `app.py`, `window.py`, `engine.py`, `menus.py`, `theme.py`, `about.py` | Start and end, what Windows needs when the window comes back from the taskbar, finding `cuffc` and `cufffmt`, the menu bar and the keys, colours and fonts, Help > About |
 | `sidebar.py`, `explorer.py`, `search.py`, `outline.py` | The side bar and its panels |
 | `documents.py` | The open files: tabs, reading, saving |
 | `editor.py`, `typing_helpers.py`, `editing.py`, `find.py` | The editor, what typing adds, the Edit menu, Find and Replace |
 | `completion.py`, `hints.py` | Autocomplete and Insert, the parameters of a call |
-| `runner.py`, `terminal.py`, `commands.py`, `error_links.py`, `problems.py` | Running a program, the terminal and its commands, going from a report to its line; the Problems panel, the box at a problem and its quick fixes |
+| `runner.py`, `terminal.py`, `commands.py`, `error_links.py`, `problems.py`, `problem_list.py` | Running a program, the terminal and its commands, going from a report to its line; the Problems panel, the box at a problem and its quick fixes |
 
 A new part is a file with a class that `app.py` adds to the list. What it works out without a window belongs in the first layer.
 

@@ -1,0 +1,143 @@
+note: `place += value` gives what `place = place + (value)` gives, for every place, and looks for the place once
+number n = 10
+n += 5
+n -= 3
+n *= 2
+n /= 4
+print(n)
+n *= 1 + 1  note: the whole right side is worked out first
+n -= n - 1
+print(n)
+str s = "a"
+s += "b" + "c"
+any thing = "x"
+thing += s
+print(s, thing)
+
+note: a list that something else holds is not changed: the place gets a new one, as with `+`
+list xs = [1, 2]
+list same = xs
+xs += [3]
+add 4 to same
+print(xs, same)
+xs[1] += 10
+xs[-1] *= xs[1]
+print(xs)
+map m = {"a": 1, "deep": [[1, 2], {"k": "v"}]}
+m["a"] += 1
+m["deep"][1][2] -= 5
+m["deep"][2]["k"] += "!"
+print(m)
+
+note: what stands in the brackets of the place runs once, before the value, and from left to right
+list told = []
+func number at_(number k, str name) do:
+    global told
+    add name to told
+    return k
+end
+list grid = [[1, 2], [3, 4]]
+grid[at_(2, "row")][at_(1, "column")] += at_(100, "value")
+grid[at_(1, "row")] += [at_(5, "value")]
+print(grid, told)
+number i = 1
+func number next() do:
+    global i
+    i += 1
+    return i
+end
+list counts = [0, 0, 0]
+counts[next()] += i
+counts[i] += next()
+print(counts, i)
+
+note: the old value is read before the right side is worked out
+number total = 1
+func number reset() do:
+    global total
+    total = 100
+    return 5
+end
+total += reset()
+print(total)
+
+class Account do:
+    number balance = 0
+    list log = []
+    map by = {"in": 0}
+    private number moves = 0
+    func put(number amount) do:
+        self.balance += amount
+        self.by["in"] += amount
+        self.log += [amount]
+        self.moves += 1
+        return self.moves
+    end
+end
+Account account = Account()
+account.put(5)
+print(account.put(7), account.balance, account.by, account.log)
+account.balance /= 2
+account.log[1] -= 1
+list accounts = [account, Account()]
+accounts[2].balance -= 3
+accounts[at_(1, "x")].by["in"] *= 2
+print(account.balance, account.log, accounts[2].balance, account.by)
+number balance = 1
+with account do:
+    balance += 10
+    .balance *= 2
+    log[2] += 0.5
+    number inner = 1
+    inner += balance
+    print(inner)
+end
+print(balance, account.balance, account.log)
+
+note: a mistake leaves the place as it was, and is caught like any other
+list marks = [1, "two"]
+number old = 7
+marks[2] += 1 or_else as Error e do: print(e.code, e.message) end
+marks[3] += 1 or_else as Error e do: print(e.code, e.message) end
+m["none"] += 1 or_else as Error e do: print(e.code, e.message) end
+old /= 0 or_else as Error e do: print(e.code, e.message) end
+old *= 10 ** 308 or_else as Error e do: print(e.code, e.message) end
+print(marks, old, length(m))
+number typed = 1
+any other = "text"
+typed += other or_else as Error e do: print(e.code, e.line) end
+print(typed)
+constant list FIXED = [[1]]
+list part = FIXED[1]
+part[1] += 1 or_else as Error e do: print(e.code, e.message) end
+print(FIXED)
+
+note: a value that the list holds itself, and one that is added to a list which holds it
+list g = [[], "x"]
+g[1] += g
+print(g)
+list h = [[[1]]]
+h[1][1] = h[1][1] + h[1]
+print(h)
+
+note: in loops, where the machine knows more about the numbers
+func number sum_to(number most) do:
+    number out = 0
+    loop repeat number k = 1 ~ most do:
+        out += k
+        if k % 2 is 0 do: out -= 0.5 end
+    end
+    return out
+end
+print(sum_to(1000))
+str line = ""
+list squares = [0, 0, 0]
+loop repeat number k = 1 ~ 30 do:
+    line += k % 10
+    squares[k % 3 + 1] += k * k
+end or_else as Error e do: print(e.code, e.message) end
+loop repeat number k = 1 ~ 30 do:
+    line += to_str(k % 10)
+    squares[k % 3 + 1] += k * k
+end
+print(line, squares)

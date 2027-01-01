@@ -256,6 +256,8 @@ name = "Bob"
 `[name] = [value]` stores a new value in an existing variable (`E4-001` if there is none) and cannot target a constant (`E4-003`). The value must be of the type the variable was declared with (`E4-020`). Parameters, loop variables and
 the name that `or_else as` gives are variables like any other. The same `=` stores into a place: `items[2] = 5`, `profile["name"] = "Bob"`, `player.score = 10` (section 5.1).
 
+`+=`, `-=`, `*=` and `/=` change what is there: `age += 1` is `age = age + 1`, and works for every place too (section 5.1).
+
 ### 3.3 Constants
 
 ```cuff
@@ -289,7 +291,7 @@ loop variable that refers to the same thing, in a [`with` block](classes.md#the-
 class Counter do:
     number count = 0
     func up() do:
-        self.count = self.count + 1
+        self.count += 1
     end
 end
 constant map START = {"levels": [1, 2], "counter": Counter()}
@@ -331,6 +333,38 @@ print(source, SNAPSHOT, mine)
 
 An operator or a function that makes a new list, such as `SNAPSHOT + [4]`, a slice or `list_sort(SNAPSHOT)`, gives an ordinary one, whose elements are those of the constant. A `constant` field of a class protects
 its value in the same way, once the object is made ([fields](classes.md#fields)). An `Error` that a constant holds can be raised with `fail`: what is raised is a copy, which gets the place and the backtrace.
+
+### 3.4 Several variables from one list
+
+Names in brackets declare a variable for each item of a list. That is how a function that returns several values in a list is used:
+
+```cuff
+func list range_of(list numbers) do:
+    number low = numbers[1]
+    number high = numbers[1]
+    loop each number n in numbers do:
+        if n < low do: low = n end
+        if n > high do: high = n end
+    end
+    return [low, high]
+end
+
+[number low, number high] = range_of([4, 2, 8])
+constant [str HOST, number PORT] = ["localhost", 8080]
+print(low, high, HOST, PORT)
+```
+
+```output
+2 8 localhost 8080
+```
+
+- `[[type] [name], ...] = [value]` is a declaration for each name, by all the rules of section 3.1: every name has its type, a value of another type is `E4-020` at that name, and `any` takes every value. With `constant`
+  in front, all of them are constants (section 3.3). A comma after the last name is allowed.
+- The value must be a list (`E4-005`) with exactly one item for each name (`E4-025`). To take only the first items of a longer list, take a slice: `[number a, number b] = row[1~2]`.
+- The variables are declared from left to right, once the whole value has been worked out. They hold the items themselves, so a list in the list is shared and not copied.
+- The names are always new. To store into variables that exist, assign to them one by one.
+
+The same brackets stand in a `loop each`, in place of its variable (section 5.3).
 
 ---
 
@@ -517,6 +551,7 @@ A slice (`x[1~2]`) and the result of a call (`f()`) are not places.
 | Statement | Effect |
 | :--- | :--- |
 | `[place] = [value]` | Replaces what the place holds. For a list item, that is the element at that position; for a map entry, it sets or creates the key; for a field, it sets the field. A variable and a field keep their declared type (`E4-020`). |
+| `[place] += [value]` | Replaces what the place holds with `[place] + ([value])`. `-=`, `*=` and `/=` do the same with their operators. |
 | `add [value] to [place]` | Appends to the end of the list the place holds. |
 | `remove at [position] from [place]` | Removes the element at that position of the list. |
 | `remove [value] from [place]` | Removes the first element of the list that is equal to the value (`E4-015` if there is none); from a map, it deletes the key (a missing key is ignored). |
@@ -538,6 +573,43 @@ print(grid)
 **Positions.** A position must exist: `0` is `E4-007` and one past the end is `E4-008`, for an assignment to an element and for `remove at`
 alike. A map's entries are set with `[place]["key"] = [value]` and removed by key. `add`, and `remove at`, need a
 list (`E4-005` for a map).
+
+**Changing what is there.** `+=`, `-=`, `*=` and `/=` follow the rules of the operators (section 4.2), so `+=` adds a number, or puts a string or a list at the end. What they change must exist: for a missing key of a map
+`counts["a"] += 1` is `E4-009`.
+
+```cuff
+list orders = [["tea", 2], ["milk", 1]]
+number position = 0
+func number next() do:
+    global position
+    position += 1
+    return position
+end
+orders[next()][2] += 10
+orders[next()][1] += "!"
+orders += [["salt", 4]]
+print(orders, position)
+```
+
+```output
+[["tea", 12], ["milk!", 1], ["salt", 4]] 2
+```
+
+- The place is looked up once: what stands in its brackets runs first, one time and from left to right. Then the old value is read, the value on the right is worked out as a whole (`x *= 1 + 1` doubles `x`), and the result is stored.
+- It is a statement and gives no value, so it cannot stand inside an expression. There is no `++`, `%=` or `**=`.
+- A list is not changed but replaced, as with `xs = xs + [value]`: another name that refers to the old list keeps it. `add` changes the list itself, for every name.
+
+```cuff
+list first = [1]
+list second = first
+first += [2]
+add 3 to second
+print(first, second)
+```
+
+```output
+[1, 2] [1, 3]
+```
 
 **Position or value.** `remove at` takes a position and `remove` alone takes a value, whatever its type, so removing the number `20` from `[10, 20, 30]` and removing the second element are two different statements:
 
@@ -587,6 +659,10 @@ end
 loop each [type] item in [collection] do:
     ...
 end
+
+loop each [[type] first, [type] second] in [collection] do:
+    ...
+end
 ```
 
 - `loop repeat [type] [var] = [start] ~ [end]` runs the body once for each whole number from `start` to
@@ -617,8 +693,28 @@ end
 
 - `loop while` re-tests its condition before every pass.
 - `loop each [type] [var] in [collection]` runs the body once for each element of a list, each key of a map (in the order the keys were added, so `str` or `any`) or each character of a string (a code point, so `str` or `any`). The type is checked against every element as it is taken (`E4-020`). Anything else than a list, a map or a string is an error (`E4-005`). An empty collection runs the body no times. The loop visits what the collection held when it started, so adding to the list inside the body does not make the loop longer.
+- `loop each` with names in brackets takes each element apart, as the declaration of section 3.4 does: every element must be a list with one item for each name. Over a map, two names take the key and its value, without a list between them. The
+  loop visits the keys and values that the map held when it started. Any other number of names is an error for a map (`E4-025`), also when it is empty, and a string cannot be taken apart (`E4-005`).
+
+  ```cuff
+  loop each [str name, number score] in [["Ann", 90], ["Bob", 72]] do:
+      print(name, score)
+  end
+  map stock = {"tea": 3, "milk": 0}
+  loop each [str item, number count] in stock do:
+      if count is 0 do: stock[item] = 10 end
+  end
+  print(stock)
+  ```
+
+  ```output
+  Ann 90
+  Bob 72
+  {"tea": 3, "milk": 10}
+  ```
+
 - `stop` ends the **nearest enclosing** loop only, and `skip` ends the current pass of the nearest enclosing loop and goes on with the next one. Outside a loop either is an error (`E4-023`).
-- A loop does not open a scope: `[var]` and anything declared in the body remain visible after the
+- A loop does not open a scope: its variables and anything declared in the body remain visible after the
   loop, holding their last values. A loop with no pass at all (over an empty collection, or a range with a step that is empty) declares nothing.
 
 ```cuff
@@ -660,7 +756,7 @@ class Counter do:
     number count = 0
 
     func bump() do:
-        self.count = self.count + 1
+        self.count += 1
     end
 end
 
@@ -745,6 +841,7 @@ Hi, Bob!
 ### 6.3 Returning values
 
 - `return [value]` ends the call and gives that value to the caller. A bare `return` ends the call and gives `empty`, and so does a body that ends without a `return`.
+- A function gives one value. To give several, return a list and take it apart where it is used ([section 3.4](#34-several-variables-from-one-list)), or return a map.
 - **Return type.** `func [type] [name]([parameters]) do:` says what the function gives, in the words of any other declaration: the type and then the name. Without a type, or with `any`, it may give every value.
   With one, each `return` is checked, and a value that does not fit is an error at that value (`E4-045`). So is ending without a value, by a bare `return` or at the end of the body, unless the type is `empty`: that is the type of a function that
   gives nothing. A class accepts the objects of its children.
@@ -882,7 +979,7 @@ constant number STEP = 5
 func record() do:
     global visits     note: from here on, `visits` is the global
     global STEP       note: constants are bridged the same way
-    visits = visits + STEP
+    visits += STEP
 end
 
 func peek() do:
@@ -979,7 +1076,7 @@ end
    printed and calls already made are not undone.
 4. If the failed statement was a declaration, its name is bound to `empty` before the handler runs, so
    the handler can assign it. The variable keeps its declared type, and an assignment is checked against it; if the handler does not assign it,
-   it holds `empty`, which is the one case where a variable holds a value that its type does not accept.
+   it holds `empty`, which is the one case where a variable holds a value that its type does not accept. Of names in brackets, all are bound to `empty`.
 5. `or_else as [type] [name]` runs the handler for the errors of that type only. Any other error goes on as if the `or_else` were not there, with its own code, place and backtrace (section 8.3).
 6. An error raised **inside** the handler is not caught by the same `or_else`.
 7. `return` inside a handler returns from the enclosing function, and `stop` ends the enclosing loop.
@@ -1173,7 +1270,7 @@ print(f"{length(words)} words, {length(list_unique(words))} different")
 map counts = {}
 loop each str word in words do:
     if map_has_key(counts, word) do:
-        counts[word] = counts[word] + 1
+        counts[word] += 1
     else do:
         counts[word] = 1
     end

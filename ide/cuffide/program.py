@@ -15,6 +15,8 @@ OUTLINE_CLASS = re.compile(
 OUTLINE_DECL = re.compile(
     r"^((?:(?:private|constant)\s+)*)([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*(?:=(?!=)|$)"
 )
+OUTLINE_NAMES = re.compile(r"^(constant\s*)?\[([^\[\]]*)\]\s*=(?!=)")  # `[TYPE NAME, ...] = value`
+TYPE_AND_NAME = re.compile(r"([A-Za-z_]\w*)\s+([A-Za-z_]\w*)")
 DECLARED = re.compile(
     r"^class[ \t]+(?P<class>[A-Za-z_]\w*)(?:[ \t]+extends[ \t]+(?P<parent>[A-Za-z_]\w*))?"
     r"|^(?P<indent>[ \t]*)(?:(?:private|pure|async)[ \t]+)*func[ \t]+(?:[A-Za-z_]\w*[ \t]+)?(?P<func>[A-Za-z_]\w*)[ \t]*\(",
@@ -102,6 +104,18 @@ def outline_symbols(source, spans):
                                 "col": lead + match.start(3),
                                 "private": "private" in modifiers,
                             }
+                    several = None if stack or match else OUTLINE_NAMES.match(text)
+                    for pair in TYPE_AND_NAME.finditer(text, several.start(2), several.end(2)) if several else ():
+                        symbols.append({
+                            "kind": "constant" if several.group(1) else "variable",
+                            "name": pair.group(2),
+                            "detail": pair.group(1),
+                            "col": lead + pair.start(2),
+                            "private": False,
+                            "line": number,
+                            "end_line": number,
+                            "parent": None,
+                        })
             if found:
                 found.update(
                     line=number,

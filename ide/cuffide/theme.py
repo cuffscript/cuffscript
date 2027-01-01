@@ -245,10 +245,14 @@ class ThemeMixin:
                 )
                 self._configure_syntax_tags(doc.editor)
             if hasattr(self, "output"):
-                self.output.configure(
-                    background="#1e1e1e" if dark else "#1e1e1e",
-                    foreground="#cccccc",
-                )
+                for text in (self.output, self.problem_list):  # dark in both themes
+                    text.configure(
+                        background="#1e1e1e",
+                        foreground="#cccccc",
+                        selectbackground="#264f78",
+                        selectforeground="#ffffff",
+                    )
+                self.set_terminal_cursor(self._input_enabled())
                 self.output_header.configure(background="#252526")
                 self.output_header_title.configure(
                     background="#252526", foreground="#e7e7e7"

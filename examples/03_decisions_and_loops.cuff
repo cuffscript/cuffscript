@@ -43,7 +43,7 @@ end
 
 number n = 1
 loop while n < 20 do:
-    n = n * 3
+    n *= 3
 end
 print(n)
 
@@ -64,3 +64,14 @@ end
 loop each str ch in "한글" do:
     print(ch)
 end
+
+note: Names in brackets take each item apart: a list in a list, or a key of a map and its value.
+loop each [str name, number score] in [["Ann", 90], ["Bob", 72]] do:
+    print(name, score)
+end
+number in_stock = 0
+loop each [str item, number count] in {"tea": 3, "milk": 0, "salt": 2} do:
+    if count is 0 do: print(item, "is sold out") end
+    in_stock += count
+end
+print(in_stock)

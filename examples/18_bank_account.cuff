@@ -19,7 +19,7 @@ class Account do:
         if amount <= 0 do:
             fail "a deposit must be more than zero"
         end
-        self.balance = self.balance + amount
+        self.balance += amount
         self.record("deposit", amount)
     end
 
@@ -29,7 +29,7 @@ class Account do:
             problem.shortfall = amount - self.balance
             fail problem
         end
-        self.balance = self.balance - amount
+        self.balance -= amount
         self.record("withdraw", amount)
     end
 

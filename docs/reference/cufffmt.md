@@ -124,7 +124,7 @@ class Counter do:
         if by < 0 do:
             fail "negative step"
         else do:
-            self.count = self.count + by
+            self.count += by
         end
     end
 end

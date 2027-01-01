@@ -49,6 +49,7 @@ An error has the code and the message that the run would have given it; the [err
 | An argument, or a default value, that does not fit its parameter | `E4-030` |
 | A `return` that does not fit the function's return type, and a function with one that never returns a value | `E4-045` |
 | A class that does not exist, in a type, after `isa` or in a call | `E4-031` |
+| [Names in brackets](language.md#34-several-variables-from-one-list) for something that is no list, for a list written there with another number of items, or in a loop over a map and not two of them | `E4-005`, `E4-025` |
 | A field or a method that the class does not have, is private, or is used the wrong way round | `E4-033`, `E4-034`, `E4-040` |
 | `.name` or `with` on something that is no object | `E4-035` |
 | `await` on something that is not a task | `E4-019` |

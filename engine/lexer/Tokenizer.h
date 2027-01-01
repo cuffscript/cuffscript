@@ -424,6 +424,12 @@ namespace cuff
             s.advance();
             return Token(tt, label, start, s.pendingSpaceBefore);
         };
+        // `+`, or `+=`: an operator of arithmetic alone, or as an assignment to what stands on its left.
+        auto makeEither = [&](TokenType alone, const char *label, TokenType assigning, const char *assigningLabel) -> Token
+        {
+            s.advance();
+            return s.peek() == '=' ? make(assigning, assigningLabel) : Token(alone, label, start, s.pendingSpaceBefore);
+        };
 
         if (c == '>')
         {
@@ -459,9 +465,9 @@ namespace cuff
         switch (c)
         {
         case '+':
-            return make(TokenType::PLUS, "+");
+            return makeEither(TokenType::PLUS, "+", TokenType::PLUS_ASSIGN, "+=");
         case '-':
-            return make(TokenType::MINUS, "-");
+            return makeEither(TokenType::MINUS, "-", TokenType::MINUS_ASSIGN, "-=");
         case '*':
             s.advance();
             if (s.peek() == '*')
@@ -469,7 +475,7 @@ namespace cuff
                 s.advance();
                 return Token(TokenType::POWER, "**", start, s.pendingSpaceBefore);
             }
-            return Token(TokenType::STAR, "*", start, s.pendingSpaceBefore);
+            return s.peek() == '=' ? make(TokenType::STAR_ASSIGN, "*=") : Token(TokenType::STAR, "*", start, s.pendingSpaceBefore);
         case '%':
             return make(TokenType::PERCENT, "%");
         case '&':
@@ -477,7 +483,7 @@ namespace cuff
         case '|':
             return wordOperator('|', "or");
         case '/':
-            return make(TokenType::SLASH, "/");
+            return makeEither(TokenType::SLASH, "/", TokenType::SLASH_ASSIGN, "/=");
         case '!':
             return make(TokenType::BANG, "!");
         case '(':

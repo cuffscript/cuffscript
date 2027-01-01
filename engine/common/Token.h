@@ -14,7 +14,8 @@ namespace cuff
     X(PLUS, "+") X(MINUS, "-") X(STAR, "*") X(SLASH, "/") X(PERCENT, "%") X(POWER, "**")                               \
     X(GE, ">=") X(LE, "<=") X(GT, ">") X(LT, "<") X(BANG, "!")                                                         \
     X(LPAREN, "(") X(RPAREN, ")") X(LBRACKET, "[") X(RBRACKET, "]") X(LBRACE, "{") X(RBRACE, "}")                      \
-    X(COMMA, ",") X(COLON, ":") X(DOT, ".") X(TILDE, "~") X(ASSIGN, "=")
+    X(COMMA, ",") X(COLON, ":") X(DOT, ".") X(TILDE, "~") X(ASSIGN, "=")                                               \
+    X(PLUS_ASSIGN, "+=") X(MINUS_ASSIGN, "-=") X(STAR_ASSIGN, "*=") X(SLASH_ASSIGN, "/=")
 
     // KW_IN, KW_TRUE and KW_FALSE: IN, TRUE and FALSE are macros of <windows.h>.
 #define CUFF_RESERVED_WORDS(X)                                                                                         \

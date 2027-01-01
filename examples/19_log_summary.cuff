@@ -20,7 +20,7 @@ number skipped = 0
 loop each str line in lines do:
     any found = match(line, entry)
     if found is empty do:
-        skipped = skipped + 1
+        skipped += 1
         skip
     end
     str level = found["level"]
@@ -31,8 +31,8 @@ loop each str line in lines do:
     if !map_has_key(by_user, user) do:
         by_user[user] = 0
     end
-    by_level[level] = by_level[level] + 1
-    by_user[user] = by_user[user] + 1
+    by_level[level] += 1
+    by_user[user] += 1
 end
 
 print("by level:")

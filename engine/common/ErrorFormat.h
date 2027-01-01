@@ -70,7 +70,7 @@ namespace cuff
         if (i + 1 < t.size())
         {
             const char a = t[i], b = t[i + 1];
-            if ((a == '*' && b == '*') || (b == '=' && (a == '<' || a == '>' || a == '!' || a == '=')) || (a == '-' && b == '>'))
+            if ((a == '*' && b == '*') || (b == '=' && std::string("<>!=+-*/").find(a) != std::string::npos) || (a == '-' && b == '>'))
                 return i + 2;
         }
         return i + 1;

@@ -25,7 +25,7 @@ func order(str item, number count) do:
     if stock[item] < count do:
         fail OutOfStock(f"only {stock[item]} {item}(s) left")
     end
-    stock[item] = stock[item] - count
+    stock[item] -= count
     return f"ordered {count} {item}"
 end
 

@@ -44,7 +44,7 @@ Everyday map work uses the language itself, not this library:
 ```cuff
 map stock = {"apples": 3}
 stock["pears"] = 5
-stock["apples"] = stock["apples"] + 1
+stock["apples"] += 1
 remove "pears" from stock
 print(stock)
 ```
@@ -60,16 +60,15 @@ print(stock)
 
 ## Looping over a map
 
-`loop each` visits the keys of a map, in the order they were added; use the key to read the value. `map_entries` gives both at once:
+`loop each` visits the keys of a map, in the order they were added, or with two [names in brackets](../language.md#53-loops) the keys and their values:
 
 ```cuff
-use DLC:map
 map prices = {"tea": 3, "milk": 2}
 loop each str name in prices do:
     print(name, prices[name])
 end
-loop each list entry in map_entries(prices) do:
-    print(entry[1], entry[2])
+loop each [str name, number price] in prices do:
+    print(name, price)
 end
 ```
 

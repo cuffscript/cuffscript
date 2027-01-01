@@ -184,7 +184,7 @@ the terminal does not need, that a save which fails half way (a full disk) leave
 without end leaves the window answering and can be stopped, that all a program printed is shown, that closing the window while a
 program runs leaves no temporary file, and that deleting a link removes the link and not what it leads to. It also checks what
 typing does to the text (Enter, Undo, the clipboard, completion, shortcuts with Caps Lock on), the hint with a call's parameters and
-the Insert menu, the outline, where the highlighting ends a comment and that the colours are right after an edit, going from problem to problem, and the quick fixes. It hands keys to what the IDE binds to them, and gives it a clipboard of its own, so it
+the Insert menu, the outline, where the highlighting ends a comment and that the colours are right after an edit, going from problem to problem, copying one, and the quick fixes, and that the window has its picture and the cursor when it comes back from the taskbar. It hands keys to what the IDE binds to them, and gives it a clipboard of its own, so it
 takes neither from whoever uses the computer. Two checks are about the sources: no two parts of the window define the same name, and what needs no
 window can be loaded without Tkinter. Python stands in for `cuffc`, so nothing has to be built. It needs a display; on a server, run it under `xvfb-run -a`. It is not
 part of `run_all_tests`: run it when you touch `ide/`.
@@ -258,7 +258,8 @@ python3 tests/fuzz.py ./cuffc ./cuffc-dynamic                       # 2000 progr
 python3 tests/fuzz.py ./cuffc ./cuffc-asan --count 500 --seed 9000  # a release build against a sanitizer build
 ```
 
-The programs run with `--no-check`, since the check would refuse most of them. `--old` leaves out what a build before 8.0.0 does not have or does otherwise (return types, handlers for one class of errors, loops with `by`, constants that hold more than a number, a str or a boolean), to compare with one.
+The programs run with `--no-check`, since the check would refuse most of them. `--old VERSION` leaves out what a build of that version does not have or does otherwise, to compare with one: before 8.1.0 names in brackets and `+=`, and before 8.0.0
+also return types, handlers for one class of errors, loops with `by`, and constants that hold more than a number, a str or a boolean. Without a version it stands for 7.0.1.
 
 A program on which the builds differ is written to `fuzz-failures/seed_<n>.cuff`, and `--seed <n> --count 1` makes it again. Run
 the comparison after any change to `engine/bytecode/Compiler.h` or to `Interpreter::runLoop`, against the build from before the

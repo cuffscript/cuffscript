@@ -274,6 +274,17 @@ namespace
             "class P do: number n = 1 end\nclass Q extends P do: number m = 1 end\nconstant P KP = Q()\nnumber m = 5\nwith KP do:\n    number n = 2\n    n = 3\n    print(n, m)\nend\n"
             "with P() do:\n    n = 2\n    .n = 3\nend\n",
             "class P do: list n = [1] end\nconstant P KP = P()\nwith copy(KP) do:\n    add 1 to n\n    n[1] = 2\n    n = []\nend\nP p = KP\nif false do: p.n = [] end\nprint(KP.n)\n",
+            // names in brackets: whether an item fits is known for a list that is written there, and nothing else; a loop over nothing takes
+            // nothing apart
+            "any pair = [1, \"x\"]\n[number a, str b] = pair\nfunc f() do: return [1] end\n[any c] = f()\na += c\nprint(a, b)\n",
+            "map m = {}\nloop each [number k, number v] in m do: print(k + v) end\nlist xs = []\nloop each [str a, str b, str c] in xs do: print(a) end\n",
+            "[number a, number b] = [1, 2, 3] or_else do:\n    a = 1\n    b = 2\nend\nprint(a + b)\n",
+            "if true do: [str a, list b] = [\"x\", []] end\nif false do: [number c, any d] = [1, 2] else do: [str c, any d] = [\"c\", 2] end\nprint(c + \"d\", b)\n",
+            "func list f(list rows) do:\n    loop each [number a, number b] in rows do: number late = a end\n    return [a, b, late]\nend\nprint(f([[1, 2]]))\n",
+            "constant [number A, list B] = [1, [2]]\nlist c = copy(B)\nc[1] += A\nprint(c)\n",
+            // a place that is changed is read before it is written, and an item can be of any type
+            "list xs = [1, \"a\", [1]]\nxs[1] += 1\nxs[2] += \"b\"\nxs[3] += [2]\nmap m = {\"k\": \"a\"}\nm[\"k\"] += \"b\"\nany v = 1\nv = \"a\"\nv += \"b\"\nprint(xs, m, v)\n",
+            "class P do:\n    number n = 1\n    any v = \"a\"\n    func up() do: self.n += 1 end\nend\nP p = P()\np.up()\nwith p do:\n    n += 1\n    .v += \"b\"\nend\nprint(p.n, p.v)\n",
             // a loop with a step may not run at all, so what it declares may not be there
             "loop repeat number i = 1 ~ 0 by 1 do: number late = 1 end\nstr i = \"a\"\nprint(i)\n",
             "if true do: str i = \"a\" end\nprint(1 / 0) or_else do:\n    loop repeat number i = 1 ~ 0 by 1 do: end\n    print(i + \"b\")\nend\n",
@@ -334,6 +345,20 @@ namespace
             {"E4-003", "class P do: map n = {} end\nclass Q do: P p = P() end\nconstant Q KQ = Q()\nwith KQ.p do: n[1] = 2 end\n"},
             {"E4-003", "constant number X = 1\nfunc f() do:\n    global X\n    X = 3\nend\nf()\n"},
             {"E4-004", "constant number low = 1\n"},
+            {"E4-004", "constant [number A, number low] = [1, 2]\n"},
+            {"E4-003", "constant [number A, list B] = [1, [2]]\nB[1] += 1\n"},
+            {"E4-001", "missing += 1\n"},
+            {"E4-001", "[number a, number b] = [1, missing]\n"},
+            {"E4-005", "number n = 1\nn += \"a\"\n"},
+            {"E4-005", "list xs = [1]\nxs[\"a\"] += 1\n"},
+            {"E4-005", "list xs = [1]\nxs -= [1]\n"},
+            {"E4-033", "class P do: number n = 1 end\nP p = P()\np.m += 1\n"},
+            {"E4-041", "class P do: number n = 1 end\npure func f(P p) do: p.n += 1 end\nf(P())\n"},
+            {"E4-005", "[number a, number b] = 5\n"},
+            {"E4-020", "[number a, number b] = [1, \"b\"]\n"},
+            {"E4-025", "[number a, number b] = [1]\n"},
+            {"E4-005", "loop each [str a, str b] in \"ab\" do: end\n"},
+            {"E4-025", "map m = {}\nloop each [str a, any b, any c] in m do: end\n"},
             {"E4-005", "print(\"a\" + 1)\n"},
             {"E4-005", "print(1 < \"a\")\n"},
             {"E4-005", "print(1 < 2 < 3)\n"},

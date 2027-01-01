@@ -120,6 +120,26 @@ int main()
                 "the step of a loop is written with `by`", "expected 'do' for repeat loop");
     rejects("a step without a number", "loop repeat number i = 1 ~ 9 by do: end\n", "E2-001", "", "unexpected 'do' in expression");
     rejects("a step for loop each", "loop each number x in [1] by 2 do: end\n", "E2-001", "", "expected 'do' for each loop");
+    for (const char *place : {"x", "xs[1]", "xs[f(1)][2]", "o.n", "o.xs[1].n"})
+        for (const char *sign : {"+=", "-=", "*=", "/="})
+            accepts(std::string("a place changed with ") + sign, std::string(place) + " " + sign + " 1 + 2\n" + place + sign + "-x\n");
+    accepts("a variable called like a type or an old word, changed", "number number = 1\nnumber += 1\nnumber set = 1\nset += 1\nnumber change = 1\nchange -= 1\n");
+    accepts("a negative number is no `-=`", "number x=-1\nx =-1\nfunc f(number a=-1) do: return a end\nprint(1+-1, 2*-1, 2**-1)\n");
+    rejects("the result of a call changed", "f() += 1\n", "E2-007");
+    rejects("a slice changed", "xs[1~2] += [1]\n", "E2-007");
+    rejects("a literal changed", "1 += 1\n", "E2-001", "`x += value` is a statement of its own");
+    accepts("names in brackets", "[number a, str b] = [1, \"b\"]\nconstant [any A, Error B] = f()\n[number c,] = [1]\n[\n    number d,\n    number e\n] = [1, 2]\n");
+    accepts("names in brackets in a loop", "loop each [str key, any value] in m do: print(key, value) end\nloop each [number a] in xs do: end\n");
+    accepts("a list that a line begins with", "[1, 2].length()\n[f(1), [2]]\n[a]\n");
+    for (const char *names : {"[]", "[number]", "[number a, b]", "[number a number b]", "[[number a], number b]", "[1]", "[,]", "[number a.b]"})
+    {
+        rejects(std::string("not names: ") + names, std::string(names) + " = f()\n", "E2-001");
+        rejects(std::string("not names in a loop: ") + names, std::string("loop each ") + names + " in xs do: end\n", "E2-001");
+    }
+    rejects("names in brackets for a counter", "loop repeat [number i] = 1 ~ 2 do: end\n", "E2-001", "", "expected a type");
+    rejects("names in brackets without a value", "constant [number A]\n", "E2-001", "", "expected '=' and a list after the names in brackets");
+    rejects("a name twice in brackets", "[number a, str a] = f()\n", "E2-010");
+    rejects("a name in brackets that is there already", "number a = 1\nloop each [number a, any b] in xs do: end\n", "E2-010");
     accepts("loop while", "loop while false do:\n    print(1)\nend\n");
     accepts("loop each", "loop each number x in [1] do:\n    print(x)\nend\n");
     accepts("loop each one line", "loop each number x in [1] do: print(x) end\n");
@@ -321,8 +341,11 @@ int main()
              {"constant PI = 3\n", "a constant says its type too: `constant number PI = ...`"},
              {"any a = new A()\n", "an object is made by calling its class"},
              {"print \"hi\"\n", "write with `print(...)`, in parentheses"},
-             {"number x = 1\nx += 1\n", "there is no short form: write `x = x + 1`"},
-             {"number x = 1\nx++\n", "there is no short form: write `x = x + 1`"},
+             {"number x = 1\nx++\n", "to add one write `x += 1`"},
+             {"number x = 1\nx %= 2\n", "there is no short form for this one: write `x = x % value`"},
+             {"number x = 1\nx **= 2\n", "there is no short form for this one: write `x = x ** value`"},
+             {"number x = 1\nx - = 2\n", "write `-=` without a space in it"},
+             {"number x = 1\nif x += 1 do: end\n", "`x += value` is a statement of its own"},
              {"if 1 != 2 do:\nend\n", "to compare two values write `is not`"},
              {"if 1 == 2 do:\nend\n", "`=` stores a value in a variable; to compare two values write `is`"},
              {"if true:\n    print(1)\nend\n", "a block begins with `do:` and ends with `end`"},

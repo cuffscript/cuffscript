@@ -1,0 +1,4 @@
+note: E4-025
+map m = {}
+note: A map gives two, also when it is empty.
+loop each [str key] in m do: end

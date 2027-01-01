@@ -6,7 +6,6 @@ import subprocess
 import sys
 import threading
 import tkinter as tk
-from tkinter import ttk
 
 from .fixes import advice_for, fixes_for
 from .language import tk_column
@@ -16,64 +15,15 @@ from .reports import parse_problems
 class ProblemsMixin:
     CHECK_DELAY = 400  # milliseconds after the colours are done
     TIP_DELAY = 350
-    PROBLEM_COLORS = {False: "#f14c4c", True: "#cca700"}  # of a mistake, and of an advice (fixes.advice_for)
 
     def _init_problems(self):
-        self.bottom_panel = "terminal"
         self.problem_job = None
         self.problem_poll_job = None
         self.problem_pending = 0
         self.problem_queue = queue.Queue()
-        self.problem_rows = None
-        self.problem_items = {}
-        self.problem_note = "No problems detected in the open files."
         self.problem_tip = None
         self.problem_tip_of = None  # (the problem, whether the keyboard asked for it)
         self.problem_tip_job = None
-
-    def _build_problems_body(self, output_frame):
-        self.problems_body = tk.Frame(output_frame, background="#1e1e1e")
-        style = ttk.Style(self.root)
-        style.configure(
-            "Problems.Treeview",
-            background="#1e1e1e",
-            fieldbackground="#1e1e1e",
-            foreground="#cccccc",
-            borderwidth=0,
-            rowheight=24,
-        )
-        style.map(
-            "Problems.Treeview",
-            background=[("selected", "#264f78")],
-            foreground=[("selected", "#ffffff")],
-        )
-        try:
-            style.layout(
-                "Problems.Treeview", [("Treeview.treearea", {"sticky": "nswe"})]
-            )
-        except tk.TclError:
-            pass
-        self.problem_holder, self.problem_tree = self._make_result_tree(
-            self.problems_body, style="Problems.Treeview", background="#1e1e1e"
-        )
-        self.problem_empty = tk.Label(
-            self.problems_body,
-            text=self.problem_note,
-            background="#1e1e1e",
-            foreground="#858585",
-            anchor="w",
-            justify=tk.LEFT,
-            padx=12,
-            pady=10,
-        )
-        self.problem_empty.pack(side=tk.TOP, fill=tk.X)
-        self.problem_icons = {}
-        for advice in (False, True):
-            icon = self.problem_icons[advice] = tk.PhotoImage(master=self.root, width=16, height=16)
-            for x1, y1, x2, y2 in ((6, 3, 10, 13), (4, 4, 12, 12), (3, 6, 13, 10)):
-                icon.put(self.PROBLEM_COLORS[advice], to=(x1, y1, x2, y2))
-        self.problem_tree.bind("<ButtonRelease-1>", self.on_problem_click)
-        self.problem_tree.bind("<Return>", self.on_problem_return)
 
     def _engine_key(self):
         try:
@@ -228,96 +178,8 @@ class ProblemsMixin:
             for tag in (kind, f"problem_{number}"):
                 editor.tag_add(tag, f"{line}.{tk_column(text, column)}", f"{line}.{tk_column(text, end)}")
 
-    def _refresh_problems_ui(self):
-        if not hasattr(self, "problem_tree"):
-            return
-        rows = []
-        for doc in self.docs:
-            name = self._display_name(doc)
-            for problem in getattr(doc, "problems", ()):
-                rows.append((doc, name, problem))
-        signature = tuple(
-            (id(doc), name, p["line"], p["column"], p["message"], p["hint"])
-            for doc, name, p in rows
-        )
-        count = len(rows)
-        self.problems_tab.configure(text=f"Problems {count}" if count else "Problems")
-        self._style_bottom_tabs()
-        if signature != self.problem_rows:
-            self.problem_rows = signature
-            tree = self.problem_tree
-            tree.delete(*tree.get_children())
-            self.problem_items = {}
-            for doc, name, problem in rows:
-                text = f"{problem['message']}   {name} [Ln {problem['line']}, Col {problem['column']}]"
-                if problem["hint"]:
-                    text += f"   (hint: {problem['hint']})"
-                item = tree.insert("", "end", text=text, image=self.problem_icons[bool(problem.get("advice"))])
-                self.problem_items[item] = (doc, problem)
-        if rows:
-            self.problem_empty.pack_forget()
-            self.problem_holder.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-        else:
-            self.problem_holder.pack_forget()
-            self.problem_empty.configure(text=self.problem_note)
-            self.problem_empty.pack(side=tk.TOP, fill=tk.X)
-
-    def _style_bottom_tabs(self):
-        has_problems = any(not problem.get("advice") for doc in self.docs for problem in getattr(doc, "problems", ()))
-        for name, label in (
-            ("terminal", self.output_header_title),
-            ("problems", self.problems_tab),
-        ):
-            if name == self.bottom_panel:
-                color = "#ffffff"
-            elif name == "problems" and has_problems:
-                color = "#f48771"
-            else:
-                color = "#9d9d9d"
-            label.configure(foreground=color)
-
-    def show_bottom_panel(self, name, focus=True):
-        if not hasattr(self, "problems_body"):
-            return "break"
-        if name != self.bottom_panel:
-            old, new = (
-                (self.terminal_body, self.problems_body)
-                if name == "problems"
-                else (self.problems_body, self.terminal_body)
-            )
-            old.pack_forget()
-            new.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-            self.bottom_panel = name
-            if name == "problems":
-                self.output_clear_label.pack_forget()
-            else:
-                self.output_clear_label.pack(side=tk.RIGHT)
-            self._style_bottom_tabs()
-        if focus:
-            (self.problem_tree if name == "problems" else self.output).focus_set()
-        return "break"
-
-    def show_problems(self, event=None):
-        self._refresh_problems_ui()
-        return self.show_bottom_panel("problems")
-
-    def on_problem_click(self, event):
-        item = self.problem_tree.identify_row(event.y)
-        if item:
-            self.problem_tree.selection_set(item)
-            self.go_to_problem(item)
-
-    def on_problem_return(self, event=None):
-        selection = self.problem_tree.selection()
-        if selection:
-            self.go_to_problem(selection[0])
-        return "break"
-
-    def go_to_problem(self, item):
-        found = self.problem_items.get(item)
-        if found is None:
-            return
-        doc, problem = found
+    def go_to_problem(self, number):
+        doc, problem = self.problem_items[number]
         if doc not in self.docs:
             return
         self.select_document(doc)

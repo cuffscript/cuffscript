@@ -84,6 +84,8 @@ The words this documentation uses in a particular way, in alphabetical order. Ea
 
 **pattern.** A description of text by shape, such as `[up]2-[num]4`. A pattern literal is written `p"[up]2-[num]4"` and has the type `pattern`; `matches` and the text functions use it. See [pattern syntax](patterns.md).
 
+**names in brackets.** `[number a, str b] = list`: a declaration for each item of a list, also in a `loop each`. See [several variables from one list](language.md#34-several-variables-from-one-list).
+
 **place.** A spot that holds a value and that an assignment, `add` and `remove` can work on: a variable, a list item, a map entry or a field, such as `x`, `grid[2][3]` or `self.items`. See [places](language.md#51-places-assignment-add-remove).
 
 **position.** A place in a list or string. Positions start at 1, and a negative position counts from the end. `0` is an error.

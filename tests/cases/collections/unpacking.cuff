@@ -1,0 +1,129 @@
+note: `[TYPE NAME, ...] = list` declares one variable for each item of a list, by the rules of every declaration
+[number low, number high] = [3, 9]
+[str word, list rest, any last] = ["w", [1, [2]], empty]
+[number alone] = [1]
+print(low, high, word, rest, last, alone)
+func list range_of(list xs) do:
+    number least = xs[1]
+    number most = xs[1]
+    loop each number x in xs do:
+        if x < least do: least = x end
+        if x > most do: most = x end
+    end
+    return [least, most]
+end
+[number least, number most] = range_of([4, 2, 8])
+most += 1
+print(least, most)
+
+note: the variables hold the items themselves, and a list in a list is shared as ever
+list inner = [1]
+list outer = [inner, 2]
+[list held, number two, ] = outer
+add 5 to held
+print(inner, outer, two)
+
+note: constants, each with a value of its own
+constant [
+    number LIMIT,
+    list NAMES  note: over several lines, as any brackets
+] = [3, ["a", ["b"]]]
+print(LIMIT, NAMES)
+NAMES[2][1] = "c" or_else as Error e do: print(e.code) end
+list names = NAMES
+names[2] = 1 or_else as Error e do: print(e.code) end
+
+note: when it fails, every name is declared and `empty`, as after any declaration
+any wrong = [1, "x"]
+[number first, number second] = wrong or_else as Error e do:
+    print(e.code, e.message)
+    print(first, second)
+    first = 0
+end
+print(first, second)
+loop each any v in [[1], [1, 2, 3], 5, "ab", empty, {"a": 1}] do:
+    [any one, any other] = v or_else as Error e do: print(e.code, e.message) end
+end
+
+note: a loop takes each item apart
+loop each [str name, number score] in [["ann", 3], ["bob", 5]] do:
+    score *= 10
+    print(name, score)
+end
+print(name, score)
+loop each [number only] in [[1], [2]] do: print(only) end
+loop each [number never, number ever] in [] do: print("not reached") end
+print(never) or_else as Error e do: print(e.code, e.message) end
+
+note: a map gives its keys and values, as they were when the loop began
+map stock = {"tea": 3, "milk": 1, "salt": 0}
+loop each [str item, number count] in stock do:
+    stock[item] = count * 2
+    if item is "tea" do:
+        remove "milk" from stock
+        stock["sugar"] = 9
+    end
+    print(item, count)
+end
+print(stock)
+map large = {}
+loop repeat number k = 1 ~ 40 do: large[f"k{k}"] = [k] end
+number sum = 0
+loop each [str key, list value] in large do:
+    if sum < 100 do: remove "k40" from large end
+    add 0 to value
+    sum += value[1]
+    large[key] = empty
+end
+print(sum, length(large), large["k1"])
+
+note: in functions, in `with`, with `skip` and `stop`, one in the other, and with more names than one list has
+class Point do:
+    number x = 0
+    list pair = [7, 8]
+    func list parts() do: return [self.x, self.pair] end
+    func number sum() do:
+        [number a, number b] = self.pair
+        return a + b + self.x
+    end
+end
+func list walk(list rows) do:
+    list out = []
+    loop each [list row, number times] in rows do:
+        if times is 0 do: skip end
+        loop each [number a, number b] in row do:
+            if a > 4 do: stop end
+            out += [a * b * times]
+        end
+    end
+    return out
+end
+print(walk([[[[1, 2], [3, 4]], 1], [[[9, 9]], 0], [[[5, 1], [1, 1]], 2], [[[2, 2]], 3]]))
+Point p = Point()
+p.x = 1
+with p do:
+    [number a, number b] = pair
+    x += a
+    print(a, b, sum())
+end
+[number px, list pair] = p.parts()
+add 9 to pair
+print(px, p.pair)
+func first_bad(list rows) do:
+    loop each [number a, number b] in rows do:
+        a += b
+    end
+    return a
+end
+print(first_bad([[1, 2], [3, 4]]))
+print(first_bad([[1, 2], [3]])) or_else as Error e do: print(e.code, e.line, e.message) end
+print(first_bad([[1, 2], [3, "x"]])) or_else as Error e do: print(e.code, e.line, e.message) end
+loop each any bad in ["text", 5, {"a": 1}] do:
+    loop each [str a, any b, any c] in bad do: end or_else as Error e do: print(e.code, e.message) end
+end
+
+note: a task and a list that only the statement holds
+async func list later() do: return ["done", [1]] end
+[str state, list box] = await later()
+box += [2]
+print(state, box)

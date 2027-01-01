@@ -69,7 +69,7 @@ note: a parameter typed with the parent class accepts every child
 func total_area(list items) do:
     number total = 0
     loop each Shape item in items do:
-        total = total + item.area()
+        total += item.area()
     end
     return total
 end

@@ -36,7 +36,7 @@ An `or_else` follows the statement it protects, on the same line for a simple st
 ## Statements
 
 ```text
-simple_statement = declaration
+simple_statement = declaration | unpacking
                  | assignment | add | remove | global
                  | "stop" | "skip"
                  | return | fail
@@ -45,12 +45,14 @@ simple_statement = declaration
                  | expression ;
 
 declaration    = [ "constant" ] type NAME "=" expression ;
+unpacking      = [ "constant" ] names "=" expression ;
+names          = "[" type NAME { "," type NAME } [ "," ] "]" ;
 type           = "any" | "number" | "str" | "list" | "map" | "boolean" | "match" | "pattern" | "object" | "empty"
                | CLASSNAME ;
 
 place          = ( NAME | "self" | "." NAME ) { "[" expression "]" | "." NAME } ;
 
-assignment     = place "=" expression ;
+assignment     = place ( "=" | "+=" | "-=" | "*=" | "/=" ) expression ;
 add            = "add" expression "to" place ;
 remove         = "remove" [ "at" ] expression "from" place ;
 global         = "global" NAME { "," NAME } ;
@@ -61,7 +63,9 @@ await_statement = "await" postfix ;
 ```
 
 - `declaration`: the type is required, and a constant's name must be written in capitals (checked when the statement runs). A type name is read as a type only where a type may stand (the start of a declaration, a parameter list, the return type of a function, a field, `loop repeat`, `loop each` and `or_else as`); everywhere else the same word is an ordinary name. A name that the same function has already declared is a syntax error (`E2-010`; [language reference](language.md#31-declaring-a-variable)).
-- A statement that starts with a type word, a name and `=` is a declaration; one that starts with a name, `self` or `.` and has a `=` outside brackets before the end of its line is an assignment.
+- A statement that starts with a type word, a name and `=` is a declaration; one that starts with a name, `self` or `.` and has a `=`, `+=`, `-=`, `*=` or `/=` outside brackets before the end of its line is an assignment.
+- `unpacking` declares a variable for each item of a list. A statement that starts with a bracket is one when `=` follows the closing bracket; any other is an expression that begins with a list. It cannot be a field of a class.
+- `+=`, `-=`, `*=` and `/=` are one sign each, without a space in it, and belong to the statement: an expression cannot contain one.
 - `place` is a spot that holds a value: a variable, a list item, a map entry or a field, to any depth. An assignment, `add` and `remove` all take one, so `add 5 to grid[1]` adds to the inner list and `self.items[2] = 0` changes an item of a field. A slice or the result of a call is not a place. `.NAME` is a member of the object of the innermost [`with` block](classes.md#the-with-block).
 - `remove at expression from place` removes by position; `remove expression from place` removes by value (or, from a map, by key).
 - `global` links variables of the program to the function it is written in; it must come before the names are used. At the top level it is an error, because there every variable is already global.
@@ -81,7 +85,7 @@ if             = "if" expression "do" ":" body
 
 loop           = "loop" "repeat" type NAME "=" expression "~" expression [ "by" expression ] "do" ":" body "end"
                | "loop" "while" expression "do" ":" body "end"
-               | "loop" "each" type NAME "in" expression "do" ":" body "end" ;
+               | "loop" "each" ( type NAME | names ) "in" expression "do" ":" body "end" ;
 
 with           = "with" expression "do" ":" body "end" ;
 

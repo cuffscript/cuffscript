@@ -658,9 +658,7 @@ class Reference:
         return x
 
     def position(self, i, n):
-        if i != math.floor(i):
-            self.fail('E4-024')
-        if i == 0:
+        if self.whole(i) == 0:
             self.fail('E4-007')
         k = i - 1 if i > 0 else n + i
         if not 0 <= k < n:
@@ -703,6 +701,8 @@ class Reference:
             if r is None:
                 self.undefined(frame, e[1])
             return r[1].value if r[0] == 'var' else self.read_field(frame, r[1], e[1])
+        if k == 'known':
+            return e[1]
         if k == 'self':
             return frame.self
         if k == 'dot':
@@ -940,6 +940,9 @@ class Reference:
                 if inner[0] == 'decl':
                     sc = frame.scope
                     sc.names[inner[3]] = Variable(inner[2], None)
+                if inner[0] == 'unpack':
+                    for ty, name in inner[2]:
+                        frame.scope.names[name] = Variable(ty, None)
                 keep = frame.scope
                 frame.scope = Scope(keep)
                 if t[3]:
@@ -950,14 +953,9 @@ class Reference:
                     frame.scope = keep
             return
         if k == 'decl':
-            v = self.evaluate(t[4], frame)
-            if t[5] and t[3] != t[3].upper():
-                self.fail('E4-004')
-            if not self.accepts(t[2], v):
-                self.fail('E4-020')
-            if t[5]:
-                v = read_only(v)
-            frame.scope.names[t[3]] = Variable(t[2], v, t[5])
+            self.declare(frame, t[2], t[3], self.evaluate(t[4], frame), t[5])
+        elif k == 'unpack':
+            self.unpack(frame, t[2], self.evaluate(t[3], frame), t[4])
         elif k == 'expr':
             r = self.evaluate(t[2], frame)
             if isinstance(r, TaskValue) and t[2][0] in ('call', 'mcall',
@@ -987,6 +985,12 @@ class Reference:
             v = self.evaluate(t[3], frame)
             self.line = t[1]
             self.assign(frame, t[2], v)
+        elif k == 'change':  # `place += value`: the indexes of the place first, and once; then the place is read, then the value
+            self.check_root(frame, t[2])
+            place = self.with_known_indexes(t[2], frame)
+            v = self.evaluate(('bin', t[3], place, t[4]), frame)
+            self.line = t[1]
+            self.assign(frame, place, v)
         elif k == 'add':
             self.check_root(frame, t[3])
             v = self.evaluate(t[2], frame)
@@ -1048,7 +1052,12 @@ class Reference:
             self.loop((float(i) for i in range(int(a), int(b) + (1 if step > 0 else -1), step)), t, frame)
         elif k == 'each':
             c = self.evaluate(t[4], frame)
-            if not isinstance(c, (ListValue, MapValue, str)):
+            if t[3] is None and isinstance(c, MapValue):
+                if len(t[2]) != 2:
+                    self.fail('E4-025')
+                self.loop([ListValue([key, v]) for key, v in c.value.items()], t, frame)
+                return
+            if not isinstance(c, (ListValue, MapValue, str)) or (t[3] is None and isinstance(c, str)):
                 self.fail('E4-005')
             self.loop(list(c if isinstance(c, str) else c.value), t, frame)
         elif k == 'while':
@@ -1096,6 +1105,29 @@ class Reference:
         else:
             raise Exception(k)
 
+    def declare(self, frame, ty, name, v, const):
+        if const and name != name.upper():
+            self.fail('E4-004')
+        if not self.accepts(ty, v):
+            self.fail('E4-020')
+        frame.scope.names[name] = Variable(ty, read_only(v) if const else v, const)
+
+    def unpack(self, frame, names, v, const):
+        if not isinstance(v, ListValue):
+            self.fail('E4-005')
+        if len(v.value) != len(names):
+            self.fail('E4-025')
+        for (ty, name), item in zip(names, list(v.value)):
+            self.declare(frame, ty, name, item, const)
+
+    def with_known_indexes(self, p, frame):
+        if p[0] == 'fld':
+            return ('fld', self.with_known_indexes(p[1], frame), p[2])
+        if p[0] == 'idx':
+            inner = self.with_known_indexes(p[1], frame)
+            return ('idx', inner, ('known', self.evaluate(p[2], frame)))
+        return p
+
     def loop(self, it, t, frame):
         name, ty, body = (t[2], t[3], t[6])
         for v in it:
@@ -1103,9 +1135,10 @@ class Reference:
             if len(self.out) > 5000 or self.steps > 60000:
                 raise Raised('STEPS')
             self.line = t[1]
-            if not self.accepts(ty, v):
-                self.fail('E4-020')
-            frame.scope.names[name] = Variable(ty, v)
+            if ty is None:
+                self.unpack(frame, name, v, False)
+            else:
+                self.declare(frame, ty, name, v, False)
             try:
                 self.block(body, frame)
             except SkipPass:
@@ -1243,6 +1276,10 @@ def expression_text(e, q):
     raise Exception(k)
 
 
+def names_text(names):
+    return '[' + ', '.join(f'{ty} {name}' for ty, name in names) + ']'
+
+
 class Writer:
     """Writes statements as text and gives them back with the numbers of their lines."""
 
@@ -1280,6 +1317,10 @@ class Writer:
             n = one(f'print(type_of({t[2]}), {t[2]}.code, {t[2]}.line)')
         elif k == 'assign':
             n = one(written(t[2]) + ' = ' + written(t[3]))
+        elif k == 'change':
+            n = one(f'{written(t[2])} {t[3]}= {written(t[4])}')
+        elif k == 'unpack':
+            n = one(('constant ' if t[4] else '') + names_text(t[2]) + ' = ' + written(t[3]))
         elif k == 'add':
             n = one('add ' + written(t[2]) + ' to ' + written(t[3]))
         elif k == 'removeat':
@@ -1306,7 +1347,7 @@ class Writer:
             self.finite(d, tail)
             return t[:1] + (n,) + t[2:6] + (b, t[7])
         elif k == 'each':
-            n = self.put(d, f'loop each {t[3]} {t[2]} in {written(t[4])} do:')
+            n = self.put(d, f'loop each {names_text(t[2]) if t[3] is None else t[3] + " " + t[2]} in {written(t[4])} do:')
             b = self.body(t[6], d + 1)
             self.finite(d, tail)
             return t[:1] + (n,) + t[2:6] + (b,)
@@ -1629,6 +1670,20 @@ class Generator:
         r = self.r
         self.budget = 2
         w = r.randrange(100)
+        if w < 24 and self.chance(0.15):
+            const = self.chance(0.15)
+            names = self.fresh_names(c, CONSTS if const else NAMES)
+            if not names:
+                return None
+            st = ('unpack', 0, names, self.parts(c, names), const)
+            if const:
+                c.consts.update(n for _, n in names)
+            else:
+                c.consts.difference_update(n for _, n in names)
+            guarded = self.chance(0.4 if c.kind == 'main' else 0.15)
+            for t, n in names:
+                self.hold(c, n, t)
+            return self.guard(c, st, d, names[0][1], names[0][0]) if guarded else st
         if w < 24:
             t = self.pick('number', 'number', 'str', 'boolean', 'list', 'map', 'any', *self.classes)
             if self.any_async and self.async_calls(c) and self.chance(0.3):
@@ -1662,17 +1717,31 @@ class Generator:
             if not p:
                 return None
             st = ('assign', 0, p, self.expression(c, t))
+            if t in ('number', 'str', 'list') and self.chance(0.45):
+                st = self.change(c, p, t)
         elif w < 64:
             p = self.place(c, 'list')
             if not p:
                 return None
             st = ('assign', 0, ('idx', p, ('lit', float(self.pick(1, 1, -1, 2)))), self.expression(c, 'any'))
+            if self.chance(0.5):
+                at = self.expression(c, 'number', 2) if self.chance(0.15) else st[2][2]
+                calls = [n for n, m in self.signatures.items() if m['ret'] == 'number' and n in c.allowed]
+                if calls and self.chance(0.5):  # a function that prints shows how often it is called
+                    n = self.pick(*calls)
+                    at = ('bin', '+', ('bin', '*', ('call', n, self.args(c, self.signatures[n]['params'], 1)), ('lit', 0.0)), at)
+                st = self.change(c, ('idx', p, at), self.pick('number', 'number', 'number', 'str', 'list'))
         elif w < 67:
             p = self.place(c, 'map')
             if not p:
                 return None
             st = self.pick(('assign', 0, ('idx', p, ('lit', self.pick('a', 'b', 'q'))), self.expression(c, 'any')), ('remove', 0, ('lit',
                     self.pick('a', 'b')), p))
+            if self.chance(0.3):
+                place = ('idx', p, ('lit', self.pick('a', 'b', 'k', 'z')) if self.chance(0.7) else self.expression(c, 'str', 1))
+                if self.chance(0.3):
+                    place = ('idx', place, self.pick(('lit', 1.0), ('lit', 'a'), self.expression(c, 'number', 1)))
+                st = self.change(c, place, self.pick('number', 'number', 'str', 'list'))
         elif w < 73:
             p = self.place(c, 'list')
             if not p:
@@ -1709,6 +1778,23 @@ class Generator:
             n = self.fresh(c)
             if not n:
                 return None
+            if self.chance(0.4):
+                names = self.fresh_names(c, NAMES)
+                if self.chance(0.4):
+                    e = self.expression(c, 'map', 2)
+                    names = [(self.pick('any', 'str', 'str'), names[0][1])] + [('any', n) for _, n in names[1:]]
+                elif self.chance(0.9):
+                    e = ('list', [self.parts(c, names) for _ in range(r.randrange(4))])
+                else:
+                    e = self.expression(c, self.pick('list', 'str'), 2)
+                c.loops += 1
+                c.held.append({})
+                for t, n in names:
+                    self.hold(c, n, t)
+                body = self.statements(c, r.randint(1, 3), d - 1)
+                c.held.pop()
+                c.loops -= 1
+                return self.guard(c, ('each', 0, names, None, e, None, body), d) if self.chance(0.4) else ('each', 0, names, None, e, None, body)
             over = self.pick('list', 'list', 'str', 'map')
             e = self.expression(c, over, 2)
             t = 'any' if over == 'list' and self.chance(0.8) else 'number' if over == 'list' else self.pick('any', 'str')
@@ -1759,6 +1845,26 @@ class Generator:
         if self.chance(0.5 if c.kind == 'main' else 0.15):
             return self.guard(c, st, d)
         return st
+
+    def change(self, c, p, t):
+        op = '+' if t != 'number' else self.pick('+', '+', '-', '*', '/')
+        return ('change', 0, p, op, self.expression(c, t if self.chance(0.97) else 'any'))
+
+    def fresh_names(self, c, among):
+        """some names that are free, each with a type"""
+        h = set().union(*c.held)
+        free = [n for n in among if n not in h]
+        chosen = self.r.sample(free, min(len(free), self.pick(1, 2, 2, 2, 3)))
+        return [(self.pick('number', 'number', 'str', 'list', 'map', 'any', 'any', *self.classes), n) for n in chosen]
+
+    def parts(self, c, names):
+        """a list for the names, which nearly always fits them"""
+        if self.chance(0.06):
+            return self.expression(c, self.pick('list', 'list', 'any'), 2)
+        e = [self.expression(c, t, 2) for t, _ in names]
+        if self.chance(0.03):
+            e = e[1:] if self.chance(0.5) else e + [('lit', 1.0)]
+        return ('list', e)
 
     def guard(self, c, st, d, name=None, t=None):
         self.n += 1

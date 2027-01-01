@@ -16,12 +16,12 @@ class Player do:
     end
 
     func turnleft() do:
-        self.steps = self.steps + 1
+        self.steps += 1
     end
 
     func walk(number distance) do:
-        self.x = self.x + distance
-        self.steps = self.steps + 1
+        self.x += distance
+        self.steps += 1
     end
 
     func pick(str item) do:

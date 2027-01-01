@@ -43,7 +43,7 @@ str text = "name,points\nAnn,12\n\"Bob, Jr.\",7\n"
 list records = csv_parse_records(text)
 number total = 0
 loop each map record in records do:
-    total = total + to_number(record["points"])
+    total += to_number(record["points"])
 end
 print(records[2]["name"], total)
 print(csv_write([["item", "note"], ["tea", "say \"hi\""], [3.5, empty]]))

@@ -249,6 +249,15 @@ namespace cuff
         AwaitExpr(std::unique_ptr<Expr> c, SourceLocation l); // defined at the end of this file, where Expr is complete
     };
 
+    // An index of the place that `place += value` changes, where the old value is read: what `of`, which belongs to the
+    // place, has given already. So it is worked out once.
+    struct AgainExpr
+    {
+        const Expr *of;
+        SourceLocation loc;
+        AgainExpr(const Expr &e, SourceLocation l) : of(&e), loc(l) {}
+    };
+
     enum class ExprKind
     {
         Number,
@@ -270,7 +279,8 @@ namespace cuff
         MethodCall,
         SuperCall,
         Isa,
-        Await
+        Await,
+        Again
     };
 
     struct Expr
@@ -297,7 +307,8 @@ namespace cuff
             MethodCall,
             SuperCall,
             IsaExpr,
-            AwaitExpr>
+            AwaitExpr,
+            AgainExpr>
             data;
 
         template <typename T>
@@ -595,9 +606,19 @@ namespace cuff
         SourceLocation loc;
     };
 
+    // `place = value`, and `place += value`, whose value is then the BinaryOp `place + value`.
     struct AssignStmt
     {
         Place target;
+        std::unique_ptr<Expr> value;
+        bool compound = false;
+        SourceLocation loc;
+    };
+
+    // `[constant] [TYPE NAME, ...] = value`: a declaration for each item of a list.
+    struct UnpackStmt
+    {
+        std::vector<DeclarationStmt> names; // without a value of their own
         std::unique_ptr<Expr> value;
         SourceLocation loc;
     };
@@ -659,6 +680,7 @@ namespace cuff
         TypeSpec varType;      // the type declared for the loop variable of Repeat and Each
         std::string repeatVar; // the loop variable of Repeat and Each
         uint32_t repeatVarId = 0;
+        std::vector<DeclarationStmt> names; // `[TYPE NAME, ...]` of Each, in place of the one variable; varType.loc is the `[`
         std::unique_ptr<Expr> repeatStart;
         std::unique_ptr<Expr> repeatEnd;
         std::unique_ptr<Expr> repeatStep; // what follows `by`; null when the bounds alone say which way to count
@@ -669,6 +691,8 @@ namespace cuff
 
         std::vector<std::unique_ptr<Stmt>> body;
         SourceLocation loc;
+
+        bool hasVariable() const { return kind != LoopKind::While && names.empty(); }
     };
 
     struct WithStmt
@@ -804,7 +828,8 @@ namespace cuff
         UseStmt,
         ExprStmt,
         CollectionOp,
-        OrElse
+        OrElse,
+        Unpack
     };
 
     struct Stmt
@@ -827,7 +852,8 @@ namespace cuff
             UseStmt,
             ExprStmt,
             CollectionOpStmt,
-            OrElseStmt>
+            OrElseStmt,
+            UnpackStmt>
             data;
 
         template <typename T>
@@ -855,6 +881,17 @@ namespace cuff
         Stmt(Stmt &&) = default;
         Stmt &operator=(Stmt &&) = default;
     };
+
+    // The declarations that a statement is made of: one, several or none.
+    template <typename F>
+    void eachDeclaration(const Stmt &s, F &&f)
+    {
+        if (const auto *one = std::get_if<DeclarationStmt>(&s.data))
+            f(*one);
+        else if (const auto *several = std::get_if<UnpackStmt>(&s.data))
+            for (const DeclarationStmt &d : several->names)
+                f(d);
+    }
 
     struct Program
     {

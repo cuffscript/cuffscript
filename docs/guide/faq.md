@@ -60,8 +60,8 @@ milk
 
 ```cuff
 map prices = {"tea": 3, "milk": 2}
-loop each str name in prices do:
-    print(name, prices[name])
+loop each [str name, number price] in prices do:
+    print(name, price)
 end
 ```
 
@@ -101,7 +101,11 @@ print(grid)
 [[1, 5], [9]]
 ```
 
-**Can I return several values?** Return a list or a map: `return [low, high]`.
+**Can I return several values?** Return a list, `return [low, high]`, and take it apart where you call the function: `[number low, number high] = range_of(items)`. See [several variables from one list](../reference/language.md#34-several-variables-from-one-list).
+
+**Is there a `++`?** No, but there is `+=`: `count += 1`. `-=`, `*=` and `/=` work the same way, on a variable, a list item, a map entry or a field. They are statements and give no value.
+
+**Why did `xs += [4]` not change the other name of the list?** `xs += [4]` is `xs = xs + [4]`, and `+` makes a new list. To change the list that both names refer to, use `add 4 to xs`.
 
 **Do I have to write types?** A variable always has one, and `any` holds everything. The type of a parameter and of what a function returns is optional: `func number area(number width, number height) do:`. What is written is held to, and the more there is of it, the more the
 [check before a run](../reference/check.md) can find. See [types](../reference/language.md#2-types-and-values).
@@ -147,7 +151,7 @@ end
 number total = 0
 func add_to_total(number amount) do:
     global total
-    total = total + amount
+    total += amount
 end
 add_to_total(5)
 add_to_total(7)

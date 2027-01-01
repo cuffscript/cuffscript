@@ -14,7 +14,7 @@ namespace cuff
     class BytecodePrinter
     {
     public:
-        static std::string print(const bc::Proto &p)
+        CUFF_COLD static std::string print(const bc::Proto &p)
         {
             std::ostringstream os;
             os.imbue(std::locale::classic());
@@ -53,7 +53,7 @@ namespace cuff
         }
 
     private:
-        static void header(std::ostringstream &os, const bc::Proto &p)
+        CUFF_COLD static void header(std::ostringstream &os, const bc::Proto &p)
         {
             os << "== ";
             switch (p.kind)
@@ -123,7 +123,7 @@ namespace cuff
             return out;
         }
 
-        static void operand(std::ostringstream &os, const bc::Proto &p, const bc::Instr &ins, size_t pc, char kind, int32_t v)
+        CUFF_COLD static void operand(std::ostringstream &os, const bc::Proto &p, const bc::Instr &ins, size_t pc, char kind, int32_t v)
         {
             switch (kind)
             {
@@ -196,7 +196,7 @@ namespace cuff
         }
 
         // What `x` says: flags for most instructions, a type to check for a few, the kind of error for Raise.
-        static void flags(std::ostringstream &os, const bc::Instr &ins)
+        CUFF_COLD static void flags(std::ostringstream &os, const bc::Instr &ins)
         {
             const bc::Op op = static_cast<bc::Op>(ins.op);
             if (op > bc::Op::Jmp && op < bc::Op::JAnd && operands(op)[2] == 'j')
@@ -232,6 +232,11 @@ namespace cuff
                 if (ins.x)
                     os << "  must be " << kind(ins.x);
                 return;
+            case bc::Op::EachPrep:
+            case bc::Op::Unpack:
+                if (ins.x & bc::kEachParts)
+                    os << "  in parts";
+                break;
             case bc::Op::Store:
                 if (ins.x & bc::kKindMask)
                     os << "  must be " << kind(ins.x & bc::kKindMask);
@@ -259,7 +264,7 @@ namespace cuff
         }
 
         // The name an instruction is about, where its syntax tree node has one.
-        static void about(std::ostringstream &os, const bc::Proto &p, const bc::Instr &ins, size_t pc)
+        CUFF_COLD static void about(std::ostringstream &os, const bc::Proto &p, const bc::Instr &ins, size_t pc)
         {
             const void *node = pc < p.nodes.size() ? p.nodes[pc] : nullptr;
             if (!node)
@@ -309,7 +314,7 @@ namespace cuff
             }
         }
 
-        static void instruction(std::ostringstream &os, const bc::Proto &p, size_t pc)
+        CUFF_COLD static void instruction(std::ostringstream &os, const bc::Proto &p, size_t pc)
         {
             const bc::Instr &ins = p.code[pc];
             const bc::Op op = static_cast<bc::Op>(ins.op);

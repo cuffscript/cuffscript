@@ -1,0 +1,3 @@
+note: E4-020
+any pair = [1, "2"]
+[number a, number b] = pair

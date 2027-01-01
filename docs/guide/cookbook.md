@@ -25,7 +25,7 @@ print(math_min(scores), math_max(scores))
 list prices = [3.5, 2, 10]
 number total = 0
 loop each number price in prices do:
-    total = total + price
+    total += price
 end
 print(total)
 ```
@@ -202,7 +202,7 @@ list words = split("to be or not to be", p"[sp]+")
 map seen = {}
 loop each str w in words do:
     if map_has_key(seen, w) do:
-        seen[w] = seen[w] + 1
+        seen[w] += 1
     else do:
         seen[w] = 1
     end
@@ -220,8 +220,8 @@ print(seen)
 use DLC:list, DLC:map
 map seen = {"to": 2, "be": 5, "or": 1, "not": 2}
 list ranking = map_entries(seen).reverse().sort_by(2).reverse()
-loop each list entry in ranking[1~3] do:
-    print(entry[1], entry[2])
+loop each [str word, number count] in ranking[1~3] do:
+    print(word, count)
 end
 ```
 
@@ -288,7 +288,7 @@ print(found)
 list found = find_all("3 apples, 2 pears and 10 plums", p"[num]+")
 number total = 0
 loop each str digits in found do:
-    total = total + to_number(digits)
+    total += to_number(digits)
 end
 print(total)
 ```
@@ -329,25 +329,20 @@ card ****-****-****-3456
 
 ## Functions
 
-**Return two values** as a list:
+**Return two values** as a list, and take it apart where the function is called:
 
 ```cuff
-use DLC:list
-func min_max(list numbers) do:
+func list min_max(list numbers) do:
     number low = numbers[1]
     number high = numbers[1]
     loop each number n in numbers do:
-        if n < low do:
-            low = n
-        end
-        if n > high do:
-            high = n
-        end
+        if n < low do: low = n end
+        if n > high do: high = n end
     end
     return [low, high]
 end
-list result = min_max([4, 9, 2, 7])
-print(result[1], result[2])
+[number low, number high] = min_max([4, 9, 2, 7])
+print(low, high)
 ```
 
 ```output
@@ -419,7 +414,7 @@ print(first, second)
 number attempts = 0
 boolean done = false
 loop while !done and attempts < 3 do:
-    attempts = attempts + 1
+    attempts += 1
     number answer = 10 / (attempts - 2) or_else do:
         print("attempt", attempts, "failed")
     end
@@ -481,7 +476,7 @@ class Account do:
         if amount <= 0 do:
             fail "deposit must be positive"
         end
-        self.balance = self.balance + amount
+        self.balance += amount
     end
 
     func report() do:
@@ -558,7 +553,7 @@ class Robot do:
     number x = 0
 
     func right(number n) do:
-        self.x = self.x + n
+        self.x += n
     end
 end
 
@@ -630,7 +625,7 @@ use DLC:math
 number started = time_now()
 number total = 0
 loop repeat number i = 1 ~ 100000 do:
-    total = total + i
+    total += i
 end
 number elapsed = time_now() - started
 print(total, elapsed >= 0)

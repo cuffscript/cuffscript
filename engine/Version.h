@@ -5,7 +5,7 @@ namespace cuff
 
     // The version of CuffScript. It is set in VERSION.txt at the root of the repository; sync-version.py copies it here, so
     // that the engine needs nothing outside engine/, and tools/docs.py checks that the two agree.
-    constexpr const char *kVersion = "8.0.0";
+    constexpr const char *kVersion = "8.1.0";
 
     namespace detail
     {

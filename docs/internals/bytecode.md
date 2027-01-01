@@ -143,6 +143,7 @@ whose work is described by the node itself.
 | `CheckG g` | The checks an assignment makes before its right-hand side is worked out: the variable exists and is not a constant. |
 | `DeclG g r m`, `Decl r r m` | Declares a variable of the top level, or one in a register, with the meta `m`. |
 | `ChkDecl r r`, `ChkLoop r` | Checks a value against the type of the declaration or loop variable it is about to be stored in. `ChkDecl` moves it there as well when nothing else has to be done with it. |
+| `Unpack r r i` | `[TYPE NAME, ...] = list`: the `i` items of the list in the second register go into the registers from the first on, where each is then declared like any other value. A list with another number of items is refused. In a `loop each` over a map it gives the key and the value of the pass (*in parts* in a listing). |
 | `Store r r t` | Assigns to a variable in a register, checking the type `t` when the compiler could not prove it. |
 | `GetName r n` | Finds a variable by name at run time (see [Names](#names)). |
 | `SetMeta r m`, `Undecl r i`, `Freeze r` | Marks a register as a declared variable; marks a block's registers as not declared when the block is entered; makes a value part of a constant, with all that is in it (see [Constants](#constants)). |
@@ -195,7 +196,7 @@ A jump that goes back to the start of a loop carries a flag that counts one pass
 | `ChkRet r` | Checks what is about to be returned against the function's return type, when the compiler could not prove it. |
 | `ArgJmp i j`, `DefChk r i m` | The start of a function with default values: skips the code of a default whose argument was given; checks a default's value against the parameter's type. |
 | `ForPrep r r j`, `ForNext r r j` | `loop repeat`: works out both ends and the step once, and jumps past the loop when a step leaves nothing to count; then steps. |
-| `EachPrep r r`, `EachNext r r j`, `EachLoop r r j` | `loop each`: takes what the loop walks, then hands out one element each pass. `EachNext` stands before the body and jumps past it when there is none; `EachLoop` stands after it and jumps back while there is one. |
+| `EachPrep r r`, `EachNext r r j`, `EachLoop r r j` | `loop each`: takes what the loop walks, then hands out one element each pass. `EachNext` stands before the body and jumps past it when there is none; `EachLoop` stands after it and jumps back while there is one. With names in brackets (*in parts*) `EachPrep` takes the values of a map too, and an `Unpack` begins the body. |
 | `GlobalChk`, `DefFunc`, `Use i`, `Fail r`, `RetChk`, `ErrChk r`, `Raise`, `DynReset i i` | `global` outside a function, a nested `func`, `use`, `fail`, `return value` outside a function, a class after `or_else as` that does not exist, an error the compiler could already see, and the bookkeeping of a `use` inside a block. |
 
 ## Names
@@ -306,6 +307,8 @@ from the two ends and what follows `by`, with 1 or -1 as the step when there is 
 list's items, the map's keys or the text) in hidden registers too, taken once by `EachPrep`, which is why changing the
 list inside the loop does not change what the loop visits. For a map of more than a few keys that is a `KeyWalk`, which reads the keys from the map until they are about to change. A loop variable of the top level is declared by `BindG` on the first pass, and written
 by the loop instruction on the others, unless the statement declares the name as something else too.
+
+With names in brackets the loop has a fourth hidden register. For a map it holds a list of the values, which are taken at the start as the keys are, and `Unpack` reads the one that belongs to the pass; the key comes from `EachNext` as ever.
 
 `loop while` is compiled with its condition at the bottom, so one pass is the body and one compare-and-jump. `stop` and
 `skip` are jumps; the compiler knows the loop they belong to, and one that is in no loop compiles to the instruction that

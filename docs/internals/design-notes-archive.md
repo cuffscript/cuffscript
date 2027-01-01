@@ -3042,3 +3042,33 @@ Putting the formulas in a table made the differences visible, and one check on a
 
 **How it was checked.** The second interpreter learned the new rules first, and agreed on 10,000 programs at the first try; 7.0.1 differs on two of three of them. A model of shared values in Python, 9,000 programs of aliases, rings and copies, and one of ranges, were each compared with the engine. 5,000 programs without the new syntax and without constants that hold more than a number gave the same as 7.0.1,
 every report included.
+
+## 103. v8.1.0: names in brackets, and a sign that changes a place
+
+**What was missing.** Two lines stood in nearly every program of more than a page: `self.balance = self.balance + amount`, where the place is written twice and can be written differently by mistake, and `list result = f()` followed by `result[1]` and `result[2]`, which have no name and no type. Neither needed a new idea, only a shorter way to write an old one.
+
+**Brackets.** The declaration was there, and so was the list. `[number low, number high] = f()` is a list of declarations in the shape of the list that they take apart. Without the types it would have been an assignment to variables that exist, and then `[low, high] = ...` would declare in one program and assign in another, depending on a line further up. A type in front of a name always declares, here too.
+
+**The same number.** Taking what is there and leaving the rest out would be convenient now and then, and hide the mistake the rest of the time. A slice says it in so many words.
+
+**Loops over a map.** A loop gives keys, and the value was looked up in the body. Two names now take both. The values are those of the start of the loop, as the keys are, since a value that changed in the meantime under a key that did not would be neither one thing nor the other. So they are copied at the start. Reading each when its turn comes would save that, and a removed key would have no value to give.
+
+**Not in the fields of a class.** A field has a default that is worked out for each object, and one list for several fields would have to be worked out once and handed around. Nobody asked for it.
+
+**Once.** `xs[next()] += 1` calls `next()` once. The tree holds the long form, with a node in place of each index on the right that stands for "what the index on the left gave" (`AgainExpr`). So the compiler, the check and the second interpreter get the arithmetic, its errors and its fast paths without a case of their own, and the bytecode of `x += 1` is that of `x = x + 1`.
+
+**An old fault, found by the new statement.** `g[1] = g[1] + g` adds a list to one of its own items. The old value is held by nothing but the place, so the engine added to it where it was, and the list `g` that was being added held that very value: the result contained itself. 8.0.0 gives the same wrong result for the long form. The second interpreter found it once the generated programs had `+=` in them, which writes such lines more often than people do. What is added is now looked through for the old value first. It has to be walked to be added anyway.
+
+**Cold code.** The first version was 25 KB larger than 8.0.0. The largest single part was the function that reads the names in brackets, compiled for speed. Code that runs once or hardly ever is marked `CUFF_COLD` and compiled for size: with the table of the libraries and the printers of `--ast` and `--bytecode` marked too, next to nothing was left of the growth. Two attempts failed.
+The functions that register a library contain the library's own functions, and became larger. And marking the one that reads the command line made programs that build lists half as fast: GCC takes what is called only from cold code for cold as well, and everything is called from there. The mark belongs on leaves.
+
+**The IDE: a window that came back black.** Windows throws the picture of a minimised window away. When the window comes back, it is black until each of its widgets has drawn itself again, and the system fades it in over that time. On an idle computer that is some 30 milliseconds of black, on a busy one it can be seen well. Nothing in the IDE was slow. The window is made invisible while it is minimised, and shown
+when Windows says that nothing is left to draw. The first attempt showed it when Tk had nothing left to do. That is earlier than it seems, and made it worse: 50 milliseconds of a completely black window. Only a program that looked at the real screen every few milliseconds told the two apart. A style that lets the system draw all widgets at once (`WS_EX_COMPOSITED`) made Tk hang.
+
+**The IDE: no cursor, whatever is clicked.** A window can be the active one while no window has the keyboard, for example when it was minimised and is brought back without being activated, as by showing the desktop twice. Tk then takes its program for one in the background. It remembers the widget that was clicked and gives it nothing, and Windows sends no message, since the window is active already. Minimising it once
+more helped. The IDE asks for the keyboard when it is clicked in this state, and looks for the state itself.
+
+**The IDE: the list of problems** was a table, which cannot break a line. It is a text, where that and copying come for free.
+
+**How it was checked.** The second interpreter and the generators of random programs learned both statements; three rules broken on purpose in the engine were noticed. At first one was not, the index that is worked out once, because the generated indexes had no effects; they call functions now. 36,000 random changes of places deep in lists, maps and objects were compared with the same change written out by hand
+with a variable for every step.

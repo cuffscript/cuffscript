@@ -12,7 +12,7 @@ class Robot do:
     end
 
     func move(number steps) do:
-        self.y = self.y + steps
+        self.y += steps
         add f"moved {steps}" to self.log
     end
 
@@ -47,7 +47,7 @@ end
 note: the object's fields come before the outer variables of the same name
 number y = 1000
 with wall_e do:
-    y = y + 7
+    y += 7
     print(y, .y)
     print(name)
 end

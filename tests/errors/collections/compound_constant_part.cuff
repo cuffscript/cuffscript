@@ -1,0 +1,4 @@
+note: E4-003
+constant list ROWS = [[1], [2]]
+list row = ROWS[2]
+row[1] += 5

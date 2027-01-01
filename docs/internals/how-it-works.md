@@ -75,7 +75,7 @@ Destroying a deeply nested value does not nest in C++: a container takes apart w
 
 `loop repeat` computes its two ends and its step once and counts from the one end to the other, upward or downward, both ends included. `loop while` evaluates its condition before every round.
 
-`loop each` walks what the collection holds when it begins: a copy of the list's items, the keys the map has, the text's characters. That is why adding to a list inside the loop does not lengthen it, and why a map key that was removed is still visited. The keys of a map with more than a few are read from the map itself, which hands the loop a copy of them just before the first key is added or removed, so a loop that finds what it looks for and stops has not paid for the rest. Each round checks the element against the loop variable's type and binds the loop variable in the scope the loop is in.
+`loop each` walks what the collection holds when it begins: a copy of the list's items, the keys the map has, the text's characters. That is why adding to a list inside the loop does not lengthen it, and why a map key that was removed is still visited. The keys of a map with more than a few are read from the map itself, which hands the loop a copy of them just before the first key is added or removed, so a loop that finds what it looks for and stops has not paid for the rest. With names in brackets the values are copied at the start as well. Each round checks the element against the loop variable's type and binds the loop variable in the scope the loop is in.
 
 ## Errors
 

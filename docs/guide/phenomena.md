@@ -160,7 +160,7 @@ print(first)
 
 number count = 5
 func bump(number x) do:
-    x = x + 1
+    x += 1
     return x
 end
 print(bump(count), count)
@@ -397,13 +397,13 @@ number depth = 0
 
 func plain() do:
     global depth
-    depth = depth + 1
+    depth += 1
     plain()
 end
 
 func busy() do:
     global depth
-    depth = depth + 1
+    depth += 1
     list seen = [depth, "padding", [1, 2, 3]]
     loop each any item in seen do:
         if item is depth do:

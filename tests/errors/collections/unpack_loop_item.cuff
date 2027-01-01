@@ -1,0 +1,5 @@
+note: E4-025
+any rows = [[1, 2], [3]]
+loop each [number a, number b] in rows do:
+    print(a, b)
+end

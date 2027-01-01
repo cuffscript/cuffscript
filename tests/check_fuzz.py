@@ -150,6 +150,9 @@ class Maker:
         fit = [n for n, t in self.names.items() if t in types or self.rng.random() < self.slip]
         return self.rng.choice(fit) if fit else None
 
+    def sign(self, want):
+        return self.rng.choice(["=", "=", "+=", {"number": "*=", "any": "-="}.get(want, "+=")])
+
     def statement(self, number):
         r = self.rng
         k = r.randrange(16)
@@ -158,26 +161,32 @@ class Maker:
             constant = r.random() < 0.15
             if constant != (r.random() < self.slip):
                 name = name.upper()
-            line = "%s%s %s = %s" % ("constant " if constant else "", want, name, self.value(want))
+            if r.random() < 0.2:
+                other, wants = ("W%d" if constant else "w%d") % number, r.choice(TYPES)
+                value = "[%s, %s]" % (self.value(want), self.value(wants)) if r.random() < 0.8 else self.value("list")
+                line = "%s[%s %s, %s %s] = %s" % ("constant " if constant else "", want, name, wants, other, value)
+                self.names[other] = wants
+            else:
+                line = "%s%s %s = %s" % ("constant " if constant else "", want, name, self.value(want))
             self.names[name] = want
             return line
         if k < 7:
             name = self.variable(*TYPES)
             if name and (not name.isupper() or r.random() < self.slip):
-                return "%s = %s" % (name, self.value(self.names[name]))
+                return "%s %s %s" % (name, self.sign(self.names[name]), self.value(self.names[name]))
         if k == 7:
             name = self.variable("list")
             if name:
-                return "%s[1] = %s" % (name, self.value("any"))
+                return "%s[%s] %s %s" % (name, r.choice(["1", "1", self.value("number")]), self.sign("any"), self.value("any"))
         if k == 8:
             name = self.variable("map")
             if name:
-                return "%s[%s] = %s" % (name, self.value("str"), self.value("any"))
+                return "%s[%s] %s %s" % (name, self.value("str"), self.sign("any"), self.value("any"))
         if k == 9:
             name = "self" if self.method_of and r.random() < 0.7 else self.variable("Animal", "Dog")
             if name and (name != "self" or "Animal" in self.method_of or r.random() < self.slip):
                 field, want = r.choice([("name", "str"), ("legs", "number"), ("tags", "list"), ("extra", "any"), ("legs", "number")])
-                return "%s.%s = %s" % (name, field, self.value(want))
+                return "%s.%s %s %s" % (name, field, self.sign(want), self.value(want))
         if k == 10:
             name = self.variable("list")
             if name:
@@ -189,11 +198,14 @@ class Maker:
         if k == 12:
             step = r.choice(["", "", " by 1", " by -1", " by " + self.value("number")])
             return "loop repeat %s i%d = %s ~ %s%s do: %s end" % (r.choice(["number", "any"]), number, r.choice(["1", "2"]), self.value("number"), step, r.choice(["", "stop", "skip"]))
+        if k == 13 and r.random() < 0.3:
+            value = r.choice([self.value("map"), self.value("list|map|str"), "[[%s, %s]]" % (self.value("any"), self.value("any"))])
+            return "loop each [%s e%d, any f%d] in %s do: %s end" % (r.choice(["any", "str", r.choice(TYPES)]), number, number, value, r.choice(["", "print(f%d)" % number]))
         if k == 13:
             return "loop each any e%d in %s do: %s end" % (number, self.value("list|map|str"), r.choice(["", "print(e%d)" % number]))
         if k == 14:
             body = r.choice(["print(%s)" % r.choice(["legs", "count_legs()", ".name", "say(\"w\")", self.value("any")]),
-                             "%slegs = %s" % (r.choice(["", "."]), self.value("number")), "%sextra = %s" % (r.choice(["", "."]), self.value("any")),
+                             "%slegs %s %s" % (r.choice(["", "."]), self.sign("number"), self.value("number")), "%sextra = %s" % (r.choice(["", "."]), self.value("any")),
                              "add %s to tags" % self.value("any"), "tags[1] = %s" % self.value("any")])
             return "with %s do: %s end" % (self.value("Animal"), body)
         return "print(%s)" % ", ".join(self.value("any") for _ in range(r.randrange(3)))

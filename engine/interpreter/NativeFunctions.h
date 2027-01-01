@@ -353,7 +353,7 @@ namespace cuff
 #if defined(CUFF_EXCLUDE_DLC_CONVERT)
 #error "DLC:convert cannot be left out: its functions (to_str, to_number, ...) are also built-ins of every program"
 #endif
-    inline const std::vector<DLCEntry> &dlcTable()
+    CUFF_COLD inline const std::vector<DLCEntry> &dlcTable()
     {
         static const std::vector<DLCEntry> table = {
 #ifndef CUFF_EXCLUDE_DLC_MATH

@@ -153,7 +153,7 @@ use DLC:string
 file_write("scores.txt", "ana 31\nben 27\n")
 number row = 0
 loop each str line in file_readlines("scores.txt") do:
-    row = row + 1
+    row += 1
     print(row, str_upper(line))
 end
 file_remove("scores.txt")

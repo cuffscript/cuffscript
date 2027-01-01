@@ -126,6 +126,12 @@ add copy(SHARED[3]) to loose[1]
 loose[1][1].grow(2)
 SHARED[1][1].grow(2) or_else as Error e do: add e to loose end
 loop repeat number i = length(loose) ~ 1 by -2 do: remove at i from loose end
+loop each [str name_of, any held_by] in {"a key of some length": whole, "another key of some length": loose} do:
+    [any one, list parts, str label] = [held_by, [name_of], name_of]
+    label += name_of
+    parts += [label]
+    loose += [one, parts]
+end
 )";
 
     std::string errorOf(const Engine::Outcome &outcome) { return outcome.success ? "" : "error: " + outcome.error; }

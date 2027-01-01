@@ -1,0 +1,36 @@
+3 9 w [1, [2]] empty 1
+2 9
+[1, 5] [[1, 5], 2] 2
+3 ["a", ["b"]]
+E4-003
+E4-003
+E4-020 cannot assign a str value to number variable 'second'
+empty empty
+0 empty
+E4-025 [one, other] takes a list of 2 items, got one of 1
+E4-025 [one, other] takes a list of 2 items, got one of 3
+E4-005 [one, other] takes a list of 2 items, got a number
+E4-005 [one, other] takes a list of 2 items, got a str
+E4-005 [one, other] takes a list of 2 items, got empty
+E4-005 [one, other] takes a list of 2 items, got a map
+ann 30
+bob 50
+bob 50
+1
+2
+E4-001 undefined variable 'never'
+tea 3
+milk 1
+salt 0
+{"tea": 6, "salt": 0, "sugar": 9, "milk": 2}
+820 40 empty
+[2, 12, 12]
+7 8 23
+8 [7, 8, 9]
+7
+E4-025 113 [a, b] takes a list of 2 items, got one of 1
+E4-020 113 cannot assign a str value to number variable 'b'
+E4-005 'loop each' with names in brackets needs a list or a map, got str
+E4-005 'loop each' with names in brackets needs a list or a map, got number
+E4-025 [a, b, c] does not fit a map, which gives a key and a value
+done [1, 2]

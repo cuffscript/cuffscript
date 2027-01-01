@@ -20,6 +20,7 @@ from .find import FindMixin
 from .hints import HintMixin
 from .menus import MenuMixin
 from .outline import OutlineMixin
+from .problem_list import ProblemListMixin
 from .problems import ProblemsMixin
 from .runner import RunnerMixin
 from .search import SearchMixin
@@ -27,6 +28,7 @@ from .sidebar import SidebarMixin
 from .terminal import TerminalMixin
 from .theme import ThemeMixin
 from .typing_helpers import TypingMixin
+from .window import WindowMixin
 
 
 def _active(name):
@@ -40,6 +42,7 @@ def _active(name):
 
 
 class CuffScriptIDE(
+    WindowMixin,
     EngineMixin,
     MenuMixin,
     ThemeMixin,
@@ -48,6 +51,7 @@ class CuffScriptIDE(
     SearchMixin,
     OutlineMixin,
     ProblemsMixin,
+    ProblemListMixin,
     DocumentsMixin,
     EditorMixin,
     TypingMixin,
@@ -75,6 +79,7 @@ class CuffScriptIDE(
         self.root = root
         self.base_dir = Path(__file__).resolve().parent.parent  # the folder of ide.py, or the one it is unpacked to
         self.version = self.read_version()
+        self._init_window()
         self._init_engine()
         self._init_theme()
         self._init_sidebar()
@@ -82,6 +87,7 @@ class CuffScriptIDE(
         self._init_search()
         self._init_outline()
         self._init_problems()
+        self._init_problem_list()
         self._init_documents()
         self._init_editor()
         self._init_find()
@@ -205,7 +211,7 @@ class CuffScriptIDE(
                     pass
         for job in (
             self.highlight_job, self.poll_job, self.search_job, self.search_poll_job, self.problem_job,
-            self.problem_poll_job, self.problem_tip_job, self.find_job,
+            self.problem_poll_job, self.problem_tip_job, self.find_job, self.keyboard_job, self.tree_job,
         ):
             if job is not None:
                 try:

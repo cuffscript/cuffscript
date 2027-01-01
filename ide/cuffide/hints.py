@@ -122,7 +122,7 @@ class HintMixin:
             return set()
         source = self.editor.get("1.0", "end-1c")
         declared = re.findall(
-            r"(?<![\w.])([A-Za-z_]\w*)[ \t]+" + re.escape(receiver) + r"(?![\w])[ \t]*(?:=(?!=)|,|\)|\n|in\b|do\b)", source
+            r"(?<![\w.])([A-Za-z_]\w*)[ \t]+" + re.escape(receiver) + r"(?![\w])[ \t]*(?:=(?!=)|,|\)|\]|\n|in\b|do\b)", source
         )
         return {name for name in declared if name in classes or name in TYPE_NAMES}
 

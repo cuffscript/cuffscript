@@ -36,6 +36,8 @@ measurements and the alternatives that were tried.
 
 ### Operators and statements
 
+- **Names in brackets are declarations,** each with its type, so a list is taken apart in words that are known already: `[number a, number b] = f()`. The brackets take the place of one variable wherever a list or a loop gives the value, and always make new names. The count has to fit, since a list that is longer than expected is most often a mistake. [103]
+- **`place += value` is `place = place + (value)` with the place looked up once.** It brings no rule of its own: types, errors and sharing are those of the long form. `++` would be a second way to write `+= 1`, and `%=` and `**=` are rare enough to be written out. [103]
 - **A step says which way a range counts.** Without one, `3 ~ 1` counts down, which is pleasant for a countdown and a trap for `1 ~ length(xs)`. A step that also decides the direction leaves the short form as it was and gives the other case a form that can be empty. [102]
 - **`is` compares, `matches` tests a pattern, `=` stores.** Each has one meaning. In 3.x `is` became a pattern test depending on what the text held.
   There is no `==`, since two spellings of one operator only raise the question of which is right. [44, 54]
@@ -139,7 +141,8 @@ measurements and the alternatives that were tried.
   replacement) is stopped as it reaches the limit, not measured once it is whole. `print` cuts a display short where `to_str` raises,
   since what `print` writes is no value of the program. A message quotes 100 characters of a value, so it does not grow with the data. [90]
 - **`x = x + more` adds in place when nothing else holds the value,** a `str` or a list, whatever place `x` is. No other holder can see it, and a loop that
-  builds one costs its pieces and not their copies. A variable on the left that is not itself overwritten is such a holder. In `x = x + a + b` the parts are joined first, and checked as they come. [80, 82, 90, 98, 99]
+  builds one costs its pieces and not their copies. A variable on the left that is not itself overwritten is such a holder. In `x = x + a + b` the parts are joined first, and checked as they come.
+  A list that is added and holds the place itself (`g[1] = g[1] + g`) keeps the old value, so there a new list is made. [80, 82, 90, 98, 99, 103]
 - **An error from a library function is offered to the handlers where the function was called,** not in the loop of the machine:
   unwinding a frame as large as the loop's is most of what an error costs. [90]
 - **Text from outside is hashed with a key** drawn once per process, so that a file cannot carry keys that all collide. [85]

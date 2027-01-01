@@ -31,7 +31,7 @@ class Inventory do:
     func total_value() do:
         number sum = 0
         loop each Item item in self.items do:
-            sum = sum + item.total()
+            sum += item.total()
         end
         return sum
     end
@@ -54,7 +54,7 @@ print(shop.total_value())
 
 Item apples = shop.find_item("apple")
 print(apples)
-apples.quantity = apples.quantity - 4
+apples.quantity -= 4
 print(apples, shop.total_value())
 
 if shop.find_item("kiwi") is empty do:

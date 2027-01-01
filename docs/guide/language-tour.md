@@ -125,7 +125,7 @@ end
 
 number n = 1
 loop while n < 20 do:
-    n = n * 3
+    n *= 3
 end
 print(n)
 ```
@@ -155,6 +155,24 @@ red
 blue
 ```
 
+Names in brackets take each element apart: a list in a list into its items, and over a map the key and its value.
+
+```cuff
+loop each [str name, number score] in [["Ann", 90], ["Bob", 72]] do:
+    print(name, score)
+end
+loop each [str item, number count] in {"tea": 3, "milk": 0} do:
+    print(item, count)
+end
+```
+
+```output
+Ann 90
+Bob 72
+tea 3
+milk 0
+```
+
 ## Lists and maps
 
 ```cuff
@@ -166,16 +184,17 @@ print(items)
 
 map stock = {"apples": 3}
 stock["pears"] = 5
+stock["apples"] += 1
 print(stock["pears"], stock)
 ```
 
 ```output
 [11, 30]
-5 {"apples": 3, "pears": 5}
+5 {"apples": 4, "pears": 5}
 ```
 
 `remove at 2 from items` takes out the element at position 2; `remove 30 from items` would take out the first element equal to `30` instead. Lists and maps are shared, not copied: if two names refer to the same list, a change through one shows through the
-other; `copy(items)` makes an independent list. Assignment, `add` and `remove` work on anything that holds a value, however deep: `add 5 to grid[1]` appends to the inner list, and `grid[2][3] = 0` changes one item. The [list](../reference/dlc/list.md) and [map](../reference/dlc/map.md) libraries add sorting, joining, keys
+other; `copy(items)` makes an independent list. Assignment, `add` and `remove` work on anything that holds a value, however deep: `add 5 to grid[1]` appends to the inner list, and `grid[2][3] = 0` changes one item. `+=`, `-=`, `*=` and `/=` change what is there. The [list](../reference/dlc/list.md) and [map](../reference/dlc/map.md) libraries add sorting, joining, keys
 and more.
 
 ## Functions
@@ -202,6 +221,21 @@ print(sum(2, 3))
 the call, and may have a default (`str greeting = "Hello"`). Functions can call themselves, and a function may be called above the line that declares it. A short function fits on one line: `func twice(number x) do: return x * 2 end`. There are no
 closures: a function does not see your global variables unless it asks, with `global x`.
 
+To give back several values, return a list. Names in brackets declare a variable for each of its items:
+
+```cuff
+func list divide(number a, number b) do:
+    return [(a - a % b) / b, a % b]
+end
+
+[number whole, number rest] = divide(17, 5)
+print(whole, rest)
+```
+
+```output
+3 2
+```
+
 ### Global variables and functions
 
 A function sees only its own variables and its parameters. To use or change a variable of the main program, name it with `global` first:
@@ -211,7 +245,7 @@ number counter = 0
 
 func bump() do:
     global counter
-    counter = counter + 1
+    counter += 1
 end
 
 bump()
@@ -377,7 +411,7 @@ class Counter do:
     number count = 0
 
     func bump() do:
-        self.count = self.count + 1
+        self.count += 1
     end
 end
 

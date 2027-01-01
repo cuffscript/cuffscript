@@ -380,7 +380,7 @@ stop
 print("abc"[1.5])
 ```
 
-**E4-025.** The argument has the right type, but a value the function cannot use: text that is not a number, a negative square root, an empty list where the function needs one element, and so on. A `loop repeat` with a step of `0` is one too. An operator raises it when its result is [too large for a number](language.md#42-arithmetic). The message says which. Check the value first, or recover with `or_else`.
+**E4-025.** The argument has the right type, but a value the function cannot use: text that is not a number, a negative square root, an empty list where the function needs one element, and so on. A `loop repeat` with a step of `0` is one too, and so is a list that has more or fewer items than there are [names in brackets](language.md#34-several-variables-from-one-list). An operator raises it when its result is [too large for a number](language.md#42-arithmetic). The message says which. Check the value first, or recover with `or_else`.
 
 ```cuff error E4-025
 print(to_number("abc"))
@@ -524,7 +524,7 @@ class Counter do:
     number n = 0
 
     pure func bump() do:
-        self.n = self.n + 1
+        self.n += 1
     end
 end
 Counter().bump()
@@ -620,7 +620,7 @@ func average(list xs) do:
     assert(length(xs) > 0, "average() of no numbers")
     number sum = 0
     loop each number x in xs do:
-        sum = sum + x
+        sum += x
     end
     return sum / length(xs)
 end

@@ -101,8 +101,8 @@ Dana
 ```cuff
 use DLC:list, DLC:map
 map votes = {"tea": 4, "milk": 1, "juice": 7, "water": 4}
-loop each list entry in map_entries(votes).reverse().sort_by(2).reverse() do:
-    print(entry[1], entry[2])
+loop each [str drink, number count] in map_entries(votes).reverse().sort_by(2).reverse() do:
+    print(drink, count)
 end
 ```
 

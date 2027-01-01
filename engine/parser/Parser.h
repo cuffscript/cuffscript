@@ -177,6 +177,29 @@ namespace cuff
                                   "name a field of it: self.name");
             return place;
         }
+
+        // The expression that reads a place, as it would be written. What its indexes give is known by then.
+        static std::unique_ptr<Expr> valueOf(const Place &place)
+        {
+            std::unique_ptr<Expr> e;
+            if (place.root == Place::Root::Self)
+                e = std::make_unique<Expr>(ExprKind::Self, SelfExpr(place.loc));
+            else if (place.root == Place::Root::With)
+                e = std::make_unique<Expr>(ExprKind::Member, MemberAccess(nullptr, place.name, place.loc));
+            else
+            {
+                IdentifierExpr id(place.name, place.loc);
+                id.inWith = place.inWith;
+                e = std::make_unique<Expr>(ExprKind::Identifier, std::move(id));
+            }
+            for (const PlaceStep &s : place.steps)
+                if (s.isIndex)
+                    e = std::make_unique<Expr>(ExprKind::IndexAccess,
+                                               IndexAccess(std::move(e), std::make_unique<Expr>(ExprKind::Again, AgainExpr(*s.index, startOf(*s.index))), s.loc));
+                else
+                    e = std::make_unique<Expr>(ExprKind::Member, MemberAccess(std::move(e), s.name, s.loc));
+            return e;
+        }
     };
 
     class DeclarationParser
@@ -190,7 +213,25 @@ namespace cuff
                    (TypeParser::atType(p) && p.peek(1).is(TokenType::IDENTIFIER) && p.peek(2).is(TokenType::ASSIGN));
         }
 
-        // Whether the statement is an assignment: a place followed by `=` somewhere before the end of the statement.
+        // Whether the statement starts with names in brackets and `=`: `[number a, number b] = pair`.
+        static bool atUnpacking(const ParserCore &p)
+        {
+            if (!p.check(TokenType::LBRACKET))
+                return false;
+            int depth = 0;
+            for (int i = 0;; ++i)
+            {
+                const Token &t = p.peek(i);
+                if (t.is(TokenType::LBRACKET))
+                    ++depth;
+                else if (t.is(TokenType::RBRACKET) && --depth == 0)
+                    return p.peek(i + 1).is(TokenType::ASSIGN);
+                else if (t.is(TokenType::EOF_TOKEN))
+                    return false;
+            }
+        }
+
+        // Whether the statement is an assignment: a place followed by `=`, or by `+=` and the like, before its end.
         static bool atAssignment(const ParserCore &p)
         {
             if (!(p.check(TokenType::IDENTIFIER) || p.check(TokenType::SELF) || p.check(TokenType::DOT)))
@@ -211,6 +252,10 @@ namespace cuff
                     --depth;
                     break;
                 case TokenType::ASSIGN:
+                case TokenType::PLUS_ASSIGN:
+                case TokenType::MINUS_ASSIGN:
+                case TokenType::STAR_ASSIGN:
+                case TokenType::SLASH_ASSIGN:
                     if (depth == 0)
                         return true;
                     break;
@@ -229,31 +274,63 @@ namespace cuff
 
         // `[constant] TYPE NAME = expression`. Also used for the fields of a class (which are not variables, so their
         // names are not recorded as declared).
-        static std::unique_ptr<Stmt> parseDeclaration(ParserCore &p, bool isField = false)
+        static std::unique_ptr<Stmt> parseDeclaration(ParserCore &p)
         {
             SourceLocation loc = p.current().location;
 
-            bool isConst = false;
-            if (p.match(TokenType::CONSTANT))
-                isConst = true;
-
-            TypeSpec type = parseDeclaredType(p);
-            const Token nameTok = p.consumeName("expected a name after the type in a declaration");
-            if (!isField)
-                p.declareName(nameTok);
-            p.consume(TokenType::ASSIGN, "expected '=' and a value after the name in a declaration");
-            auto value = ExpressionParser::parse(p);
+            const bool isConst = p.match(TokenType::CONSTANT);
+            if (p.check(TokenType::LBRACKET))
+                return parseUnpacking(p, loc, isConst);
 
             DeclarationStmt decl;
-            decl.type = std::move(type);
-            decl.name = nameTok.value;
-            decl.nameId = internName(decl.name);
-            decl.isConstant = isConst;
-            decl.value = std::move(value);
             decl.loc = loc;
-            decl.nameLoc = nameTok.location;
-
+            decl.isConstant = isConst;
+            decl.type = parseDeclaredType(p);
+            takeName(p, decl, "expected a name after the type in a declaration");
+            p.consume(TokenType::ASSIGN, "expected '=' and a value after the name in a declaration");
+            decl.value = ExpressionParser::parse(p);
             return std::make_unique<Stmt>(StmtKind::Declaration, std::move(decl));
+        }
+
+        static void takeName(ParserCore &p, DeclarationStmt &decl, const char *expected)
+        {
+            const Token name = p.consumeName(expected);
+            p.declareName(name);
+            decl.name = name.value;
+            decl.nameId = internName(decl.name);
+            decl.nameLoc = name.location;
+        }
+
+        // `[TYPE NAME, ...] = expression`, from the bracket on.
+        CUFF_COLD static std::unique_ptr<Stmt> parseUnpacking(ParserCore &p, const SourceLocation &loc, bool isConst)
+        {
+            UnpackStmt unpack;
+            unpack.loc = loc;
+            unpack.names = parseNames(p, isConst);
+            p.consume(TokenType::ASSIGN, "expected '=' and a list after the names in brackets");
+            unpack.value = ExpressionParser::parse(p);
+            return std::make_unique<Stmt>(StmtKind::Unpack, std::move(unpack));
+        }
+
+        // `[TYPE NAME, ...]`: a variable for each item of a list.
+        CUFF_COLD static std::vector<DeclarationStmt> parseNames(ParserCore &p, bool isConst)
+        {
+            std::vector<DeclarationStmt> names;
+            p.consume(TokenType::LBRACKET, "expected '['");
+            do
+            {
+                if (!names.empty() && p.check(TokenType::RBRACKET)) // after a comma, as in a list
+                    break;
+                const Token typeTok = p.current();
+                DeclarationStmt &d = names.emplace_back();
+                d.loc = typeTok.location;
+                d.isConstant = isConst;
+                d.type = parseDeclaredType(p);
+                requireName(p, typeTok, "any " + typeTok.value);
+                takeName(p, d, "expected a name after the type");
+            } while (p.match(TokenType::COMMA));
+            p.consumeClosing(TokenType::RBRACKET, "expected ']' after the names");
+            return names;
         }
 
         // The type of a declaration, a parameter, a loop variable or the error of a handler.
@@ -307,13 +384,28 @@ namespace cuff
         {
             SourceLocation loc = p.current().location;
 
-            Place place = PlaceParser::parse(p, "assign to", "an assignment");
-            p.consume(TokenType::ASSIGN, "expected '=' in an assignment");
-
             AssignStmt assign;
-            assign.target = std::move(place);
-            assign.value = ExpressionParser::parse(p);
+            assign.target = PlaceParser::parse(p, "assign to", "an assignment");
             assign.loc = loc;
+
+            const Token &sign = p.current();
+            const SourceLocation signLoc = sign.location;
+            BinOp op = BinOp::Add;
+            switch (sign.type)
+            {
+            case TokenType::PLUS_ASSIGN: break;
+            case TokenType::MINUS_ASSIGN: op = BinOp::Sub; break;
+            case TokenType::STAR_ASSIGN: op = BinOp::Mul; break;
+            case TokenType::SLASH_ASSIGN: op = BinOp::Div; break;
+            default:
+                p.consume(TokenType::ASSIGN, "expected '=' in an assignment");
+                assign.value = ExpressionParser::parse(p);
+                return std::make_unique<Stmt>(StmtKind::Assign, std::move(assign));
+            }
+            p.advance();
+            assign.compound = true;
+            assign.value = ExpressionParser::parse(p);
+            assign.value = ExpressionParser::binary(op, PlaceParser::valueOf(assign.target), std::move(assign.value), signLoc);
             return std::make_unique<Stmt>(StmtKind::Assign, std::move(assign));
         }
 
@@ -684,10 +776,16 @@ namespace cuff
         }
 
     private:
-        // `TYPE NAME`: the loop variable is declared by the loop, in the same words as any other variable.
+        // `TYPE NAME`, or `[TYPE NAME, ...]` for each item in pieces: a loop declares in the same words as anything else.
         static void parseVariable(ParserCore &p, LoopStmt &loop)
         {
             const Token typeTok = p.current();
+            if (loop.kind == LoopStmt::LoopKind::Each && typeTok.is(TokenType::LBRACKET))
+            {
+                loop.varType.loc = typeTok.location;
+                loop.names = DeclarationParser::parseNames(p, false);
+                return;
+            }
             loop.varType = DeclarationParser::parseDeclaredType(p);
             DeclarationParser::requireName(p, typeTok, loop.kind == LoopStmt::LoopKind::Repeat ? "loop repeat number i = 1 ~ 3 do:" : "loop each str item in items do:");
             const Token var = p.consumeName("expected the name of the loop variable after its type");
@@ -999,6 +1097,8 @@ namespace cuff
                 return DeclarationParser::parseDeclaration(p);
             if (DeclarationParser::atAssignment(p))
                 return DeclarationParser::parseAssign(p);
+            if (DeclarationParser::atUnpacking(p))
+                return DeclarationParser::parseUnpacking(p, tok.location, false);
 
             auto expr = ExpressionParser::parse(p);
             return std::make_unique<Stmt>(StmtKind::ExprStmt, ExprStmt(std::move(expr), tok.location));

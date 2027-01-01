@@ -1,0 +1,28 @@
+6
+1
+abc xabc
+[1, 2, 3] [1, 2, 4]
+[11, 2, 33]
+{"a": 2, "deep": [[1, -3], {"k": "v!"}]}
+[[1, 2, 5], [103, 4]] ["row", "column", "value", "row", "value"]
+[0, 5, 0] 3
+6
+2 12 {"in": 12} [5, 7]
+6 [4, 7] -3 {"in": 24}
+33
+1 32 [4, 7.5]
+E4-005 cannot add str and number
+E4-008 index 3 is out of range (length 2)
+E4-009 key "none" does not exist in this map
+E4-006 division by zero
+E4-025 '*' result is too large to represent
+[1, "two"] 7 2
+E4-005 108
+1
+E4-003 cannot change this list: it belongs to a constant, which is read-only under every name
+[[1]]
+[[[], "x"], "x"]
+[[[1, [1]]]]
+500250
+E4-005 cannot add str and number
+123456789012345678901234567890 [3465, 2845, 3145]

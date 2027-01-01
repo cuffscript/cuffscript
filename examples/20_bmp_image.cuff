@@ -34,7 +34,7 @@ loop repeat number y = height ~ 1 do:
         add rgb[2] to row
         add rgb[1] to row
     end
-    image = image + pack_encode(row_format, row)
+    image += pack_encode(row_format, row)
 end
 
 note: the file header (the signature "BM", the file size, four reserved bytes, where the pixels start),
@@ -43,8 +43,8 @@ list file_header = ["bytes2", "u32le", "pad4", "u32le"]
 list info_header = ["u32le", "i32le", "i32le", "u16le", "u16le", "u32le", "u32le", "i32le", "i32le", "u32le", "u32le"]
 number offset = pack_size(file_header) + pack_size(info_header)
 str bmp = pack_encode(file_header, ["BM", offset + pack_length(image), offset])
-bmp = bmp + pack_encode(info_header, [40, width, height, 1, 24, 0, pack_length(image), 2835, 2835, 0, 0])
-bmp = bmp + image
+bmp += pack_encode(info_header, [40, width, height, 1, 24, 0, pack_length(image), 2835, 2835, 0, 0])
+bmp += image
 print(row_size, offset, pack_length(bmp))
 print(file_write(path, bmp), file_size(path))
 

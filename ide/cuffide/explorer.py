@@ -19,7 +19,9 @@ class ExplorerMixin:
     def _init_explorer(self):
         self.folder = None
         self.tree_paths = {}
+        self.tree_listed = {}  # what each folder that was read held then
         self.tree_refreshed = 0.0
+        self.tree_job = None
 
     def _make_icons(self):
         def draw(shapes):
@@ -86,7 +88,8 @@ class ExplorerMixin:
 
     def populate_tree(self, item, expanded=frozenset()):
         self.tree.delete(*self.tree.get_children(item))
-        for child in self.list_directory(self.tree_paths[item]):
+        self.tree_listed[item] = self.list_directory(self.tree_paths[item])
+        for child in self.tree_listed[item]:
             is_dir = is_directory(child)
             child_item = self.tree.insert(
                 item, tk.END, text=child.name, image=self._icon_for(child, is_dir)
@@ -111,6 +114,7 @@ class ExplorerMixin:
         self.tree_refreshed = time.monotonic()
         self.tree.delete(*self.tree.get_children())
         self.tree_paths.clear()
+        self.tree_listed.clear()
         if self.folder is not None and not is_directory(self.folder):
             self.folder = None
         if self.folder is None:
@@ -203,13 +207,22 @@ class ExplorerMixin:
 
     def on_root_focus_in(self, event):
         # Files change outside the IDE (the terminal, a file manager); catch up when the window
-        # comes back to the front, at most once a second.
+        # comes back to the front, at most once a second. The window is drawn first.
         if (
             event.widget is self.root
-            and self.folder is not None
-            and self.sidebar_visible
-            and getattr(self, "side_panel", "explorer") == "explorer"
+            and self.tree_job is None
             and time.monotonic() - self.tree_refreshed > 1.0
+        ):
+            self.tree_job = self.root.after(200, self._catch_up_tree)
+
+    def _catch_up_tree(self):
+        self.tree_job = None
+        if self.folder is None or not self.sidebar_visible or self.side_panel != "explorer":
+            return
+        self.tree_refreshed = time.monotonic()
+        if not is_directory(self.folder) or any(
+            self.tree.exists(item) and self.list_directory(self.tree_paths[item]) != listed
+            for item, listed in self.tree_listed.items()
         ):
             self.refresh_tree()
 

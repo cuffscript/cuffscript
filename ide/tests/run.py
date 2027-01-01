@@ -2,7 +2,8 @@
 """Drives the IDE's own window class for the faults that only show in a running IDE: a save that fails half way, a
 program that prints without end, a window closed while a program runs, a link to a folder that is deleted, and how the
 window is divided. It also checks what typing does to the text, the hint with a call's parameters, the Insert menu, the
-outline, where a comment ends, the colours after an edit, and what is offered for a problem.
+outline, where a comment ends, the colours after an edit, what is offered for a problem, and the window that comes back
+from the taskbar.
 
     python ide/tests/run.py
 
@@ -177,6 +178,13 @@ class Editor:
                 return
             time.sleep(0.002)
 
+    def colour(self):
+        """Waits for the colours. The first letter of a new kind can take its time: its font has to be found."""
+        end = time.monotonic() + 5
+        self.turn()
+        while self.app.highlight_job is not None and time.monotonic() < end:
+            self.turn()
+
     def set(self, text):
         """The text, with the cursor at `|`."""
         editor = self.app.editor
@@ -188,7 +196,7 @@ class Editor:
         editor.edit_reset()
         editor.mark_set("insert", f"1.0+{at}c")
         editor.see("insert")  # the window is as high as the screen lets it be
-        self.turn(0.2)  # the colours, which tell a comment that began above
+        self.colour()  # which tells a comment that began above
 
     def get(self):
         editor = self.app.editor
@@ -341,6 +349,11 @@ def editing(folder):
     check([(item["name"], item["detail"], item["line"], item["end_line"]) for item in symbols]
           == [("area", "(number w, number h = (1 + 2))", 1, 6), ("z", "number", 7, 7)],
           "the outline shows parameters written over several lines, and a path does not end a function")
+    names = "[number low, str high] = f()\nconstant [list XS] = g()\n[a, b]\nloop each [str k, any v] in m do:\n    [number i] = v\nend\n"
+    symbols = program.outline_symbols(names, language.scan_highlights(names))
+    check([(item["kind"], item["name"], item["detail"], item["line"], item["col"]) for item in symbols]
+          == [("variable", "low", "number", 1, 8), ("variable", "high", "str", 1, 17), ("constant", "XS", "list", 2, 15)],
+          "the outline shows every variable of a declaration with names in brackets")
     check(not window.errors, f"nothing failed on the way {window.errors or ''}")
     window.close()
 
@@ -407,6 +420,9 @@ def hints(folder):
     window.set("class A do:\n    func go(number n) do: end\n    func run() do:\n        self.go(|)\n    end\nend\n")
     app.update_hint(True)
     check(window.hint() == "A.go(<number n>)", "the hint for a method of self")
+    window.set("class A do:\n    func go(number n) do: end\nend\nfunc f(list rows) do:\n    loop each [number k, A one] in rows do: one.go(|) end\nend\n")
+    app.update_hint(True)
+    check(window.hint() == "A.go(<number n>)", "the hint for a method of a variable that is declared in brackets")
 
     window.set("print(1)\n" * 60 + "print(|)")
     editor.see("insert")
@@ -485,10 +501,10 @@ def problems(folder):
     right = colours()
     for index, text in (("2.0", "note:\n"), ("2.0", 'print("open\n'), ("1.0", "x"), ("1.0", "\U0001F600 = 1\n"), ("2.3", "\n" * 3)):
         editor.insert(index, text)
-        window.turn(0.2)
+        window.colour()
         right = right and colours()
         app.undo()
-        window.turn(0.2)
+        window.colour()
         right = right and colours()
     check(right, "after an edit and after Undo every colour is where the scan of the text has it")
 
@@ -600,6 +616,60 @@ def problems(folder):
     lost = app.problem_places()
     app.check_problems()
     check(not lost and [place[:2] for place in app.problem_places()] == [("2.6", "2.10")], "a problem whose text comes back is marked again")
+
+    rows = app.problem_list
+    message = "a long message that goes on and on " * 12 + "to its end"
+    put("print(a)\nprint(b)\nprint(c)\n|", report(1, 7, 1, "E4-001", "the first"), report(2, 7, 1, "E4-002", message, "what to do"),
+        report(3, 7, 1, "E4-003", "the third"))
+    app.show_problems()
+    window.turn(0.1)
+
+    def click(index, button=1):
+        event = tk.Event()
+        rows.see(index)
+        box = rows.bbox(index)
+        event.x, event.y, event.x_root, event.y_root = box[0] + 1, box[1] + 3, 0, 0
+        (app.on_problem_click if button == 1 else app.show_problem_menu)(event)
+
+    lines = rows.count("2.0", "2.end", "displaylines")
+    lines = lines[0] if isinstance(lines, tuple) else lines
+    check(lines and lines > 1 and rows.cget("wrap") == "word", f"a long message goes on in the next line ({lines})")
+    click("2.60")
+    there = editor.index("insert")
+    app.copy_problem()
+    copied = app.root.clipboard_get()
+    name = app._display_name(app.doc)
+    check(there == "2.6" and copied == f"{message}   {name} [Ln 2, Col 7]  E4-002\nhint: what to do",
+          f"a click on a problem goes to it, and it can be copied {there}")
+    app.choose_problem(1)
+    app.choose_problem(1)
+    app.on_problem_return()
+    there = editor.index("insert")
+    rows.tag_add("sel", "1.1", "1.10")
+    click("1.5")
+    app.copy_problem()
+    check(there == "3.6" and editor.index("insert") == "3.6" and app.root.clipboard_get() == "the first",
+          "the keys choose one too, and a selection of text stays where it is and is what is copied")
+    rows.tag_remove("sel", "1.0", "end")
+    popup, tk.Menu.tk_popup = tk.Menu.tk_popup, lambda *_args: None
+    grab, tk.Menu.grab_release = tk.Menu.grab_release, lambda *_args: None
+    click("4.3", 3)
+    app.problem_menu.invoke("Copy")
+    one = app.root.clipboard_get()
+    app.problem_menu.invoke("Copy All")
+    check(one.startswith("the third") and app.root.clipboard_get().count("\n") == 3 and editor.index("insert") == "3.6",
+          "the right-click menu copies one or all, and leaves the cursor in the text alone")
+    tk.Menu.tk_popup, tk.Menu.grab_release = popup, grab
+    below = tk.Event()
+    below.x, below.y = 5, rows.winfo_height() * 3
+    before = app.problem_current
+    app.on_problem_click(below)
+    check(app.problem_current == before, "a click below the last one is a click on nothing")
+
+    app.apply_theme("dark")
+    app.apply_theme("light")
+    check(app.output.cget("insertbackground") == "#cccccc" and rows.cget("background") == "#1e1e1e",
+          "after a change of the theme the terminal has a cursor that can be seen")
     check(not window.errors, f"nothing failed on the way {window.errors or ''}")
     window.close()
 
@@ -625,6 +695,7 @@ def problems(folder):
         ("list xs = []\n" + counting, 1, "a list that begins empty"),
         ("note: " + counting + 'print("' + counting.strip() + '")\n', 0, "a comment and a text"),
         (counting.replace("1 ~", "2 ~"), 0, "a range that does not begin at 1"),
+        ("list xs = []\nxs += [1]\n" + counting, 0, "a list that something is added to"),
     ):
         check(len(fixes.advice_for(source)) == wanted, f"advice: {what}")
 
@@ -649,6 +720,73 @@ def layout(_folder):
     shorter, same = heights(680)
     check(shorter < editor and same == terminal, f"a change of the window's height goes to the editor ({shorter} and {same})")
     app.close_window()
+
+
+def coming_back(folder):
+    """The window is minimised and brought back. The messages of Windows are posted, as the taskbar does it."""
+    window = Editor(folder)
+    app, root = window.app, window.root
+    (folder / "one.cuff").write_bytes(b"")
+    app.set_folder(folder)
+    first = app.tree.get_children(app.tree.get_children()[0])
+    event = tk.Event()
+    event.widget = root
+
+    def catch_up():
+        app.tree_refreshed = 0
+        app.on_root_focus_in(event)
+        window.turn(0.3)
+        return app.tree.get_children(app.tree.get_children()[0])
+
+    same = catch_up()
+    (folder / "two.cuff").write_bytes(b"")
+    more = catch_up()
+    check(same == first and len(more) == 2, "the explorer is filled again only when the folder has changed")
+    if sys.platform != "win32":
+        return window.close()
+
+    import ctypes
+    from ctypes import wintypes
+
+    from cuffide.window import ThreadInfo
+
+    user32 = ctypes.WinDLL("user32")
+    user32.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
+    frame = int(root.wm_frame(), 16)
+
+    def in_front():
+        """As the IDE asks, but of its own thread, so that it does not matter what else is on the screen."""
+        info = ThreadInfo(size=ctypes.sizeof(ThreadInfo))
+        user32.GetGUIThreadInfo(ctypes.windll.kernel32.GetCurrentThreadId(), ctypes.byref(info))
+        return info.active == frame
+
+    def has_keyboard():
+        return bool(str(root.tk.call("focus", "-displayof", ".")))
+
+    minimise, restore, show_only = 6, 9, 4
+    looks = []
+    for command in (restore, show_only):
+        user32.ShowWindowAsync(frame, minimise)
+        window.turn(0.3)
+        looks.append((root.state(), root.attributes("-alpha")))
+        user32.ShowWindowAsync(frame, command)
+        window.turn(0.6)
+        looks.append((root.state(), root.attributes("-alpha")))
+    check(looks == [("iconic", 0.0), ("normal", 1.0)] * 2, f"a minimised window comes back when it is drawn {looks}")
+    app._window_in_front = in_front
+    if in_front():
+        window.turn(0.1)
+        user32.SetFocus(None)
+        window.turn(0.05)
+        lost = not has_keyboard()
+        app.output.event_generate("<Button-1>", x=50, y=15)
+        window.turn(0.05)
+        check(lost and str(root.focus_get()) == str(app.output), "a click gives the cursor also when the keyboard was nowhere")
+        user32.SetFocus(None)
+        window.turn(1.2)
+        check(has_keyboard(), "and without one it comes back by itself")
+    check(not window.errors, f"nothing failed on the way {window.errors or ''}")
+    window.close()
 
 
 def running(folder):
@@ -704,7 +842,7 @@ def main():
     # Tkinter only prints an error in what a key, a click or a timer calls.
     tk.Tk.report_callback_exception = lambda _root, _type, error, _trace: check(False, f"nothing fails in the window: {error!r}")
 
-    for test in (structure, saving, deleting, highlighting, editing, hints, problems, layout, running):
+    for test in (structure, saving, deleting, highlighting, editing, hints, problems, layout, coming_back, running):
         folder = Path(tempfile.mkdtemp(prefix="cuffscript_ide_test_"))
         timer = threading.Timer(LIMIT, give_up, [test.__name__])
         timer.daemon = True

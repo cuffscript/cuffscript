@@ -1,0 +1,4 @@
+note: E4-005
+any pair = {"a": 1, "b": 2}
+note: A map is taken apart by a loop only.
+[any a, any b] = pair

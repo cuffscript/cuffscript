@@ -78,7 +78,8 @@ picked and the run options last until it is closed.
 - **Problems** (**Ctrl+Shift+M**) lists what is wrong with the open files. While you type, the IDE hands the tab's text to
   `cuffc --check`, which reads the program without running it and reports the first syntax error, or every mistake that
   [the check before a run](../reference/check.md) finds; an error that happens only while a program runs shows in the terminal when you run it. Each problem is
-  underlined in the editor, the number of its line is red, and clicking it in the list goes there. A `cuffc` from before 7.0.0 only finds syntax errors.
+  underlined in the editor, the number of its line is red, and clicking it in the list goes there; so do the arrow keys and **Enter**. A long message goes on in the next line. To copy, drag over the text
+  and press **Ctrl+C**, or use the right-click menu, which copies one problem or all of them. A `cuffc` from before 7.0.0 only finds syntax errors.
   In a file without mistakes, **an advice** is marked in the same places in amber: a `loop repeat` from 1 to the length of something that may be empty, which would then
   [count down](../reference/language.md#53-loops). Nothing is said when the text tests the length above, or puts something in the list.
 

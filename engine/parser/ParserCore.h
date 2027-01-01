@@ -281,9 +281,17 @@ namespace cuff
                 return "to compare two values write `is not`";
             if (t.is(TokenType::SLASH) && peek(1).is(TokenType::SLASH))
                 return "a comment is written `note: ...`";
-            const bool arithmetic = t.is(TokenType::PLUS) || t.is(TokenType::MINUS) || t.is(TokenType::STAR) || t.is(TokenType::SLASH) || t.is(TokenType::PERCENT);
-            if (arithmetic && before && (peek(1).is(TokenType::ASSIGN) || (t.is(TokenType::PLUS) && before->is(TokenType::PLUS))))
-                return "there is no short form: write `x = x " + t.value + " 1`";
+            if (t.type >= TokenType::PLUS_ASSIGN && t.type <= TokenType::SLASH_ASSIGN)
+                return "`x " + t.value + " value` is a statement of its own, and gives no value";
+            if (before && t.is(TokenType::PLUS) && before->is(TokenType::PLUS))
+                return "to add one write `x += 1`";
+            if (before && peek(1).is(TokenType::ASSIGN))
+            {
+                if (t.is(TokenType::PLUS) || t.is(TokenType::MINUS) || t.is(TokenType::STAR) || t.is(TokenType::SLASH))
+                    return "write `" + t.value + "=` without a space in it";
+                if (t.is(TokenType::PERCENT) || t.is(TokenType::POWER))
+                    return "there is no short form for this one: write `x = x " + t.value + " value`";
+            }
             const bool afterWord = before && (before->is(TokenType::IDENTIFIER) || before->is(TokenType::FUNCTION));
             // Any keyword written where a declaration has its name: `number if = 1`, `func end() do:`, `func number end() do:`.
             const bool afterFunc = before && (before->is(TokenType::FUNCTION) || (beforeThat && beforeThat->is(TokenType::FUNCTION)));

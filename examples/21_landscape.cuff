@@ -32,10 +32,10 @@ class Mountain do:
                 number left = math_floor((x - 1) / wave)
                 number t = (x - 1) / wave - left
                 t = t * t * (3 - 2 * t)
-                self.ridge[x] = self.ridge[x] + size * (points[left + 1] * (1 - t) + points[left + 2] * t)
+                self.ridge[x] += size * (points[left + 1] * (1 - t) + points[left + 2] * t)
             end
-            wave = wave / 2
-            size = size / 2
+            wave /= 2
+            size /= 2
         end
     end
 
@@ -53,7 +53,7 @@ class Mountain do:
                 number edge = ground[middle] - tall * (1 - side) + tall * 0.07 * (side * 6 % 1)
                 self.ridge[i] = math_min(self.ridge[i], edge)
             end
-            x = x + tallest * (0.08 + 0.3 * random_float())
+            x += tallest * (0.08 + 0.3 * random_float())
         end
     end
 end
@@ -95,7 +95,7 @@ func draw(str path, number width, number height, number seed) do:
     end
     number size = pack_size(row_format) * height
     str data = pack_encode(["bytes2", "u32le", "pad4", "u32le"], ["BM", 54 + size, 54])
-    data = data + pack_encode(["u32le", "i32le", "i32le", "u16le", "u16le", "pad4", "u32le", "pad16"], [40, width, height, 1, 24, size])
+    data += pack_encode(["u32le", "i32le", "i32le", "u16le", "u16le", "pad4", "u32le", "pad16"], [40, width, height, 1, 24, size])
 
     loop repeat number y = height ~ 1 do:
         number down = math_min(1, y / height / 0.72)
@@ -125,7 +125,7 @@ func draw(str path, number width, number height, number seed) do:
             add math_min(255, math_floor(color[2] + grain[g])) to row
             add math_min(255, math_floor(color[1] + grain[g])) to row
         end
-        data = data + pack_encode(row_format, row)
+        data += pack_encode(row_format, row)
     end
 
     if !file_write(path, data) do:

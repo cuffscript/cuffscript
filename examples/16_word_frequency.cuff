@@ -12,7 +12,7 @@ print(f"{length(words)} words, {length(list_unique(words))} different")
 map counts = {}
 loop each str word in words do:
     if map_has_key(counts, word) do:
-        counts[word] = counts[word] + 1
+        counts[word] += 1
     else do:
         counts[word] = 1
     end

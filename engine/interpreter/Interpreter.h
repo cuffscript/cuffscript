@@ -2655,9 +2655,25 @@ namespace cuff
         }
 
         // `loop each`: a list gives its items, a map its keys (in insertion order) and a str its characters. The loop
-        // visits what the collection held when it started, so changing it from inside the body is safe.
+        // visits what the collection held when it started, so changing it from inside the body is safe. With names in brackets
+        // a map gives its values too, which go into a fourth register.
         CUFF_NOINLINE void eachPrepare(Reg *base, const Value &collection, const LoopStmt &loop)
         {
+            if (!loop.names.empty())
+            {
+                base[3].v.clear();
+                if (collection.isMap())
+                {
+                    if (loop.names.size() != 2)
+                        throw ValueError(namesText(loop.names) + " does not fit a map, which gives a key and a value", loop.varType.loc,
+                                         "write two names: `loop each [str key, any value] in ...`");
+                    auto values = makeRef<ValueList>();
+                    values->items = collection.asMap()->values();
+                    base[3].v = Value::makeList(std::move(values));
+                }
+                else if (!collection.isList())
+                    throw TypeError("'loop each' with names in brackets needs a list or a map, got " + typeNameOf(collection), loop.loc);
+            }
             if (collection.isList())
             {
                 auto items = makeRef<ValueList>();
@@ -2688,6 +2704,48 @@ namespace cuff
                                 "use 'loop repeat' to count through a range of numbers");
             }
             base[1].v.setNumber(0);
+        }
+
+        // `[low, high]`: names in brackets, as a message shows them.
+        static std::string namesText(const std::vector<DeclarationStmt> &names)
+        {
+            std::string text = "[";
+            for (const DeclarationStmt &d : names)
+                text += (text.size() > 1 ? ", " : "") + d.name;
+            return utf8::clip(text + "]", utf8::kQuotedChars);
+        }
+
+        [[noreturn]] CUFF_COLD static void throwNotInParts(const std::vector<DeclarationStmt> &names, const Value &v, const SourceLocation &loc)
+        {
+            const size_t count = names.size();
+            const std::string wanted = namesText(names) + " takes a list of " + std::to_string(count) + (count == 1 ? " item" : " items") + ", got ";
+            if (!v.isList())
+                throw TypeError(wanted + withArticle(v), loc);
+            throw ValueError(wanted + "one of " + std::to_string(v.asList()->items.size()), loc, "there has to be one name for each item");
+        }
+
+        // The items of the list in `from` into the registers from `to` on, one for each name. In a loop over a map, `from` holds
+        // the key, and the registers around it where the loop is and the values (eachPrepare).
+        CUFF_NOINLINE void unpack(Reg *to, Reg *from, const Instr &ins, const void *node)
+        {
+            const bool inLoop = (ins.x & bc::kEachParts) != 0;
+            if (inLoop && from[1].v.isList())
+            {
+                to[0].v.take(from[0].v);
+                to[1].v.take(from[1].v.asList()->items[static_cast<size_t>(from[-1].v.asNumber()) - 1]);
+                return;
+            }
+            const auto &names = inLoop ? static_cast<const LoopStmt *>(node)->names : static_cast<const UnpackStmt *>(node)->names;
+            if (!from->v.isList() || from->v.asList()->items.size() != names.size())
+                throwNotInParts(names, from->v,
+                                inLoop ? static_cast<const LoopStmt *>(node)->varType.loc : startOf(*static_cast<const UnpackStmt *>(node)->value));
+            // A list that nothing else holds gives its items away.
+            const bool last = (ins.x & bc::kMoveSource) && from->v.asList().use_count() == 1;
+            ItemVector<Value> &items = from->v.asList()->items;
+            for (size_t k = 0; k < items.size(); ++k)
+                CUFF_TAKE(to[k].v, items[k], last);
+            if (ins.x & bc::kMoveSource)
+                from->v.clear();
         }
 
         // The next character of a `loop each` over a text, or the next key of one over a map, into `out`; false when there is none.
@@ -4767,6 +4825,7 @@ namespace cuff
         // overwritten or used up here, or there is one more holder, which is about to be overwritten with the result.
         // That one is `out`, or a global, a field or an item that `l` was read from and the next instruction writes.
         // An `l` that lives on is a variable of the program (`b.items = xs + more`), which must keep what it holds.
+        // `r` is what is added to it.
         bool soleHolder(long holders, const Value &out, const Value &l, const Value &r, const Instr *at)
         {
             const bool usedUp = (at->x & bc::kMoveSource) != 0;
@@ -4781,7 +4840,10 @@ namespace cuff
             if (usedUp && same(out))
                 return true;
             const Value *place = placeOverwritten(at, out, l);
-            return place && place != &r && same(*place);
+            if (!place || place == &r || !same(*place))
+                return false;
+            // `g[1] = g[1] + g`: what is added holds the place, and with it `l`, whose old value it has to keep.
+            return !r.isList() || std::none_of(r.asList()->items.begin(), r.asList()->items.end(), same);
         }
 
         CUFF_NOINLINE void binarySlow(Value &out, const BinaryOp &b, const Value &l, const Value &r, const Instr *at)
@@ -6152,6 +6214,11 @@ namespace cuff
                     CUFF_VM_CASE(Raise)
                     {
                         raise(*fr, static_cast<bc::RaiseKind>(i->x), P->nodes[static_cast<size_t>(i - P->code.data())]);
+                    }
+                    CUFF_VM_CASE(Unpack)
+                    {
+                        unpack(&CUFF_RA, &CUFF_RB, *i, P->nodes[static_cast<size_t>(i - P->code.data())]);
+                        CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(DynReset)
                     {

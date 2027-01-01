@@ -13,7 +13,7 @@ print(scores, profile)
 print(f"{name} is {age}; the limit is {MAX_AGE}")
 
 note: change gives an existing variable a new value.
-age = age + 1
+age += 1
 print(age)
 
 note: Positions start at 1, a negative position counts from the end, and a~b includes both ends.

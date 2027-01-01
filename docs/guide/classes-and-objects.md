@@ -12,7 +12,7 @@ class Counter do:
     number count = 0
 
     func bump() do:
-        self.count = self.count + 1
+        self.count += 1
     end
 end
 
@@ -81,10 +81,10 @@ end
 list team = [Player("Ann", 30), Player("Bob", 12), Player("Cho", 21)]
 number total = 0
 loop each Player p in team do:
-    total = total + p.score
+    total += p.score
 end
 print(total)
-team[2].score = team[2].score + 5
+team[2].score += 5
 print(team[2].score)
 ```
 
@@ -210,7 +210,7 @@ class Wallet do:
         if amount < 0 do:
             fail "cannot add a negative amount"
         end
-        self.cents = self.cents + amount
+        self.cents += amount
     end
 
     func total() do:
@@ -269,11 +269,11 @@ class Turtle do:
     number y = 0
 
     func right(number n) do:
-        self.x = self.x + n
+        self.x += n
     end
 
     func up(number n) do:
-        self.y = self.y + n
+        self.y += n
     end
 end
 

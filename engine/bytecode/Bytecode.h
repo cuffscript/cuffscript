@@ -92,7 +92,7 @@ namespace cuff::bc
     X(AwaitS, "---") X(Await, "r--") X(Ret, "r--") X(RetNil, "---") X(ArgJmp, "i-j") X(DefChk, "rim") X(ForPrep, "rrj")                \
     X(ForNext, "rrj") X(EachPrep, "rr-") X(EachNext, "rrj") X(EachLoop, "rrj") X(GlobalChk, "---") X(Bridge, "r--") X(DefFunc, "---")     \
     X(Use, "i--") X(Fail, "r--") X(PlaceChk, "--o") X(PlaceSet, "rro") X(CollOp, "rro") X(ListPush, "rr-")             \
-    X(SetIndex, "rrr") X(ErrChk, "r--") X(ChkRet, "r--") X(RetChk, "---") X(Raise, "---") X(DynReset, "ii-")
+    X(SetIndex, "rrr") X(ErrChk, "r--") X(ChkRet, "r--") X(RetChk, "---") X(Raise, "---") X(DynReset, "ii-") X(Unpack, "rri")
 
     enum class Op : uint16_t
     {
@@ -138,6 +138,9 @@ namespace cuff::bc
     constexpr uint16_t kJoinFirst = 1; // `a` holds nothing yet
     constexpr uint16_t kJoinTake = 2;  // the part is a temporary: take it
     constexpr uint16_t kJoinLists = 4; // lists may be put together too: nothing worked out before JoinEnd can change one
+
+    // `x` of EachPrep: every item is taken apart. And of Unpack (with kMoveSource): what is taken apart comes from a loop.
+    constexpr uint16_t kEachParts = 1;
 
     // `x` of Index2 is the number of the register that holds the second index.
     constexpr uint32_t kSecondIndexCells = 1u << 16;

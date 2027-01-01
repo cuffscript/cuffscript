@@ -14,7 +14,7 @@ namespace cuff
     class ASTPrinter
     {
     public:
-        static std::string printTokens(const std::vector<Token> &tokens)
+        CUFF_COLD static std::string printTokens(const std::vector<Token> &tokens)
         {
             std::ostringstream os;
             os.imbue(std::locale::classic());
@@ -38,7 +38,7 @@ namespace cuff
             return os.str();
         }
 
-        static std::string print(const Program &program)
+        CUFF_COLD static std::string print(const Program &program)
         {
             std::ostringstream os;
             os.imbue(std::locale::classic());
@@ -61,7 +61,7 @@ namespace cuff
             os << t.name();
         }
 
-        static void printPlace(std::ostringstream &os, const Place &place, int depth)
+        CUFF_COLD static void printPlace(std::ostringstream &os, const Place &place, int depth)
         {
             switch (place.root)
             {
@@ -99,7 +99,7 @@ namespace cuff
                 printStmt(os, *s, depth);
         }
 
-        static void printFunction(std::ostringstream &os, const FunctionDecl &f, int depth)
+        CUFF_COLD static void printFunction(std::ostringstream &os, const FunctionDecl &f, int depth)
         {
             std::string mods;
             if (f.isPrivate)
@@ -132,7 +132,14 @@ namespace cuff
             printBody(os, f.body, depth + 1);
         }
 
-        static void printStmt(std::ostringstream &os, const Stmt &stmt, int depth)
+        CUFF_COLD static void printNames(std::ostringstream &os, const std::vector<DeclarationStmt> &names)
+        {
+            for (const DeclarationStmt &d : names)
+                os << (&d == &names.front() ? (d.isConstant ? "constant [" : "[") : ", ") << d.type.name() << " " << d.name;
+            os << "]";
+        }
+
+        CUFF_COLD static void printStmt(std::ostringstream &os, const Stmt &stmt, int depth)
         {
             indent(os, depth);
             switch (stmt.kind)
@@ -149,14 +156,24 @@ namespace cuff
                 printExpr(os, *d.value, depth + 1);
                 break;
             }
+            case StmtKind::Unpack:
+            {
+                const auto &u = std::get<UnpackStmt>(stmt.data);
+                os << "Unpack ";
+                printNames(os, u.names);
+                os << " =\n";
+                printExpr(os, *u.value, depth + 1);
+                break;
+            }
             case StmtKind::Assign:
             {
                 const auto &c = std::get<AssignStmt>(stmt.data);
+                const auto *changed = c.compound ? std::get_if<BinaryOp>(&c.value->data) : nullptr;
                 os << "Assign ";
                 printPlace(os, c.target, depth);
                 indent(os, depth + 1);
-                os << "=\n";
-                printExpr(os, *c.value, depth + 2);
+                os << (changed ? binOpName(changed->op) : "") << "=\n";
+                printExpr(os, changed ? *changed->right : *c.value, depth + 2);
                 break;
             }
             case StmtKind::Global:
@@ -247,7 +264,12 @@ namespace cuff
                 else if (loop.kind == LoopStmt::LoopKind::Each)
                 {
                     indent(os, depth + 1);
-                    os << "var: " << loop.varType.name() << " " << loop.repeatVar << "\n";
+                    os << "var: ";
+                    if (loop.names.empty())
+                        os << loop.varType.name() << " " << loop.repeatVar;
+                    else
+                        printNames(os, loop.names);
+                    os << "\n";
                     indent(os, depth + 1);
                     os << "in:\n";
                     printExpr(os, *loop.collection, depth + 2);
@@ -351,7 +373,7 @@ namespace cuff
             }
         }
 
-        static void printExpr(std::ostringstream &os, const Expr &expr, int depth)
+        CUFF_COLD static void printExpr(std::ostringstream &os, const Expr &expr, int depth)
         {
             indent(os, depth);
             switch (expr.kind)
@@ -538,6 +560,8 @@ namespace cuff
                 printExpr(os, *aw.call, depth + 1);
                 break;
             }
+            case ExprKind::Again: // in the value of an assignment, which shows what stands on the right of its sign
+                break;
             }
         }
     };

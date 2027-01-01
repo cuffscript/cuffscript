@@ -47,8 +47,9 @@ class Fn:
 
 
 class Gen:
-    def __init__(self, seed, old=False):
-        self.old = old
+    def __init__(self, seed, old=''):
+        self.old = bool(old) and int(old.split('.')[0]) < 8  # for a build of that version: what it does not have is left out
+        self.before_8_1 = bool(old)
         self.r = random.Random(seed)
         self.out = []
         self.ind = 0
@@ -377,14 +378,24 @@ class Gen:
                 return self.line(f'print({self.any(fn)})')
             t = self.pick(['number', 'str', 'boolean'] if const and self.old else TYPES)
             e = self.of(fn, t if self.chance(0.975) else self.pick(TYPES))
-            self.line(f'{"constant " if const else ""}{t} {name} = {e}')
-            fn.declared.append(name)
-            fn.seen[name] = t
-            if fn.kind == 'top':
-                self.globals[name] = t
+            names = [(t, name)]
+            if not self.before_8_1 and self.chance(0.15):
+                other = self.fresh(fn, const)
+                if other and other != name:
+                    names.append((self.pick(TYPES), other))
+                e = '[' + ', '.join([e] + [self.of(fn, t) for t, _ in names[1:]]) + ']' if self.chance(0.95) else self.of(fn, 'list')
+                self.line(f'{"constant " if const else ""}[{", ".join(f"{t} {n}" for t, n in names)}] = {e}')
+            else:
+                self.line(f'{"constant " if const else ""}{t} {name} = {e}')
+            for t, name in names:
+                fn.declared.append(name)
+                fn.seen[name] = t
+                if fn.kind == 'top':
+                    self.globals[name] = t
         elif kind == 'assign':
             place, t = self.target(fn)
-            self.line(f'{place} = {self.of(fn, t if self.chance(0.965) else self.pick(TYPES))}')
+            sign = '=' if self.before_8_1 or self.chance(0.6) else '+=' if t in ('str', 'list') else self.pick(['+=', '+=', '-=', '*=', '/='])
+            self.line(f'{place} {sign} {self.of(fn, t if self.chance(0.965) else self.pick(TYPES))}')
         elif kind == 'print':
             self.line('print(' + ', '.join(self.any(fn) for _ in range(r.randint(1, 3))) + ')')
         elif kind == 'call':
@@ -475,9 +486,16 @@ class Gen:
                 src = r.choice(['list', 'list', 'list', 'map', 'str'])
                 t = r.choice(['any', 'any', 'number', 'str', 'list', 'Box']) if src == 'list' else r.choice(['any', 'str'])
                 e = self.of(fn, src) if self.chance(0.95) else self.num(fn)
-                self.line(f'loop each {t} {name} in {e} do:')
-                fn.declared.append(name)
-                fn.seen[name] = t
+                names = [(t, name)]
+                if not self.before_8_1 and self.chance(0.35):
+                    fn.declared.append(name)
+                    names.append((r.choice(['any', 'any', 'number', 'str', 'list']), self.fresh(fn) or self.uid('w')))
+                    if src != 'map':
+                        e = '[' + ', '.join('[' + ', '.join(self.of(fn, t, 1) for t, _ in names) + ']' for _ in range(r.randint(0, 3))) + ']'
+                self.line(f'loop each {"[" if len(names) > 1 else ""}{", ".join(f"{t} {n}" for t, n in names)}{"]" if len(names) > 1 else ""} in {e} do:')
+                for t, name in names:
+                    fn.declared.append(name)
+                    fn.seen[name] = t
                 fn.loops += 1
                 self.body(fn, depth)
                 fn.loops -= 1
@@ -687,9 +705,10 @@ def main():
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 1, help='how many programs to run at once')
     ap.add_argument('--max-steps', type=int, default=200000, help='the step budget of each run (default 200000)')
     ap.add_argument('--timeout', type=int, default=120, help='seconds one run may take (default 120); a sanitizer build is slow')
-    ap.add_argument('--old', action='store_true',
-                    help='leave out what a build before 8.0.0 does not have or has otherwise: return types, handlers that let other errors '
-                         'pass, loops with `by`, and constants that hold more than a number, a str or a boolean')
+    ap.add_argument('--old', nargs='?', const='7.0.1', default='', metavar='VERSION',
+                    help='leave out what a build of that version (default 7.0.1) does not have or has otherwise: names in brackets and `+=` before '
+                         '8.1.0, and before 8.0.0 return types, handlers that let other errors pass, loops with `by`, and constants that hold more '
+                         'than a number, a str or a boolean')
     ap.add_argument('--keep', default='fuzz-failures', help='where to write the programs that differ')
     args = ap.parse_args()
     a, b = os.path.abspath(args.a), os.path.abspath(args.b)

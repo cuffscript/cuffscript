@@ -27,7 +27,7 @@ def advice_for(source):
         before = masked[: loop.start()]
         # Nothing is said where the text shows that somebody thought of it, or that there is something in the list.
         if re.search(rf"\blength\([ \t]*{name}[ \t]*\)[ \t]*(?:is\b|[<>])|(?<![\w.])if[ \t]+!?{name}\b", before) or re.search(
-            rf"(?<![\w.]){name}[ \t]*=[ \t]*[\[\"][ \t]*[^\]\" \t]", source[: loop.start()]
+            rf"(?<![\w.]){name}[ \t]*\+?=[ \t]*[\[\"][ \t]*[^\]\" \t]", source[: loop.start()]
         ):
             continue
         line_start = before.rfind("\n") + 1

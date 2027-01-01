@@ -19,3 +19,15 @@ number by=2
 loop repeat number i=by~by*3 by by do: print(-by,by -1) end
 loop repeat number i=1~9 by-by do: end
 func   times( number by ) do:   return by-1 end
+number   x=1
+x+=1
+x  -=  -1
+xs[1]*=x-1
+p.a[2]/=2
+[number a,str b]=f( 1 )
+constant[ number A , list B, ]=[1,[2] ]
+loop each[str k,any v]in m do:x+=v end
+[
+number c,   note: first
+  number d
+]   =  g()
