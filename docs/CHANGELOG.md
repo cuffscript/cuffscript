@@ -1,3 +1,45 @@
+## v8.0.0 - 2027-01-01
+
+## Description
+
+This version makes a constant read-only as a whole, whatever it holds, gives `loop repeat` a step, and works out programs that compute a lot in less time.
+
+- **Changed: what belongs to a constant cannot be changed, at any depth and under any name.** Until now each type had a rule of its own: the lists inside a constant list could be changed, a constant map could be changed through another variable, and a constant object by its own methods and in a `with` block. All of these are `E4-003` now.
+
+    ```cuff
+    constant Player HERO = Player("Ann")
+    HERO.score = 5          note: an error, as before
+    with HERO do:
+        score = 5           note: an error now
+    end
+    HERO.win()              note: an error now, if `win` changes a field
+    ```
+
+    - A constant has a value of its own. What a variable, a list or an object also holds is copied when the constant is created, all the way down, as a constant list always was at the top. So a constant that is made from an object is another object.
+    - `copy(HERO)` gives an ordinary value, and everything in it can be changed, at any depth. A copy of ordinary values shares what is inside, as before.
+    - The value of a constant field becomes read-only when `init` has returned. Until then `init` can build it up, also a list, which it could not add to before.
+    - The check before a run reports what is certain: changes through the constant's name at any depth, and in a `with` block on it.
+    - **What to do with a program that stops here:** if the value is meant to change, declare it without `constant`. If only the copy should change, make one with `copy`.
+- **New: a step for `loop repeat`.** `loop repeat number i = 0 ~ 100 by 25 do:` counts 0, 25, 50, 75, 100, and `10 ~ 1 by -3` counts 10, 7, 4, 1. The step says which way to count, so a range with a step can be empty: `1 ~ length(items) by 1` does not run when there are no items. Without a step nothing has changed: `1 ~ 0` still counts down and runs twice.
+    - The step is a whole number other than 0. It is worked out once, after the two ends.
+    - `by` is no reserved word. A variable, a field or a function may be called `by` as before.
+- **Better: the answer to a loop that counts down by accident.** `items[i]` in a loop from 1 to the length of an empty list ended with "index 1 is out of range (length 0)". There is a hint with it that says why, and what to write.
+- **Faster: programs that compute.** A program that draws a landscape pixel by pixel takes 20 to 25% less time. `math_floor`, `math_min`, `math_clamp` and the other functions of numbers are worked out without the cost of a call when all their arguments are numbers, also in the form `x.floor()`. `1 - x` and `2 * x` take one step instead of two, and so does storing a checked value in a new variable. Other programs take the time they took.
+- **Changed for C++ hosts: a library function refuses a number that is not finite.** A program cannot make one, but a host can hand in a list that holds infinity or NaN. `math_floor` and others gave such a number back, `math_sign` answered 0 for NaN, and `math_to_fixed` had undefined behaviour for infinity. Every library function that takes a number, or works out one from a list (`list_sum`, `list_average`, `math_min`, `math_max`), reports `E4-025` and says what it got: "math_floor() expects argument 1 to be a finite number, got NaN". Host functions get the number as it is.
+- **Smaller: `cuffc` for Windows** by 11 KB, although there is more in it.
+- **New in the IDE:** a loop that would count down over an empty list is marked in amber while you write, with a Quick Fix that adds `by 1`. It is an advice and no mistake, and nothing is said when the text tests the length first. `by` and `as` have the colour of the other words of the language.
+- **The formatter** writes a step as `by -3` and `by (n - 1)`.
+- **For C++ hosts:** whether a list, a map or an object belongs to a constant is `Counted::constant`, in place of `ValueList::isConstant`. The table of library functions has a type of its own, `NativeTable`.
+- **Tests.** The second interpreter of `tests/reference_fuzz.py`, `fuzz.py` and `check_fuzz.py` know the step and the new constants. New cases cover every way to a constant's value, shared and circular values, copies, and loops with a step at the ends of the range of numbers; `depth.py` makes constants of values nested a hundred thousand deep, and the memory test makes them while memory runs out.
+- **Documentation.** The language reference, the guide, the error catalogue and the pages about the machine follow the changes. The examples `03_decisions_and_loops.cuff` and `05_lists_and_maps.cuff` show them. Design notes, item 102.
+- **Checked:**
+    - The whole suite (725 tests) on Windows and Linux with GCC, on Linux with Clang, as C++20, under AddressSanitizer and UndefinedBehaviorSanitizer with `CUFF_VM_CHECK`, looking for cycles at nearly every step, on the machine's other routes, for processors with fused multiply-add and without the libraries that can be left out, and on macOS and Linux on ARM64 in CI. All 416 programs of the suite with Visual C++ as C++17 and C++20, on 32-bit Windows and Linux and on 64-bit Linux with musl. The WebAssembly module with 123 programs and 235 errors. The shell, the formatter and the IDE with their own tests.
+    - 30,000 random programs against the second interpreter, 9,000 of shared and circular constants against a model in Python, and 2,500 of loops with a step against Python's `range`: no difference. 14,000 programs in which every line is reached: the check refused none that runs. 5,000 damaged programs: every report names a place in the text.
+    - 5,000 random programs without the new syntax and the new rules, and 1,500 that call the functions of numbers with every kind of value, against 7.0.1: the same output and the same reports.
+- **Not checked:** running on Android and ARM Windows, and installing with the installer.
+
+---
+
 ## v7.0.1 - 2026-12-30
 
 ## Description
