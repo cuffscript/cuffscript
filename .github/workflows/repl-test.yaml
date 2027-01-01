@@ -109,15 +109,15 @@ jobs:
                 id: msys2
                 uses: msys2/setup-msys2@v2
                 with:
-                    msystem: MINGW64
+                    msystem: UCRT64
                     update: false
                     install: >-
-                        mingw-w64-x86_64-gcc
-                        mingw-w64-x86_64-make
+                        mingw-w64-ucrt-x86_64-gcc
+                        mingw-w64-ucrt-x86_64-make
 
             -   name: Put the MinGW tools on PATH
                 shell: pwsh
-                run: Add-Content -Path $env:GITHUB_PATH -Value "${{ steps.msys2.outputs.msys2-location }}\mingw64\bin"
+                run: Add-Content -Path $env:GITHUB_PATH -Value "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin"
 
             -   name: Show tool versions
                 shell: pwsh

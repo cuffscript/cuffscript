@@ -70,13 +70,13 @@ make
 
 ## Windows
 
-Install [MSYS2](https://www.msys2.org), open the **MSYS2 MINGW64** shell, and install the toolchain:
+Install [MSYS2](https://www.msys2.org), open the **MSYS2 UCRT64** shell, and install the toolchain:
 
 ```sh
-pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-make
+pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make
 ```
 
-Put `C:\msys64\mingw64\bin` (or wherever MSYS2 is installed) on your `PATH`, then build from PowerShell or cmd:
+Put `C:\msys64\ucrt64\bin` (or wherever MSYS2 is installed) on your `PATH`, then build from PowerShell or cmd:
 
 ```powershell
 mingw32-make -f Makefile.win       # cuffc.exe
