@@ -19,33 +19,24 @@ In this version a module has the variables of its top level to itself. Its funct
 - **New: `module.name` reads a variable of a module,** anywhere in the file that has the `use`, in functions without `global`, and as the default of a field. It can only be read: assigning to it, `add` and `remove` are `E2-007`. A `pure` function cannot read it (`E4-027`).
 - **New error `E2-011`:** in one function, or at the top level, a name is either a module that is read as `price.rate` or a variable. Give the variable another name. A parameter `price` in a function that reads nothing of the module is no mistake, and in a `with` block a member of the object still comes first.
 - **Changed: a module can use the file of the program,** which is then not run a second time. `use main from .` lets a module read `main.score`.
-
-## What to change in a program
-
-- `rate`, when it is a variable of the module `price`, becomes `price.rate`. The error for the old form names the module.
-- A program that assigned to a variable of a module calls a function of the module that does it.
-- A module that read a variable of the program with `global` takes it as an argument, or uses the file of the program.
-
-Programs without modules, and those that only call functions and use classes of their modules, need no change.
-
-## For hosts
-
-- `Engine::get` and `Engine::set` reach the variables of the program, and no longer those that a module declared.
-- New option `scriptFile`: the file that the program was read from, for modules that use it. `cuffc` and `cuffsh` set it.
-
-## Also in this version
-
-- The check before a run knows more in programs with modules: a variable that nothing declares is reported by `cuffc --check` too, which loads no modules, and functions that load a module are checked like all others.
-- The IDE offers to change `rate` to `price.rate`.
-- Programs run as fast as in 8.1.0: between 1.5% fewer and 1.1% more instructions in fourteen programs, and a variable of a module is as fast as one of the program. A file with 300 `use` lines takes 3% more. `cuffc.exe` is 8 KB larger.
-- **Tests.** The second interpreter of `tests/reference_fuzz.py` knows modules, and half of its programs have one or two that load each other, in functions, in blocks and in circles, and fail now and then.
-
-## Checked
-
-- The whole suite (775 tests on Windows, 777 on Linux) on Windows and Linux with GCC, on Linux with Clang as C++20, with GCC as C++23 for processors with fused multiply-add, without optimisation, under AddressSanitizer and UndefinedBehaviorSanitizer with `CUFF_VM_CHECK`, looking for cycles at nearly every step, and on the machine's other routes. All 438 programs of the suite with Visual C++ as C++17 and C++20, on 32-bit Windows and on Linux with musl. Everything compiles for macOS. The WebAssembly module with 436 programs. The shell, the formatter and the IDE with their own tests.
-- 10,000 random programs against the second interpreter, half of them with modules: no difference. 1,500 between builds, 1,500 against 8.1.0 and 1,500 against the check: no difference. 300 damaged programs under the sanitizers: every one ends with a report.
-- Nine rules of the new code broken on purpose: the tests notice each. Each memory allocation refused in turn while modules are loaded: no crash, and the engine goes on.
-- song and LogSieve run unchanged: the same songs byte for byte, and all 153 tests.
+- **What to change in a program**
+    - `rate`, when it is a variable of the module `price`, becomes `price.rate`. The error for the old form names the module.
+    - A program that assigned to a variable of a module calls a function of the module that does it.
+    - A module that read a variable of the program with `global` takes it as an argument, or uses the file of the program.
+    - Programs without modules, and those that only call functions and use classes of their modules, need no change.
+- **For hosts**
+    - `Engine::get` and `Engine::set` reach the variables of the program, and no longer those that a module declared.
+    - New option `scriptFile`: the file that the program was read from, for modules that use it. `cuffc` and `cuffsh` set it.
+- **Also in this version**
+    - The check before a run knows more in programs with modules: a variable that nothing declares is reported by `cuffc --check` too, which loads no modules, and functions that load a module are checked like all others.
+    - The IDE offers to change `rate` to `price.rate`.
+    - Programs run as fast as in 8.1.0: between 1.5% fewer and 1.1% more instructions in fourteen programs, and a variable of a module is as fast as one of the program. A file with 300 `use` lines takes 3% more. `cuffc.exe` is 8 KB larger.
+    - **Tests.** The second interpreter of `tests/reference_fuzz.py` knows modules, and half of its programs have one or two that load each other, in functions, in blocks and in circles, and fail now and then.
+- **Checked**
+    - The whole suite (775 tests on Windows, 777 on Linux) on Windows and Linux with GCC, on Linux with Clang as C++20, with GCC as C++23 for processors with fused multiply-add, without optimisation, under AddressSanitizer and UndefinedBehaviorSanitizer with `CUFF_VM_CHECK`, looking for cycles at nearly every step, and on the machine's other routes. All 438 programs of the suite with Visual C++ as C++17 and C++20, on 32-bit Windows and on Linux with musl. Everything compiles for macOS. The WebAssembly module with 436 programs. The shell, the formatter and the IDE with their own tests.
+    - 10,000 random programs against the second interpreter, half of them with modules: no difference. 1,500 between builds, 1,500 against 8.1.0 and 1,500 against the check: no difference. 300 damaged programs under the sanitizers: every one ends with a report.
+    - Nine rules of the new code broken on purpose: the tests notice each. Each memory allocation refused in turn while modules are loaded: no crash, and the engine goes on.
+    - song and LogSieve run unchanged: the same songs byte for byte, and all 153 tests.
 
 ---
 
