@@ -1,3 +1,24 @@
+## v9.0.2 - 2027-01-02
+
+## Description
+
+This version repairs one mistake. No program has to be changed.
+
+- **Fixed: the range of a loop can end with a variable called `count`, `find`, `match`, `replace` or `split` when a step follows.** This was refused as a syntax error, with the advice to write `count(text, by)`:
+
+    ```cuff
+    number count = 3
+    loop repeat number i = 1 ~ count by 1 do:
+        print(i)
+    end
+    ```
+
+    - These words had a syntax of their own in old versions, and `by` was taken for a part of it.
+    - Who writes `step` instead of `by` behind such a variable is told about `by`, as everywhere else.
+- **Checked:** the whole suite (777 tests on Windows, 779 on Linux), on Linux also under AddressSanitizer and UndefinedBehaviorSanitizer with `CUFF_VM_CHECK`. 3,000 random programs against 9.0.1 and 4,000 against the second interpreter: no difference.
+
+---
+
 ## v9.0.1 - 2027-01-02
 
 ## Description
