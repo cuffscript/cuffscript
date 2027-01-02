@@ -1,0 +1,26 @@
+note: a class of a module that failed gives its name to the class of the next
+number tries = 0
+func number next_try() do:
+    global tries
+    tries += 1
+    return tries
+end
+func describe() do:
+    Shape s = Shape(3) or_else as Error e do:
+        print(e.code, e.message)
+        return
+    end
+    print("size", s.size)
+end
+use shapes from ./fixtures or_else do:
+    describe()
+    use shapes from ./fixtures/named
+end
+describe()
+print(Shape("square").name)
+
+note: that one did not fail, so its class stays
+use shapes from ./fixtures or_else as Error e do:
+    print(e.code, e.message)
+end
+print(Shape("circle").name)

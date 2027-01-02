@@ -619,6 +619,8 @@ namespace cuff::bc
             return nullptr;
         }
 
+        // A declaration of the name in the scope. `meta`: its type and whether it is constant; `placeholder`: an `or_else`
+        // guards it, and declares it `empty` when it fails.
         void addSite(uint32_t scope, uint32_t nameId, uint32_t meta, bool placeholder, bool loopVar)
         {
             if (scope == 0 && kind_ == Proto::Kind::TopLevel)

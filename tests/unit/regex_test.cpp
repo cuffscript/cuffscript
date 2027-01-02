@@ -1,3 +1,5 @@
+// The pattern engine by itself: what each token and quantifier takes, the operations, the flags, text beyond ASCII, the
+// budgets, and that the shortcuts of the matcher change no answer.
 #include "engine/regex/RegexEngine.h"
 #include <iostream>
 #include <cassert>
@@ -334,6 +336,13 @@ int main() {
             m.fullMatch(text, out);
         } catch (cuff::RegexRuntimeError &e) { time = e.code; }
         check(time == cuff::ErrorCode::RegexTimeout, "a passed deadline is E3-102");
+
+        RegexLimits none;
+        none.stepLimit = static_cast<size_t>(-1);
+        auto number = eng.compile("[num]+", loc);
+        RegexMatcher again(*number, false, false, loc, none);
+        MatchOutcome out;
+        check(again.fullMatch("12", out) && again.fullMatch("345", out), "without a step limit a matcher can be used again");
     }
 
     // ---- Unicode / codepoint-based matching ----
@@ -507,6 +516,30 @@ int main() {
         auto r = eng.compile("<k:[let]+>=<v:[num]+>(;<k:[let]+>=<v:[num]+>)*", loc);
         check(eng.fullMatch(r, "a=1;bb=22;c=3", false, loc, out) && out.named["k"] == "c" && out.named["v"] == "3",
               "a name given twice keeps its last capture");
+
+        // Runs are read, and what follows them is looked for, eight bytes at a time: every length on both sides of that, with
+        // something in the run that ends it or that stands twice.
+        auto one = eng.compile("<a:[any]*>:<b:[any]*>[end]", loc), two = eng.compile("<a:[any]*>[.:]<b:[!;]*>[end]", loc),
+             few = eng.compile("<a:[any]2~9>:<b:[any]*>", loc);
+        int wrong = 0;
+        for (size_t left = 0; left < 36; ++left)
+            for (size_t right = 0; right < 20; ++right)
+                for (const std::string middle : {":", ".:", ":\n:", ":\xEA\xB0\x80:", "."})
+                {
+                    const std::string text = std::string(left, 'a') + middle + std::string(right, 'b'), tail(right, 'b');
+                    const auto captured = [&](const auto &pattern, const std::string &a, const std::string &b)
+                    { return eng.search(pattern, text, 0, Flags{}, loc, out) && out.named["a"] == a && out.named["b"] == b; };
+                    const bool newline = middle == ":\n:", hangul = middle == ":\xEA\xB0\x80:";
+                    const std::string before = newline ? "" : std::string(left, 'a') + middle.substr(0, middle.size() - 1);
+                    wrong += middle == "." ? eng.search(one, text, 0, Flags{}, loc, out) : !captured(one, before, tail);
+                    wrong += newline ? !captured(two, std::string(left, 'a'), "\n:" + tail) : !captured(two, before, tail); // a set takes line ends too
+                    const size_t colon = left + (middle == ".:" ? 1 : 0), room = std::min<size_t>(9, colon);
+                    if (!newline && !hangul && middle != ".")
+                        wrong += colon < 2 ? eng.search(few, text, 0, Flags{}, loc, out) : !captured(few, text.substr(colon - room, room), tail);
+                }
+        check(eng.search(eng.compile("<a:[any]+><b:[num]3>", loc), std::string(20, 'a') + "123" + std::string(20, 'b'), 0, Flags{}, loc, out) && out.named["b"] == "123",
+              "a run that is remembered is that of its own characters");
+        check(wrong == 0, "runs of every length are split where they should be, wrong: " + std::to_string(wrong));
     }
 
     std::cout << "\n" << passed << " passed, " << failures << " failed\n";

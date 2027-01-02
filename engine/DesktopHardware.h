@@ -81,7 +81,7 @@ namespace cuff
         }
 
         // Linux: a power supply of type Battery that tells its capacity.
-        inline bool sysBattery(const std::filesystem::path &sys, BatteryState &state)
+        CUFF_COLD inline bool sysBattery(const std::filesystem::path &sys, BatteryState &state)
         {
             const std::filesystem::path dir = sys / "class" / "power_supply";
             for (const std::string &name : entries(dir))

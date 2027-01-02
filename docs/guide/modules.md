@@ -186,5 +186,27 @@ standard input, or in the interactive shell, the current directory takes the pla
 | The path leaves the allowed folder, or is absolute | [`E5-006`](../reference/errors.md#e5-006) |
 | Modules nested too deeply, or a file larger than the source limit | [`E5-007`](../reference/errors.md#e5-007) |
 
+A module that ends with an error has not been loaded. Its error can be caught like any other, and a later `use` of the same file runs it again from the start. What it declared before it
+failed is in nobody's way: the functions and classes of the next module, the same one or another, take the place of those of the same name. So a program can go on with a second file when the first one fails:
+
+```cuff
+use DLC:filesystem
+file_write("fast.cuff", "class Store do:\n    str kind = \"fast\"\nend\nfail \"no room for the fast one\"\n")
+file_write("plain.cuff", "class Store do:\n    str kind = \"plain\"\nend\n")
+use fast from . or_else as Error e do:
+    print(e.message)
+    use plain from .
+end
+print(Store().kind)
+```
+
+```output
+no room for the fast one
+plain
+```
+
+An object that was made before keeps the class that it was made of, which is another one than the class that has the name now. A module that was loaded meanwhile and reads variables of the one that
+failed reads those of the one that is loaded in its place.
+
 An error inside a module is reported against that module's file and line; see
 [errors inside an imported file](errors-and-debugging.md#errors-inside-an-imported-file). These errors can be caught with `or_else`, like any run-time error.

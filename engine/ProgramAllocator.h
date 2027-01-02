@@ -239,7 +239,15 @@ namespace cuff::program_allocator
             head = block;
             return;
         }
+        // What is outside the range came from malloc. GCC sees `operator new` and this `free` when it inlines one of the two.
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 11
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
         std::free(p);
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 11
+#pragma GCC diagnostic pop
+#endif
     }
 
 }

@@ -17,7 +17,7 @@ DLC_FLAGS = $(foreach d,$(EXCLUDE_DLC),-DCUFF_EXCLUDE_DLC_$(call dlc_upper,$(d))
 TARGET = cuffc
 SOURCES = main.cpp
 
-# Strip symbols from the release binary (~45% smaller, no speed change). Apple's
+# Strip symbols from the release binary: much smaller, and as fast. Apple's
 # linker ignores -s with a warning, so skip it there.
 ifneq ($(shell uname -s),Darwin)
 LDFLAGS = -s

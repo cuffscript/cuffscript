@@ -59,7 +59,7 @@ namespace cuff::regex
         RegexMatcher(const CompiledPattern &pattern, bool caseInsensitive, bool multiline, cuff::SourceLocation loc,
                      RegexLimits limits = RegexLimits())
             : root_(*pattern.root), groupCount_(pattern.groupCount), names_(pattern.names), memoSlots_(pattern.memoSlots),
-              ci_(caseInsensitive), multiline_(multiline), loc_(loc), limits_(limits)
+              ci_(caseInsensitive), multiline_(multiline), loc_(loc), limits_(limits), floor_(stackFloor())
         {
         }
 
@@ -103,9 +103,11 @@ namespace cuff::regex
         bool multiline_;
         cuff::SourceLocation loc_;
         RegexLimits limits_;
+        const uintptr_t floor_;
 
-        size_t steps_ = 0;
-        size_t totalSteps_ = 0;
+        size_t ticks_ = 0;     // backtracking steps in all attempts of this matcher
+        size_t tickLimit_ = 0; // what the running attempt may bring them to
+        size_t untilClock_ = kStepsPerLook; // of all attempts together, so that many short ones are timed too
         size_t depth_ = 0;
         std::chrono::steady_clock::time_point deadline_;
         std::vector<std::pair<size_t, size_t>> groupSpans_; // 1-based; index 0 unused
@@ -117,33 +119,33 @@ namespace cuff::regex
         // `idx` of a Sequence at a position depends on nothing else when the Sequence is inside no repeat: once it has
         // failed there it fails every time, from any start of the match, and is not tried again. That bounds a pattern
         // such as `<a:[any]+> <b:[any]+> <c:[any]+>` to its size times the length of the text, where trying every way
-        // to split the text grows with a power of its length. It is made only once matching has backtracked more than
-        // making it costs (a step for each 1,024 of its bits), so a match that backtracks little, as most of those that
-        // find_all makes one after another do, never pays for it; and only for a text short enough that it stays small.
-        static constexpr size_t kMemoAfterSteps = 1024;
+        // to split the text grows with a power of its length. It is made only once matching has backtracked far more than
+        // making it costs, so a match that backtracks little, as most of those that find_all makes one after another do,
+        // never pays for it; and only for a text short enough that it stays small.
+        static constexpr size_t kMemoAfterSteps = 64;
         static constexpr size_t kMemoMaxBits = size_t(1) << 25;
         std::vector<uint64_t> memo_;
-        size_t memoStride_ = 0;
-        size_t ticks_ = 0; // backtracking steps in all attempts of this matcher, unlike steps_
-        bool memoOff_ = false;
+        size_t memoStride_ = 0; // 0: there is none yet
+        size_t memoAt_ = kMemoAfterSteps; // the steps after which to ask for it
 
-        bool memoReady()
+        CUFF_ALWAYS_INLINE bool memoReady() { return memoStride_ != 0 || (ticks_ >= memoAt_ && makeMemo()); }
+
+        CUFF_NOINLINE bool makeMemo()
         {
-            if (!memo_.empty())
-                return true;
-            if (memoOff_ || ticks_ < kMemoAfterSteps)
-                return false;
             const size_t stride = text_->size() + 1;
             if (memoSlots_ == 0 || stride > kMemoMaxBits / static_cast<size_t>(memoSlots_))
             {
-                memoOff_ = true;
+                memoAt_ = static_cast<size_t>(-1);
                 return false;
             }
+            // A step costs as much as making some 2,000 bits. 200,000 of them are an error, so a long text waits no longer
+            // than a step for each 1,024 bits.
             const size_t bits = static_cast<size_t>(memoSlots_) * stride;
-            if (ticks_ < bits / 1024)
+            memoAt_ = std::max(kMemoAfterSteps, std::min(bits / 256, std::max<size_t>(1024, bits / 1024)));
+            if (ticks_ < memoAt_)
                 return false;
-            memoStride_ = stride;
             memo_.assign((bits + 63) / 64, 0);
+            memoStride_ = stride;
             return true;
         }
 
@@ -153,7 +155,7 @@ namespace cuff::regex
         {
         public:
             template <typename F, typename = std::enable_if_t<!std::is_same_v<std::decay_t<F>, Cont>>>
-            Cont(F &&f) noexcept
+            CUFF_ALWAYS_INLINE Cont(F &&f) noexcept
                 : obj_(const_cast<void *>(static_cast<const void *>(std::addressof(f)))),
                   call_([](void *o, size_t pos) -> bool { return (*static_cast<std::remove_reference_t<F> *>(o))(pos); })
             {
@@ -169,13 +171,14 @@ namespace cuff::regex
         {
             if (text_ != &text)
             {
-                memo_.clear();
-                memoOff_ = false;
+                memoStride_ = 0;
+                memoAt_ = kMemoAfterSteps;
                 run_ = secondRun_ = Run();
+                plain_ = PlainRun();
                 emailFrom_ = std::string::npos;
             }
             text_ = &text;
-            steps_ = 0;
+            tickLimit_ = ticks_ + std::min(limits_.stepLimit, static_cast<size_t>(-1) - ticks_);
             depth_ = 0;
             deadline_ = std::chrono::steady_clock::time_point{}; // started at the first clock check of this attempt
             groupSpans_.assign(static_cast<size_t>(groupCount_) + 1, {std::string::npos, std::string::npos});
@@ -215,33 +218,36 @@ namespace cuff::regex
             return true;
         }
 
-        void tick()
+        CUFF_ALWAYS_INLINE void tick()
         {
-            ++steps_;
-            ++ticks_;
-            if (steps_ > limits_.stepLimit)
-            {
-                throw cuff::RegexRuntimeError(cuff::ErrorCode::RegexStepLimitExceeded,
-                                              "pattern matching exceeded the maximum step limit (possible catastrophic backtracking)",
-                                              loc_,
-                                              "simplify the pattern — avoid nested unbounded quantifiers like ([any]+)+");
-            }
+            if (CUFF_UNLIKELY(++ticks_ > tickLimit_))
+                throwStepLimit();
             countTime();
+        }
+
+        [[noreturn]] CUFF_COLD void throwStepLimit() const
+        {
+            throw cuff::RegexRuntimeError(cuff::ErrorCode::RegexStepLimitExceeded,
+                                          "pattern matching exceeded the maximum step limit (possible catastrophic backtracking)",
+                                          loc_,
+                                          "simplify the pattern — avoid nested unbounded quantifiers like ([any]+)+");
         }
 
         // The time budget, looked at every 4096 steps of either kind: a backtracking step (tick) or a character
         // scanned in a run (matchCharRun), which is linear in the text and so does not spend the step budget. A run
         // of ASCII counts its characters at once.
-        void countTime(size_t n = 1)
+        static constexpr size_t kStepsPerLook = 4096;
+        CUFF_ALWAYS_INLINE void countTime(size_t n = 1)
         {
-            const size_t before = totalSteps_;
-            totalSteps_ += n;
-            if (CUFF_UNLIKELY(((before ^ totalSteps_) >> 12) != 0))
+            if (CUFF_LIKELY(untilClock_ > n))
+                untilClock_ -= n;
+            else
                 checkClock();
         }
 
         CUFF_NOINLINE void checkClock()
         {
+            untilClock_ = kStepsPerLook;
             const auto now = std::chrono::steady_clock::now();
             if (deadline_ == std::chrono::steady_clock::time_point{})
                 deadline_ = now + limits_.timeLimit;
@@ -254,24 +260,28 @@ namespace cuff::regex
         struct DepthGuard
         {
             RegexMatcher *m;
-            explicit DepthGuard(RegexMatcher *matcher) : m(matcher)
+            CUFF_ALWAYS_INLINE explicit DepthGuard(RegexMatcher *matcher) : m(matcher)
             {
-                if (++m->depth_ > m->limits_.depthLimit || stackPointer() < stackFloor())
-                {
-                    throw cuff::RegexRuntimeError(cuff::ErrorCode::RegexRecursionLimitExceeded,
-                                                  "pattern matching recursed too deeply for this input",
-                                                  m->loc_,
-                                                  "the input or pattern is too large/complex for a single match attempt");
-                }
+                if (CUFF_UNLIKELY(++m->depth_ > m->limits_.depthLimit || stackPointer() < m->floor_))
+                    m->throwTooDeep();
             }
-            ~DepthGuard() { --m->depth_; }
+            CUFF_ALWAYS_INLINE ~DepthGuard() { --m->depth_; }
         };
+
+        [[noreturn]] CUFF_COLD void throwTooDeep() const
+        {
+            throw cuff::RegexRuntimeError(cuff::ErrorCode::RegexRecursionLimitExceeded,
+                                          "pattern matching recursed too deeply for this input", loc_,
+                                          "the input or pattern is too large/complex for a single match attempt");
+        }
 
         bool matchSequence(RNode &seq, size_t pos, const Cont &k)
         {
             return matchSeqAt(seq, 0, pos, k);
         }
 
+        // The children from `idx` on, and then `k`. That they failed at a position is recorded, where `k` is the same each
+        // time (RNode::memoBase); a success ends the whole match, so there is nothing to record of one.
         bool matchSeqAt(RNode &seq, size_t idx, size_t pos, const Cont &k)
         {
             if (idx == seq.children.size())
@@ -723,8 +733,11 @@ namespace cuff::regex
             }
             }
 
-            std::sort(results.begin(), results.end(), std::greater<size_t>());
-            results.erase(std::unique(results.begin(), results.end()), results.end());
+            if (results.size() > 1)
+            {
+                std::sort(results.begin(), results.end(), std::greater<size_t>());
+                results.erase(std::unique(results.begin(), results.end()), results.end());
+            }
             return results;
         }
 
@@ -737,6 +750,70 @@ namespace cuff::regex
                     return true;
             }
             return false;
+        }
+
+        // Whether one of eight bytes is `b`.
+        static bool anyIs(uint64_t eight, unsigned char b)
+        {
+            constexpr uint64_t kOnes = 0x0101010101010101u, kHigh = 0x8080808080808080u;
+            const uint64_t v = eight ^ (kOnes * b);
+            return ((v - kOnes) & ~v & kHigh) != 0;
+        }
+        uint64_t eightAt(size_t at) const
+        {
+            uint64_t eight;
+            std::memcpy(&eight, text_->data() + at, sizeof eight);
+            return eight;
+        }
+
+        // The ASCII characters of a run that was scanned last, by what accepts them (`table`, or null for `[any]`). From every
+        // place in it the run goes on to the same place, so matching that begins a repeat at each of them reads the text once.
+        struct PlainRun
+        {
+            const RNode::ByteSet *table = nullptr;
+            size_t from = 0, to = 0;
+        };
+        PlainRun plain_;
+
+        // Where the ASCII characters that pass end, at `stop` at the latest.
+        size_t plainRunEnd(const RNode::ByteSet *table, size_t pos, size_t stop)
+        {
+            if (plain_.table == table && pos >= plain_.from && pos < plain_.to)
+                return std::min(plain_.to, stop);
+            const std::string &text = *text_;
+            size_t at = pos;
+            if (!table)
+                while (stop - at >= 8 && (eightAt(at) & 0x8080808080808080u) == 0 && !anyIs(eightAt(at), '\n'))
+                    at += 8;
+            while (at < stop)
+            {
+                const auto b = static_cast<unsigned char>(text[at]);
+                if (b >= 0x80 || (table ? !table->has(b) : b == '\n'))
+                    break;
+                ++at;
+            }
+            if (at - pos > 16 && (at < stop || stop == text.size()))
+                plain_ = PlainRun{table, pos, at};
+            return at;
+        }
+
+        // The last place from `from` down to `to` where the next byte is one of `follow`, or npos.
+        size_t lastFollowed(const RNode &node, size_t from, size_t to) const
+        {
+            const std::string &text = *text_;
+            const RNode::ByteSet &follow = node.follow[ci_ ? 1 : 0];
+            if (from == text.size() && from-- == to)
+                return std::string::npos;
+            if (const int only = node.onlyFollow[ci_ ? 1 : 0]; only >= 0)
+                while (from - to >= 8 && !anyIs(eightAt(from - 7), static_cast<unsigned char>(only)))
+                    from -= 8;
+            for (;; --from)
+            {
+                if (follow.has(static_cast<unsigned char>(text[from])))
+                    return from;
+                if (from == to)
+                    return std::string::npos;
+            }
         }
 
         // A repeat of a single character test, such as [any]*, [num]+ or x2~5: the ends of 1, 2, 3, ... characters are
@@ -753,6 +830,15 @@ namespace cuff::regex
             const std::string &text = *text_;
             const auto mayFollow = [&](size_t at)
             { return !follow || (at < text.size() && follow->has(static_cast<unsigned char>(text[at]))); };
+            // A single character, which the parser makes a repeat of exactly one.
+            if (most == 1 && least == 1)
+            {
+                const size_t end = charTestEnd(test, pos);
+                if (end == std::string::npos)
+                    return false;
+                countTime();
+                return mayFollow(end) && k(end);
+            }
             if (node.lazy)
             {
                 size_t count = 0, at = pos;
@@ -778,14 +864,7 @@ namespace cuff::regex
             const RNode::ByteSet *table = test.hasBytes ? &test.bytes[ci_ ? 1 : 0] : nullptr;
             if (table || test.isAnyCodepoint)
             {
-                const size_t stop = most == std::string::npos ? text.size() : std::min(text.size(), pos + most);
-                while (at < stop)
-                {
-                    const auto b = static_cast<unsigned char>(text[at]);
-                    if (b >= 0x80 || (table ? !table->has(b) : b == '\n'))
-                        break;
-                    ++at;
-                }
+                at = plainRunEnd(table, pos, text.size() - pos > most ? pos + most : text.size());
                 count = single = at - pos;
                 countTime(count);
             }
@@ -809,7 +888,9 @@ namespace cuff::regex
             const size_t shortest = pos + least;
             for (size_t end = pos + std::min(count, single); end >= shortest; --end)
             {
-                if (mayFollow(end) && k(end))
+                if (follow && (end = lastFollowed(node, end, shortest)) == std::string::npos)
+                    return false;
+                if (k(end))
                     return true;
                 if (end == shortest)
                     break;

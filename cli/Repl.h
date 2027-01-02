@@ -24,7 +24,7 @@ namespace cuff::cli
 {
 
     // Marks "a chunk is actively executing" for the Ctrl+C handler in
-    // Terminal.h: the unmodified engine has no hook to ask a running
+    // Terminal.h: the engine has no hook to ask a running
     // computation to stop, so a Ctrl+C received while this guard is alive
     // exits the whole process instead of pretending to cancel gracefully.
     // Always cleared on the way out, including when run() throws.

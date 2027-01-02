@@ -439,12 +439,15 @@ namespace cuff::net
                 static const unsigned char localNat64[6] = {0, 0x64, 0xFF, 0x9B, 0, 1}; // a site's own NAT64 (RFC 8215)
                 if (std::memcmp(ip, localNat64, 6) == 0)
                     return true;
-                // Addresses that carry an IPv4 address and reach it: mapped (::ffff:a.b.c.d), compatible (::a.b.c.d), the
-                // well-known NAT64 prefix (64:ff9b::a.b.c.d) and 6to4 (2002:aabb:ccdd::). The IPv4 address decides.
+                // Addresses that carry an IPv4 address and reach it: mapped (::ffff:a.b.c.d), translated (::ffff:0:a.b.c.d),
+                // compatible (::a.b.c.d), the well-known NAT64 prefix (64:ff9b::a.b.c.d) and 6to4 (2002:aabb:ccdd::). The IPv4
+                // address decides.
                 static const unsigned char v4mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF};
+                static const unsigned char v4translated[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0, 0};
                 static const unsigned char v4compat[12] = {};
                 static const unsigned char nat64[12] = {0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0};
-                if (std::memcmp(ip, v4mapped, 12) == 0 || std::memcmp(ip, v4compat, 12) == 0 || std::memcmp(ip, nat64, 12) == 0)
+                if (std::memcmp(ip, v4mapped, 12) == 0 || std::memcmp(ip, v4translated, 12) == 0 || std::memcmp(ip, v4compat, 12) == 0 ||
+                    std::memcmp(ip, nat64, 12) == 0)
                     return isPrivateV4(v4At(ip + 12));
                 if (ip[0] == 0x20 && ip[1] == 0x02)
                     return isPrivateV4(v4At(ip + 2));
@@ -493,6 +496,12 @@ namespace cuff::net
                 if (h.first == name)
                     return &h.second;
             return nullptr;
+        }
+
+        // Whether a header is there more than once and not always the same.
+        inline bool contradicts(const RawResponse &r, const char *name, const std::string &value)
+        {
+            return std::any_of(r.headers.begin(), r.headers.end(), [&](const auto &h) { return h.first == name && h.second != value; });
         }
 
         // Reads a response from the bytes as they arrive. feed() is called whenever there is more to look at and
@@ -577,7 +586,7 @@ namespace cuff::net
                 const size_t nl = buffer_.find('\n', pos_);
                 if (nl == std::string::npos)
                 {
-                    if (buffer_.size() - pos_ > cap)
+                    if (buffer_.size() - pos_ > cap + 1) // one more for the '\r'
                         return Line::TooLong;
                     return closed ? Line::Closed : Line::More;
                 }
@@ -694,7 +703,7 @@ namespace cuff::net
                     else if (length)
                     {
                         unsigned long long want = 0;
-                        if (!parseSize(*length, 10, want))
+                        if (!parseSize(*length, 10, want) || contradicts(response, "content-length", *length))
                             return fail("malformed Content-Length in the response");
                         if (want > maxBytes_)
                             return fail("response exceeded the maximum allowed size");
@@ -744,6 +753,8 @@ namespace cuff::net
                     const Line l = line(text, 8, closed);
                     if (l != Line::Ready)
                         return progressed_ = false, lineProblem(l);
+                    if (!text.empty())
+                        return fail("malformed chunk in the response");
                     state_ = State::ChunkSize;
                     return Result::More;
                 }

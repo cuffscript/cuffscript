@@ -246,11 +246,18 @@ namespace cuff
             return t;
         }
 
+        // The class of a name, or null when there is none or another one can take its place.
+        const ClassInfo *lastingClass(uint32_t nameId) const
+        {
+            const ClassInfo *cls = in_.findClass(nameId);
+            return cls && !cls->abandoned ? cls : nullptr;
+        }
+
         // What a variable of a declared type holds.
         Type ofCode(uint32_t code) const
         {
             if (code >= bc::kClassTypeBase)
-                return objectOf(in_.findClass(code - bc::kClassTypeBase), false);
+                return objectOf(lastingClass(code - bc::kClassTypeBase), false);
             return code == 0 ? Type() : of(static_cast<Kinds>(1u << (code - 1))); // a TypeKind is one more than the ValueType
         }
 
@@ -270,7 +277,7 @@ namespace cuff
         {
             if (code < bc::kClassTypeBase)
                 return code == 0 || (t.kinds & (1u << (code - 1)));
-            const ClassInfo *cls = in_.findClass(code - bc::kClassTypeBase);
+            const ClassInfo *cls = lastingClass(code - bc::kClassTypeBase);
             if (!(t.kinds & kObjectKind))
                 return false;
             return !cls || !t.cls || t.cls->isSubclassOf(cls) || (!t.exact && cls->isSubclassOf(t.cls));
@@ -1303,7 +1310,7 @@ namespace cuff
             if (in_.blockFunctions_.count(id))
                 return Type();
             if (const ClassInfo *cls = in_.findClass(id))
-                return construct(at, *cls, call, base);
+                return cls->abandoned ? Type() : construct(at, *cls, call, base);
             if (in_.hostNatives_.count(name))
                 signature = nullptr;
             const bool there = in_.natives_.count(name) != 0;

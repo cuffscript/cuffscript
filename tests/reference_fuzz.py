@@ -10,8 +10,8 @@ the plainest way there is, without a thought for speed. So where the two disagre
 A program declares classes that extend each other, functions with default values, return types, `pure` and `async`, variables of
 every type and constants, and uses them in every kind of statement: places of any depth, `with`, the three loops, `global`,
 tasks that are awaited or not, errors of three classes and handlers for one of them, for all or for none. Half of the programs have
-one or two modules with functions and variables of their own, whose names are those of the program, and the files load each other
-at the top, in blocks and in functions, also in circles. Many of the statements fail, and most are protected by an `or_else`. What it prints has to be the same line for line, and so has the
+one or two modules with functions and variables of their own, whose names are those of the program, and a class each. The files load
+each other at the top, in blocks and in functions, also in circles, and some modules fail the first time. Many of the statements fail, and most are protected by an `or_else`. What it prints has to be the same line for line, and so has the
 way it ends: the error code and the line of an error that nothing caught.
 
 The check before the run would refuse most of these programs, so they run without it (tests/check_fuzz.py is about the check).
@@ -309,8 +309,11 @@ class Reference:
         self.prog = prog
         self.out = []
         self.file = File()
+        self.files = [self.file]
         self.functions = dict(prog.files[''].funcs)
         self.loaded = {}
+        self.failed = {}
+        self.tries = Counter()
         self.line = 0
         self.depth = 0
         self.steps = 0
@@ -406,7 +409,9 @@ class Reference:
         if frame is not None and frame.pure and (not fn.pure):
             self.fail('E4-029')
         if not fn.is_async or awaited:
-            return self.call(fn, args, self_, owner)
+            result = self.call(fn, args, self_, owner)
+            self.started = None  # a task that the function returns was given to the function, which a statement does not undo
+            return result
         for p, a in zip(fn.params, args):
             if not self.accepts(p[1], a):
                 self.fail('E4-030')
@@ -417,6 +422,7 @@ class Reference:
         t.detached = self.detach
         self.detach = False
         t.line = self.line
+        self.started = t
         self.tasks.append(t)
         self.ready.append(t)
         if len(self.tasks) > 60:
@@ -704,7 +710,7 @@ class Reference:
                     return m[1].is_async
             sc = sc.up
         if name not in self.functions and re.fullmatch('f[0-9]', name):
-            self.fail('E4-002')
+            return True  # of a module that has not been loaded: the call says so, once its arguments are there
         return name in self.functions and self.functions[name].is_async
 
     def module_variable(self, frame, module, name):
@@ -725,18 +731,24 @@ class Reference:
 
     def use(self, frame, module):
         by = (frame.file or self.file).modules
-        before = by.get(module)
         if module in self.loaded:
             by[module] = self.loaded[module]
             return
-        file = by[module] = self.loaded[module] = File()
+        file = self.loaded[module] = File()
+        for f in self.files:  # those that were loaded while it failed read it too
+            for name, known in f.modules.items():
+                if known and known is self.failed.get(module):
+                    f.modules[name] = file
+        before = by.get(module)
+        by[module] = file
+        self.files.append(file)
         for name, fn in self.prog.files[module].funcs.items():
             self.functions[name] = copy.copy(fn)
             self.functions[name].file = file
         try:
             self.block(self.prog.files[module].main, Frame(file.scope, file=file))
         except Raised:
-            del self.loaded[module]
+            self.failed[module] = self.loaded.pop(module)
             by[module] = before
             raise
 
@@ -756,6 +768,10 @@ class Reference:
             return e[1]
         if k == 'of':
             return self.module_variable(frame, e[1], e[2])
+        if k == 'made':  # with the class that a module declares, which is there from the time its loading begins
+            if e[1] not in self.loaded and e[1] not in self.failed:
+                self.fail('E4-002')
+            return self.prog.numbers[e[1]]
         if k == 'self':
             return frame.self
         if k == 'dot':
@@ -1010,8 +1026,9 @@ class Reference:
         elif k == 'unpack':
             self.unpack(frame, t[2], self.evaluate(t[3], frame), t[4])
         elif k == 'expr':
+            self.started = None
             r = self.evaluate(t[2], frame)
-            if isinstance(r, TaskValue) and t[2][0] in ('call', 'mcall',
+            if isinstance(r, TaskValue) and r is self.started and t[2][0] in ('call', 'mcall',
                     'super') and (r is self.tasks[-1]) and (r.state == 'queued') and (not r.waiters):
                 r.detached = True
         elif k == 'fail':
@@ -1025,6 +1042,10 @@ class Reference:
                     v.error.line = self.line
                 raise Raised(v.error.code, v.error.line, v, v.error.name, v.error.msg)
             self.fail('E4-005')
+        elif k == 'try':
+            self.tries[t[2]] += 1
+            if self.tries[t[2]] < 2:
+                raise Raised('E7-001', self.line, None, 'Error', 'not yet')
         elif k == 'print':
             self.print_line([self.evaluate(x, frame) for x in t[2]])
         elif k == 'errline':
@@ -1291,6 +1312,8 @@ def expression_text(e, q):
         return e[1]
     if k == 'of':
         return e[1] + '.' + e[2]
+    if k == 'made':
+        return f'Of_{e[1]}().number_of()'
     if k == 'self':
         return 'self'
     if k == 'newerr':
@@ -1369,6 +1392,8 @@ class Writer:
             n = one(written(t[2]))
         elif k == 'fail':
             n = one('fail ' + written(t[2]))
+        elif k == 'try':
+            n = one(f'if try_{t[2]}() < 2 do: fail "not yet" end')
         elif k == 'print':
             n = one('print(' + ', '.join(written(a) for a in t[2]) + ')')
         elif k == 'errline':
@@ -1551,6 +1576,8 @@ class Generator:
             o = [('of', m, n) for m in c.modules for n, ty in self.types[m].items() if ty == t or self.chance(0.02)]
             if o:
                 return self.pick(*o)
+        if c.modules and t == 'number' and self.chance(0.06):
+            return ('made', self.pick(*c.modules))
         if d > 0:
             for _ in range(3):
                 w = r.randrange(9)
@@ -2027,6 +2054,8 @@ class Generator:
         for file in ['', *modules]:
             self.uses[file] = [m for m in modules if m != file and (file == '' or self.chance(0.7))]
         home = {n: self.pick('', *modules) for n in self.signatures}
+        self.numbers = {m: float(r.randrange(100)) for m in modules}
+        self.fail_first = [m for m in modules if self.chance(0.4)]
         mn = ['m1', 'm2', 'm3']
         for n in cn:
             k = self.classes[n]
@@ -2060,6 +2089,7 @@ class Generator:
         W = Writer()
         P = RandomProgram()
         P.files = {file: RandomFile() for file in self.types}
+        P.numbers = self.numbers
         W.put(0, 'class Oops extends Error do: end')
         W.put(0, 'class Worse extends Oops do: end')
         P.classes = {}
@@ -2123,6 +2153,20 @@ class Generator:
         self.any_async = waits
         if name and self.chance(0.1):
             main.append(('fail', 0, ('lit', 'boom')))
+        if name in self.fail_first:
+            main.insert(r.randint(0, len(main)), ('try', 0, name))
+        if name:
+            W.put(0, f'class Of_{name} do:')
+            W.put(1, f'pure func number number_of() do: return {self.numbers[name]:g} end')
+            W.put(0, 'end')
+        else:
+            for m in self.fail_first:
+                W.put(0, f'number tries_{m} = 0')
+                W.put(0, f'func number try_{m}() do:')
+                W.put(1, f'global tries_{m}')
+                W.put(1, f'tries_{m} += 1')
+                W.put(1, f'return tries_{m}')
+                W.put(0, 'end')
         made.main = W.body(flattened(main), 0)
         for i, n in enumerate(order):
             if home[n] != name:

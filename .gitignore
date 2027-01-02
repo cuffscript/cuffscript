@@ -14,6 +14,7 @@ __pycache__/
 testfile.cuff
 fuzz-failures/
 reference-failures/
+coverage-fuzz-failures/
 
 *.log
 .DS_Store

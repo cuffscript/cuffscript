@@ -80,6 +80,19 @@ jobs:
                     ASAN_OPTIONS: detect_leaks=1
                     UBSAN_OPTIONS: print_stacktrace=1
                 run: python3 tests/reference_fuzz.py ./cuffc-san --count 2000
+            -   name: Change texts at random and follow the code that they reach
+                shell: bash
+                run: |
+                    g++ -std=c++17 -O1 -g1 -fsanitize=address,undefined -fno-sanitize-recover=all -fsanitize-coverage=trace-pc \
+                        -DCUFF_VM_CHECK -I. tests/coverage_fuzz.cpp -o coverage_fuzz
+                    for target in program source matching data response; do ./coverage_fuzz $target 90 || exit 1; done
+            -   name: Keep the texts that failed
+                if: failure()
+                uses: actions/upload-artifact@v7
+                with:
+                    name: coverage-fuzz-failures
+                    path: coverage-fuzz-failures/
+                    if-no-files-found: ignore
 
     # The search for cycles at nearly every step: a value it frees while something still uses it shows at once. It is a job of
     # its own, beside the one above, because each runs the whole suite under the sanitizers.

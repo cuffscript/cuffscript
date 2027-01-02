@@ -650,14 +650,7 @@ namespace cuff
 
                 if (c == '"' || c == '\'' || (c == 'f' && state_.peek(1) == '"'))
                 {
-                    if (c == 'f' && state_.peek(1) != '"')
-                    {
-                        tokens.push_back(scanIdentifier(state_));
-                    }
-                    else
-                    {
-                        tokens.push_back(scanString(state_));
-                    }
+                    tokens.push_back(scanString(state_));
                     state_.pendingSpaceBefore = false;
                     continue;
                 }

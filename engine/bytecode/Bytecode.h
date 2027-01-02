@@ -374,6 +374,7 @@ namespace cuff::bc
         };
         std::vector<Module> modules;
         bool complete = false; // the table of a module that has run to its end: nothing in it is declared any more
+        bool failed = false;   // the table of a module that ended with an error: its file can be loaded again
 
         // True when a name that stood for one module may stand for two from now on.
         CUFF_COLD bool addModule(const UseStmt &use)

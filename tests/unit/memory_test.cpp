@@ -44,6 +44,8 @@ void operator delete(void *block) noexcept
 void operator delete(void *block, std::size_t) noexcept { operator delete(block); }
 
 #include "engine/CuffEngine.h"
+#include "temp_folder.h"
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -218,6 +220,25 @@ int main()
                        allowed = keep;
                        return errorOf(engine.call(name, std::move(arguments)));
                    }, true);
+    }
+
+    // Modules: one that fails and is loaded again, one that reads it meanwhile, and one that takes its place.
+    {
+        const std::filesystem::path folder = tempFolder("cuff_memory_modules");
+        std::filesystem::create_directories(folder / "other");
+        const auto module = [&](const char *name, const char *text) { std::ofstream(folder / name, std::ios::binary) << text; };
+        module("shape.cuff", "str unit = \"a unit with a name of some length\"\nclass Shape do:\n    list sides = [1, 2, 3]\nend\nlist made = [Shape()]\nuse reader from .\n"
+                             "if next_try() < 2 do: fail \"this is not the time to load the module\" end\n");
+        module("reader.cuff", "use shape from .\nfunc read() do: return shape.unit + shape.unit end\n");
+        module("other/plan.cuff", "class Plan do: str name = \"the class of the module that did not fail\" end\n");
+        module("plan.cuff", "class Plan do: end\nclass Second extends Plan do: end\nlist kept = [Plan(), Second()]\nfail \"this one fails every time it is loaded\"\n");
+        const std::string program = "number tries = 0\nfunc number next_try() do:\n    global tries\n    tries += 1\n    return tries\nend\n"
+                                    "use shape from . or_else do: end\nany old = Shape()\nuse shape from .\nassert(length(read()) > 20 and !(old isa Shape), \"loaded again\")\n"
+                                    "use plan from . or_else do:\n    use plan from ./other\nend\nassert(length(Plan().name) > 20, \"in its place\")\n";
+        const std::string dir = folder.string();
+        for (const long alsoRefused : {0L, 3L})
+            refuseEach("modules", alsoRefused, [&] { return errorOf(Engine::execute(program, dir)); });
+        std::filesystem::remove_all(folder);
     }
 
     // A call that is refused lets go of its arguments, wherever they had been put by then. Such a call stands in a loop: what it

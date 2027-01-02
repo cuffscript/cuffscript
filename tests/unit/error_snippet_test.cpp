@@ -210,7 +210,7 @@ int main()
                   "print(f\"v: {1 +}\")", "               ^");
     expectSnippet("f-string, same error outside the f-string", "print(nope(1))\n", "print(nope(1))", "      ^^^^");
 
-    // The case that was reported: a call inside an f-string that fails when its argument is checked.
+    // A call inside an f-string that fails when its argument is checked.
     {
         auto r = runSource("func fib(str n) do:\n    return n\nend\nprint(f\"fib(10) = {fib(10)}\")\n");
         check(!r.success && contains(r.error, "[E4-030] Runtime Error at line 4, column 24") &&

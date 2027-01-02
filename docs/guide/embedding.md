@@ -231,7 +231,7 @@ for other purposes may prefer its usual allocator. The header does nothing in a 
 `make wasm` builds `wasm/bindings.cpp` with Emscripten into `npm/dist/`, and the [`cuffscript-wasm`](../../npm/README.md) package
 ships the result. The [package's README](../../npm/README.md) shows how to load the module and describes its calls: `cuffRun` runs a program, `cuffCheck` looks for mistakes in one, `cuffDump` prints its syntax tree and `cuffBytecode` its bytecode.
 
-The binding does not expose the engine options, so a script runs with the defaults: no step or time budget, and every library enabled. A browser cannot open
+Of the engine's options the binding takes only `scriptFile`, as the last argument of `cuffRun` and `cuffBytecode`, so a script runs with the defaults: no step or time budget, and every library enabled. A browser cannot open
 ordinary network connections, so do not expect `DLC:network` to work there, and a `time_sleep` keeps the processor busy for its length, because
 the module has nothing to wait on. The memory of the module is capped by the build flags in the `Makefile`, which
 also bounds what a script can allocate. A page that runs code it did not write should run the module in a Web Worker that it can terminate. Output reaches the page through the `print` callback given when the module is created, and `input` reads

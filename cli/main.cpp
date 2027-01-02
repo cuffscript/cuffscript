@@ -25,14 +25,11 @@
 
 namespace
 {
-    // The unmodified engine's run() can't be cancelled from outside once it
-    // has started, so an interactive shell needs its own bound on how long
-    // one entered chunk may run, or a single infinite loop would hang the
-    // session with no way out short of closing the window. This is that
-    // bound. The engine only checks it every ~1000 loop iterations/calls, and
-    // time spent waiting inside input() counts, so a program that waits on the
-    // keyboard for longer than this and then does a burst of work can hit it:
-    // use --timeout 0 for such programs.
+    // The engine's run() can't be cancelled from outside once it has started, so an interactive shell needs its own bound
+    // on how long one entered chunk may run, or a single infinite loop would hang the session with no way out short of
+    // closing the window. The engine looks at the clock every 1024 steps (passes of a loop, calls), and time spent
+    // waiting inside input() counts, so a program that waits on the keyboard for longer than this and then does a burst
+    // of work can hit it: use --timeout 0 for such programs.
     constexpr uint64_t kDefaultTimeoutMs = 15000;
 
     // `prog` is UTF-8, as the whole command line is (Platform.h).

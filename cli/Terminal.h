@@ -145,8 +145,7 @@ namespace cuff::cli
     // Reads a real console through ReadConsoleW, so non-ASCII input arrives
     // intact, and hands it out as UTF-8. Installed as std::cin's buffer
     // purely so the language's own input() builtin (which calls
-    // std::getline(std::cin, ...) directly, unmodified) gets correct UTF-8
-    // text on Windows.
+    // std::getline(std::cin, ...) directly) gets correct UTF-8 text on Windows.
     class ConsoleInBuf : public std::streambuf
     {
     public:
@@ -184,7 +183,7 @@ namespace cuff::cli
 
     // Runs on a system-created thread: only touches atomics and raw handle
     // calls, so it is safe regardless of what the main thread is doing. The
-    // engine, unmodified, has no hook to ask a running computation to stop,
+    // engine has no hook to ask a running computation to stop,
     // so if execution is in progress the only safe option is to exit.
     // While idle this does nothing: LineEditor reads Ctrl+C itself as a raw
     // key (it switches the console's processed-input handling off for the

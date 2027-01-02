@@ -27,14 +27,17 @@ export interface CuffScriptFS {
 
 export interface CuffScriptModule {
   // Parses and executes CuffScript source. `scriptDir` is the virtual-FS
-  // directory used to resolve `use <name> from <path>` imports.
-  cuffRun(source: string, scriptDir: string): RunOutcome;
+  // directory used to resolve `use <name> from <path>` imports. `scriptFile`
+  // is the virtual-FS path of the file that `source` was read from: a module
+  // that uses that file then reads the variables of the running program.
+  // Without it, the file would be run again as a module.
+  cuffRun(source: string, scriptDir: string, scriptFile?: string): RunOutcome;
   // Looks `source` through for mistakes, as cuffRun does before the program starts, and does not run it.
   cuffCheck(source: string): RunOutcome;
   // Parses `source` only and writes a token/AST dump through `print`.
   cuffDump(source: string): RunOutcome;
   // Runs the script and writes each piece of bytecode through `print` as it is compiled, as `cuffc --bytecode` does.
-  cuffBytecode(source: string, scriptDir: string): RunOutcome;
+  cuffBytecode(source: string, scriptDir: string, scriptFile?: string): RunOutcome;
   // Formats the source as cufffmt does, with the same checks. Nothing is run and nothing is printed.
   cuffFormat(source: string): FormatOutcome;
   // The version of the engine in this module, such as "6.11.0"; the same as the package's own version.

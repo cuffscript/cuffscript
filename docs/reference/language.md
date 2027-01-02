@@ -798,7 +798,7 @@ number total = add_numbers(2, 3)
 - A function is declared with `func [name]([parameters]) do:` followed by an indented body and
   `end`, or on one line: `func twice(number x) do: return x * 2 end`. The type of what it returns may stand before the name:
   `func number twice(number x) do:` (section 6.3).
-- Functions are declared at the top level of a program or module (or in a block of it: such a function exists once its
+- Functions are declared at the top level of a program or module (or in a block of it, or with an `or_else` behind it: such a function exists once its
   declaration has run). Declaring one inside another function or a method is an error (`E4-018`).
 - A call is `name(arguments)`. It is a statement on its own line or an expression. It does not use
   `do:`. Calling a name that is not defined is an error (`E4-002`).
@@ -1150,7 +1150,8 @@ Either way the separator is `/` on every system, and a backslash is `E2-001`. An
   directory the host configured as the root. An absolute path or one that escapes is an error
   (`E5-006`). A missing file is `E5-001`, and a file that fails to parse is `E5-002`.
 - The module's code runs once, at the first `use`. Later `use` statements for it, including circular
-  ones, do nothing.
+  ones, do nothing. A module that ends with an error has not been loaded, and the next `use` runs it again: its functions
+  and classes, and those of another module with the same names, then replace the ones that were declared before it failed.
 - Its functions and classes become available to the whole program. Its top-level variables stay its own (section 7.2).
 - `greetings.NAME` reads a top-level variable of the module, anywhere in the file that has the `use`. Before the `use` has run, and for a name that the module does not have,
   it is `E4-001`; in a `pure` function it is `E4-027`.

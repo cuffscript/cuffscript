@@ -41,6 +41,7 @@ namespace cuff
         Ref<const ClassInfo> parent;
         bool isBuiltin = false;
         mutable bool isExtended = false; // a class of the program extends it
+        bool abandoned = false;          // the module it was written in failed: another class can take the name
         int depth = 0; // 0 for a class without a parent
         std::vector<Field> fields;
         std::unordered_map<uint32_t, uint32_t> fieldIndex;

@@ -183,8 +183,8 @@ namespace cuff
     // The three lines that show where it went wrong, then the message beside the marks:
     //
     //       |
-    //     3 |     set returnable func add(number a, number b) do:
-    //       |     ^^^ unexpected keyword
+    //     3 |     print(total / count)
+    //       |                 ^ division by zero
     //
     // `indent` goes in front of every line. A message of several lines keeps its lines under the first one.
     inline std::string formatSnippet(const Snippet &s, const std::string &label, const std::string &indent = std::string())

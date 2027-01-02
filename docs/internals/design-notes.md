@@ -32,6 +32,7 @@ measurements and the alternatives that were tried.
 - **A variable of a module is read as `module.name`, and a function is called without a prefix.** Functions and classes belong to the whole program, so a prefix would be a second way to write a call. [104]
 - **From outside, a variable of a module can only be read.** What may be changed from everywhere cannot be relied on inside, and a function of the module can allow as much as it wants. [104]
 - **In one function a name is a module that is read or a variable, never both.** `price.rate` could be either, and a choice would be made in silence and wrong for somebody. In a `with` block the member comes first, as it does for every name. [104]
+- **A module that fails can be loaded again, and keeps no name for itself.** Its functions and classes give way to those that are declared next, so a program can try once more or take another file. What already refers to them, an object or a running call, keeps them. [105]
 - **The program's own file is a module like any other, and is not run twice.** A module that uses it would otherwise make a second copy of its variables and hand the program's functions over to that. [104]
 
 - **The type a function returns stands before its name,** as every type stands before the name it is about. An arrow or a second colon would be a new
@@ -68,7 +69,8 @@ measurements and the alternatives that were tried.
 - **Matching has a budget of steps, time and depth,** so a pattern that backtracks badly ends with an error that can be caught. [10]
 - **A place the rest of a pattern has failed from is not tried again,** outside a repeated group. A pattern has no back-references, so
   nothing else decides it, and a line read with one capture after another costs the size of the pattern times its length instead
-  of every way of dividing it. A repeated group is left out because each time round is a different place. [90]
+  of every way of dividing it. A repeated group is left out because each time round is a different place. The record of those places is made
+  as soon as the steps taken cost more than making it. [90, 105]
 - **With `i`, a negated set leaves out both cases of a letter,** as JavaScript does: `[!a]` that took `A` would not mean "not a". [90]
 - **Case is Unicode's, one character to one character, with English letters kept to themselves in a pattern.** Unicode counts the Kelvin sign as a
   `k`, so a name checked with `[a-z]` and `i` could hold characters that only look English. [94]
@@ -217,4 +219,5 @@ measurements and the alternatives that were tried.
 - **Look for work that grows with the square of the size** by timing a function at one size and at eight times that size. [89]
 - **Compare with another implementation** (Python's, usually) on many random inputs, and two builds of the engine with each other on random programs. [69, 77] What two builds have wrong
   together only a second interpreter shows, one written from the reference and as plain as it can be. [101]
+- **Let the code say where a random text should go next.** Programs made from rules reach what the rules describe. Texts that are changed at random, and kept when they make other code run, reach the rest. [105]
 - **A test has to be able to fail.** Run a new tool once with an engine that does nothing, one that refuses everything and one that crashes. [101]

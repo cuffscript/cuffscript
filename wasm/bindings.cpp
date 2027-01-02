@@ -5,7 +5,7 @@
 // print()/input() inside the interpreter talk to std::cout/std::cin as usual
 // (see engine/interpreter/NativeFunctions.h); the Emscripten runtime forwards
 // those through the `print` / `stdin` callbacks the host page passes in when
-// instantiating the module, so no engine code changes were needed here.
+// instantiating the module.
 #include <emscripten/bind.h>
 #include "../engine/CuffEngine.h"
 #include "../engine/debug/BytecodePrinter.h"
@@ -29,10 +29,13 @@ static RunOutcome toOutcome(const cuff::Engine::Outcome &result)
 
 // Parses and executes `source`. `scriptDir` resolves relative
 // `use <name> from <path>` imports against the virtual filesystem
-// (see FS.mkdirTree/writeFile on the JS side).
-RunOutcome cuffRun(const std::string &source, const std::string &scriptDir)
+// (see FS.mkdirTree/writeFile on the JS side). `scriptFile` is the file there
+// that `source` was read from, for a module that uses it; empty for none.
+RunOutcome cuffRun(const std::string &source, const std::string &scriptDir, const std::string &scriptFile)
 {
-    return toOutcome(cuff::Engine::execute(source, scriptDir));
+    cuff::Engine::Options options;
+    options.scriptFile = scriptFile;
+    return toOutcome(cuff::Engine::execute(source, scriptDir, options));
 }
 
 // Looks `source` through as a run does before it starts, and does not run it, mirroring `cuffc --check`.
@@ -52,9 +55,10 @@ RunOutcome cuffDump(const std::string &source)
 
 // Runs `source` and writes each piece of bytecode to stdout as the engine compiles it, in order with what the
 // program prints, mirroring `cuffc --bytecode`.
-RunOutcome cuffBytecode(const std::string &source, const std::string &scriptDir)
+RunOutcome cuffBytecode(const std::string &source, const std::string &scriptDir, const std::string &scriptFile)
 {
     cuff::Engine::Options options;
+    options.scriptFile = scriptFile;
     options.onCompiled = [](const cuff::bc::Proto &proto) { std::cout << cuff::BytecodePrinter::print(proto); };
     return toOutcome(cuff::Engine::execute(source, scriptDir, options));
 }
@@ -103,10 +107,13 @@ EMSCRIPTEN_BINDINGS(cuffscript_wasm)
         .field("text", &FormatOutcome::text)
         .field("error", &FormatOutcome::error);
 
+    // JavaScript may leave `scriptFile` out: embind picks the function by the number of arguments.
     function("cuffRun", &cuffRun);
+    function("cuffRun", +[](const std::string &source, const std::string &scriptDir) { return cuffRun(source, scriptDir, ""); });
     function("cuffCheck", &cuffCheck);
     function("cuffDump", &cuffDump);
     function("cuffBytecode", &cuffBytecode);
+    function("cuffBytecode", +[](const std::string &source, const std::string &scriptDir) { return cuffBytecode(source, scriptDir, ""); });
     function("cuffFormat", &cuffFormat);
     function("cuffVersion", &cuffVersion);
 }

@@ -1,0 +1,5 @@
+note: its second class cannot be declared, so its first one is not either
+class Shape do:
+    boolean of_two = true
+end
+class Second extends Nothing do: end

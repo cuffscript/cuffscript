@@ -88,7 +88,7 @@ cookie the server sets is sent back only by a script that puts it in a `Cookie` 
 
 The body of the response is returned as the bytes the server sent, in a `str`. A response sent in chunks
 (`Transfer-Encoding: chunked`) is reassembled; one in any other transfer coding is refused. A body that stops before the length
-the server announced is an error too, never a shorter `str`. The answer to
+the server announced is an error too, never a shorter `str`, and so are two lengths that differ and a chunk longer than its size. The answer to
 a `HEAD` and a `204` or `304` have no body, which gives an empty string. A body that the server compressed is not unpacked; the
 library does not ask for one, so leave `Accept-Encoding` out. An interim response (`100 Continue`, `103 Early Hints`) is
 passed over for the one that follows it.
@@ -148,7 +148,7 @@ name is the exception: it holds the whole program up until the system answers.
     `198.18.0.0/15`, and multicast, reserved and broadcast addresses from `224.0.0.0` up.
   - IPv6: `::` and `::1`, unique-local `fc00::/7`, link-local and site-local `fe80::/9`, multicast `ff00::/8`, and
     a site's own NAT64 prefix `64:ff9b:1::/48`; and an
-    IPv6 address that carries an IPv4 address (`::ffff:a.b.c.d`, `::a.b.c.d`, the NAT64 prefix `64:ff9b::/96` and 6to4
+    IPv6 address that carries an IPv4 address (`::ffff:a.b.c.d`, `::ffff:0:a.b.c.d`, `::a.b.c.d`, the NAT64 prefix `64:ff9b::/96` and 6to4
     `2002::/16`) is judged by that IPv4 address.
 
 ```cuff

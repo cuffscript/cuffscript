@@ -223,6 +223,8 @@ namespace cuff::regex
             {
                 node.follow[0] = follow[0];
                 node.follow[1] = follow[1];
+                node.onlyFollow[0] = follow[0].only();
+                node.onlyFollow[1] = follow[1].only();
                 node.hasFollow = true;
             }
             // Inside, the child is followed by another of itself or by what follows the repeat. The parser wraps every

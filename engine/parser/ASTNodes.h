@@ -59,11 +59,12 @@ namespace cuff
         IdentifierExpr(std::string n, SourceLocation l) : name(std::move(n)), nameId(internName(name)), loc(l) {}
     };
 
+    // The constructors of the nodes that own an Expr are defined at the end of this file, where Expr is complete.
     struct ListLiteral
     {
         std::vector<std::unique_ptr<Expr>> elements;
         SourceLocation loc;
-        ListLiteral(std::vector<std::unique_ptr<Expr>> e, SourceLocation l); // defined at the end of this file, where Expr is complete
+        ListLiteral(std::vector<std::unique_ptr<Expr>> e, SourceLocation l);
     };
 
     struct MapLiteral
@@ -75,7 +76,7 @@ namespace cuff
         };
         std::vector<Pair> pairs;
         SourceLocation loc;
-        MapLiteral(std::vector<Pair> p, SourceLocation l); // defined at the end of this file, where Expr is complete
+        MapLiteral(std::vector<Pair> p, SourceLocation l);
     };
 
     struct FStringExpr
@@ -88,7 +89,7 @@ namespace cuff
         };
         std::vector<Segment> segments;
         SourceLocation loc;
-        FStringExpr(std::vector<Segment> s, SourceLocation l); // defined at the end of this file, where Expr is complete
+        FStringExpr(std::vector<Segment> s, SourceLocation l);
     };
 
     enum class BinOp
@@ -150,7 +151,7 @@ namespace cuff
         std::unique_ptr<Expr> left;
         std::unique_ptr<Expr> right;
         SourceLocation loc;
-        BinaryOp(BinOp o, std::unique_ptr<Expr> l, std::unique_ptr<Expr> r, SourceLocation lc); // defined at the end of this file, where Expr is complete
+        BinaryOp(BinOp o, std::unique_ptr<Expr> l, std::unique_ptr<Expr> r, SourceLocation lc);
     };
 
     struct UnaryOp
@@ -158,7 +159,7 @@ namespace cuff
         UnOp op;
         std::unique_ptr<Expr> operand;
         SourceLocation loc;
-        UnaryOp(UnOp o, std::unique_ptr<Expr> e, SourceLocation l); // defined at the end of this file, where Expr is complete
+        UnaryOp(UnOp o, std::unique_ptr<Expr> e, SourceLocation l);
     };
 
     struct IndexAccess
@@ -166,7 +167,7 @@ namespace cuff
         std::unique_ptr<Expr> target;
         std::unique_ptr<Expr> index;
         SourceLocation loc;
-        IndexAccess(std::unique_ptr<Expr> t, std::unique_ptr<Expr> i, SourceLocation l); // defined at the end of this file, where Expr is complete
+        IndexAccess(std::unique_ptr<Expr> t, std::unique_ptr<Expr> i, SourceLocation l);
     };
 
     struct SliceAccess
@@ -175,7 +176,7 @@ namespace cuff
         std::unique_ptr<Expr> start;
         std::unique_ptr<Expr> end;
         SourceLocation loc;
-        SliceAccess(std::unique_ptr<Expr> t, std::unique_ptr<Expr> s, std::unique_ptr<Expr> e, SourceLocation l); // defined at the end of this file, where Expr is complete
+        SliceAccess(std::unique_ptr<Expr> t, std::unique_ptr<Expr> s, std::unique_ptr<Expr> e, SourceLocation l);
     };
 
     struct PatternLiteral
@@ -198,7 +199,7 @@ namespace cuff
         std::vector<std::unique_ptr<Expr>> args;
         SourceLocation loc;
         bool inWith = false; // written inside a `with` block of the same function: the object's methods are looked at first
-        FunctionCall(std::string n, std::vector<std::unique_ptr<Expr>> a, SourceLocation l); // defined at the end of this file, where Expr is complete
+        FunctionCall(std::string n, std::vector<std::unique_ptr<Expr>> a, SourceLocation l);
     };
 
     // target.name. A null target is the leading-dot form `.name`, the member of the innermost `with` object.
@@ -208,7 +209,7 @@ namespace cuff
         std::string name;
         uint32_t nameId;
         SourceLocation loc;
-        MemberAccess(std::unique_ptr<Expr> t, std::string n, SourceLocation l); // defined at the end of this file, where Expr is complete
+        MemberAccess(std::unique_ptr<Expr> t, std::string n, SourceLocation l);
     };
 
     // target.name(args), or `.name(args)` with a null target.
@@ -219,7 +220,7 @@ namespace cuff
         uint32_t nameId;
         std::vector<std::unique_ptr<Expr>> args;
         SourceLocation loc;
-        MethodCall(std::unique_ptr<Expr> t, std::string n, std::vector<std::unique_ptr<Expr>> a, SourceLocation l); // defined at the end of this file, where Expr is complete
+        MethodCall(std::unique_ptr<Expr> t, std::string n, std::vector<std::unique_ptr<Expr>> a, SourceLocation l);
     };
 
     struct SuperCall
@@ -228,7 +229,7 @@ namespace cuff
         uint32_t nameId;
         std::vector<std::unique_ptr<Expr>> args;
         SourceLocation loc;
-        SuperCall(std::string n, std::vector<std::unique_ptr<Expr>> a, SourceLocation l); // defined at the end of this file, where Expr is complete
+        SuperCall(std::string n, std::vector<std::unique_ptr<Expr>> a, SourceLocation l);
     };
 
     struct IsaExpr
@@ -238,7 +239,7 @@ namespace cuff
         uint32_t classNameId;
         SourceLocation loc;
         SourceLocation classLoc; // the class's name after `isa`
-        IsaExpr(std::unique_ptr<Expr> t, std::string c, SourceLocation l); // defined at the end of this file, where Expr is complete
+        IsaExpr(std::unique_ptr<Expr> t, std::string c, SourceLocation l);
     };
 
     // `await call` or `await task`. `call` is what follows the keyword: a FunctionCall, MethodCall or SuperCall, which
@@ -247,7 +248,7 @@ namespace cuff
     {
         std::unique_ptr<Expr> call;
         SourceLocation loc;
-        AwaitExpr(std::unique_ptr<Expr> c, SourceLocation l); // defined at the end of this file, where Expr is complete
+        AwaitExpr(std::unique_ptr<Expr> c, SourceLocation l);
     };
 
     // An index of the place that `place += value` changes, where the old value is read: what `of`, which belongs to the
@@ -901,7 +902,7 @@ namespace cuff
         std::vector<uint32_t> declaredNames; // the variables its top level declares, outside any block
         // For the check before the run (check/Checker.h):
         std::vector<std::string> libraries;    // every library that a `use` of the text names
-        std::vector<uint32_t> blockFunctions;  // the functions declared in a block of the top level
+        std::vector<uint32_t> blockFunctions;  // the functions declared in a block of the top level, or with an `or_else`
         std::vector<const UseStmt *> modules;  // every `use` of the text that loads a module
         size_t afterModules = 0;               // how many statements there are up to the last that loads a module
         bool functionsLoadModules = false;

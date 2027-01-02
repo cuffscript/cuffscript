@@ -1,0 +1,17 @@
+note: fails the first time, after another module has come to read a variable of it
+number sides = 4
+class Shape do:
+    number size = 0
+
+    func init(number size) do:
+        self.size = size
+    end
+end
+func str kind() do:
+    return "shape"
+end
+use shape_reader from ./fixtures
+if next_try() < 2 do:
+    fail "not yet"
+end
+sides = 6

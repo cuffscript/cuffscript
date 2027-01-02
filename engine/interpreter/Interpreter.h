@@ -478,8 +478,10 @@ namespace cuff
 
         // ---- classes -------------------------------------------------------------------------------------------
         // The registry belongs to this interpreter (there is no process-wide class table), indexed by name id like
-        // userById_. A class is declared once in a program, whichever run or module declares it.
+        // userById_. A class is declared once in a program, whichever run or module declares it; only one of a module
+        // that failed gives its name up (ClassInfo::abandoned).
         std::vector<Ref<ClassInfo>> classById_;
+        std::vector<Ref<ClassInfo>> replacedClasses_; // kept, since compiled code may know a class by its address
         size_t classCount_ = 0;
         uint32_t classSerial_ = 0;
         Ref<ClassInfo> errorClass_;
@@ -744,7 +746,7 @@ namespace cuff
                    "end\n";
         }
 
-        void initialIdsAndPrelude()
+        CUFF_COLD void initialIdsAndPrelude()
         {
             initId_ = internName("init");
             toStrId_ = internName("to_str");
@@ -821,7 +823,7 @@ namespace cuff
 
         // Declares every class of `program` before anything runs, so a class can be used above where it is written
         // and `extends` can name a class that comes later in the file.
-        void registerClasses(const Program &program)
+        CUFF_COLD void registerClasses(const Program &program)
         {
             std::vector<const ClassDecl *> decls;
             for (const auto &s : program.statements)
@@ -839,6 +841,7 @@ namespace cuff
                                 "too many classes (a program can declare at most " + std::to_string(limits::kMaxClasses) + ")",
                                 decls.front()->loc);
 
+            // Every name is looked at before any class is built, so a name that is taken declares nothing.
             std::unordered_map<uint32_t, size_t> inBatch;
             for (size_t i = 0; i < decls.size(); ++i)
             {
@@ -850,7 +853,7 @@ namespace cuff
                 checkClassNameFree(d);
             }
 
-            std::vector<uint8_t> state(decls.size(), 0);
+            std::vector<uint8_t> state(decls.size(), 0); // of each: 0 not begun, 1 being built (its parent first), 2 built
             for (size_t i = 0; i < decls.size(); ++i)
                 buildClass(decls, inBatch, state, i);
         }
@@ -871,7 +874,7 @@ namespace cuff
 
         void checkClassNameFree(const ClassDecl &d) const
         {
-            if (const ClassInfo *existing = findClass(d.nameId))
+            if (const ClassInfo *existing = findClass(d.nameId); existing && !existing->abandoned)
             {
                 if (existing->isBuiltin)
                     throwClassError(ErrorCode::ClassNameConflict, "'" + d.name + "' is a built-in class and cannot be declared again", d.nameLoc,
@@ -886,8 +889,8 @@ namespace cuff
                                 "classes and functions share one namespace; rename one of them");
         }
 
-        void buildClass(const std::vector<const ClassDecl *> &decls, const std::unordered_map<uint32_t, size_t> &inBatch,
-                        std::vector<uint8_t> &state, size_t index)
+        CUFF_COLD void buildClass(const std::vector<const ClassDecl *> &decls, const std::unordered_map<uint32_t, size_t> &inBatch,
+                                  std::vector<uint8_t> &state, size_t index)
         {
             if (state[index] == 2)
                 return;
@@ -999,9 +1002,13 @@ namespace cuff
 
             if (d.nameId >= classById_.size())
                 classById_.resize(d.nameId + 1);
-            ++classCount_;
             nameTaken(d.nameId);
-            classById_[d.nameId] = std::move(info);
+            Ref<ClassInfo> &place = classById_[d.nameId];
+            if (place)
+                replacedClasses_.push_back(std::move(place));
+            else
+                ++classCount_;
+            place = std::move(info);
             state[index] = 2;
         }
 
@@ -1018,7 +1025,7 @@ namespace cuff
             blockFunctions_.insert(program.blockFunctions.begin(), program.blockFunctions.end());
             functionsLoadModules_ = functionsLoadModules_ || program.functionsLoadModules;
             std::vector<std::pair<uint32_t, UserFn>> before;
-            const size_t classesBefore = classCount_;
+            const size_t replacedBefore = replacedClasses_.size();
             try
             {
                 for (const auto &s : program.statements)
@@ -1037,24 +1044,28 @@ namespace cuff
                 for (auto it = before.rbegin(); it != before.rend(); ++it)
                     if (it->first < userById_.size())
                         userById_[it->first] = it->second;
-                // Classes are built only once all of them were found free to declare, so a class of this text that
-                // is there now was built by it.
-                if (classCount_ != classesBefore)
-                    for (const auto &s : program.statements)
-                        if (s->kind == StmtKind::ClassDecl)
-                        {
-                            const uint32_t id = s->apart<ClassDecl>().nameId;
-                            if (id < classById_.size() && classById_[id])
-                            {
-                                classById_[id] = nullptr;
-                                --classCount_;
-                            }
-                        }
+                forEachClassOf(program, [this](Ref<ClassInfo> &cls)
+                               {
+                                   cls = nullptr;
+                                   --classCount_;
+                               });
+                for (; replacedClasses_.size() > replacedBefore; replacedClasses_.pop_back(), ++classCount_)
+                    classById_[replacedClasses_.back()->nameId] = replacedClasses_.back();
                 throw;
             }
             if (moduleDepth_ == 0)
                 for (const auto &entry : before)
                     programFunctions_.push_back(entry.first);
+        }
+
+        // Calls `use` with the place of each class that was declared by `program`.
+        template <typename Use>
+        CUFF_COLD void forEachClassOf(const Program &program, Use &&use)
+        {
+            for (const auto &s : program.statements)
+                if (s->kind == StmtKind::ClassDecl)
+                    if (const uint32_t id = s->apart<ClassDecl>().nameId; findClass(id) && findClass(id)->source == program.source)
+                        use(classById_[id]);
         }
 
         // ---- functions -------------------------------------------------------------------------------------------
@@ -2068,8 +2079,8 @@ namespace cuff
                         setConstant(o.fields[k]);
         }
 
-        // Whether the class is one of this interpreter, which keeps it for as long as it lives: only then can its address
-        // stand for it in a cache. A host can hand in an object of another engine.
+        // Whether the class is the one that has its name in this interpreter, which keeps it for as long as it lives: only
+        // then can its address stand for it in a cache. A host can hand in an object of another engine.
         bool isOwnClass(const ClassInfo &cls) const { return cls.nameId < classById_.size() && classById_[cls.nameId].get() == &cls; }
 
         // target.name, where the instruction's own record of the class did not answer.
@@ -2188,7 +2199,7 @@ namespace cuff
             bool isFunction = false;           // a function has it
             bool isPure = false;
             bool fieldDefault = false;
-            const ClassInfo *method = nullptr; // the class of the method
+            const ClassInfo *method = nullptr;
             const std::string *module = nullptr; // a module that the file uses and that has such a variable
             bool isModule = false;             // it is the name of such a module
             bool ofProgram = false;            // in a module, and a variable of the program has it
@@ -3612,7 +3623,7 @@ namespace cuff
                     const CallSite site = siteOf(*fr.proto, ins);
                     throwAwaitOnNonAsync(*site.name, *site.loc);
                 }
-                // A name that a class has is the class's from then on.
+                // A name that a class has is never a function's again.
                 if (static_cast<Op>(ins.op) == Op::Call)
                 {
                     Instr &here = const_cast<Instr &>(ins);
@@ -3783,7 +3794,7 @@ namespace cuff
         }
 
         // How each field of a class gets its first value, worked out the first time the class is used.
-        CUFF_NOINLINE void buildRuntime(const ClassInfo &cls)
+        CUFF_COLD void buildRuntime(const ClassInfo &cls)
         {
             auto rt = std::make_shared<ClassRuntime>();
             rt->inits.resize(cls.fields.size());
@@ -3951,7 +3962,8 @@ namespace cuff
             Proto *p = rt.init;
             if (CUFF_UNLIKELY(!p || !p->ready))
                 p = rt.init = protoOf(decl);
-            if (p->typedParams && ((ins.x & bc::kCallTypes) || static_cast<Op>(ins.op) != Op::CallC))
+            // (What a CallC knows of the types is about the class that had the name first.)
+            if (p->typedParams && ((ins.x & bc::kCallTypes) || static_cast<Op>(ins.op) != Op::CallC || !replacedClasses_.empty()))
                 checkParamTypes(*p, self + 1, argc, cls.name, at);
             self->v.take(object);
             if (CUFF_UNLIKELY(argc < p->required || argc > p->nparams))
@@ -4283,8 +4295,15 @@ namespace cuff
             ready_.push_back(task);
         }
 
-        // Tries a waiting task's Wait again. When it is over, its value or its error is handed to the task.
         void advanceWait(Task *task)
+        {
+            while (task)
+                task = advanceOnce(task);
+        }
+
+        // Tries a waiting task's Wait again. When it is over, its value or its error is handed to the task, and the next one
+        // that has been waiting for room for its socket is given, to be tried in turn.
+        Task *advanceOnce(Task *task)
         {
             bool over = true;
             try
@@ -4308,19 +4327,18 @@ namespace cuff
                 }
                 task->timer = timers_.emplace(task->wait->wakeAt(), task);
                 task->timed = true;
-                return;
+                return nullptr;
             }
             const bool hadSocket = task->socketOpen;
             unwatch(task);
             task->wait.reset();
             wake(task);
-            if (hadSocket && !socketQueue_.empty())
-            {
-                Task *next = socketQueue_.front();
-                socketQueue_.pop_front();
-                watch(next);
-                advanceWait(next);
-            }
+            if (!hadSocket || socketQueue_.empty())
+                return nullptr;
+            Task *next = socketQueue_.front();
+            socketQueue_.pop_front();
+            watch(next);
+            return next;
         }
 
         // The stack a task starts on. Finished tasks leave theirs for the next, so a program whose tasks run one
@@ -5979,7 +5997,7 @@ namespace cuff
                         if (CUFF_UNLIKELY(!p || !p->ready))
                         {
                             p = settledAgain(userById_[static_cast<size_t>(i->c)]);
-                            if (!p)
+                            if (!p) // another function has the name: the call is looked at anew, by the instruction it began as
                             {
                                 become(const_cast<Instr &>(*i), Op::Call);
                                 ip = i;
@@ -6390,7 +6408,7 @@ namespace cuff
         }
 #undef CUFF_TAKE
 
-        void initModuleRoot()
+        CUFF_COLD void initModuleRoot()
         {
             moduleRoot_ = realPath(hostPath(config_.rootDir.empty() ? scriptDir_ : config_.rootDir)).path;
             // Worked out once, so that what is allowed stays what the host named even if the process changes its folder.
@@ -6406,16 +6424,17 @@ namespace cuff
                 }
         }
 
-        // A module that is being loaded. When that fails, it can be loaded again, and its name stands for what it did before.
+        // A module that is being loaded. When that fails, its file can be loaded again, another class can have the name of one
+        // of its classes, and its name stands for what it did before.
         struct ImportMark
         {
             Interpreter &in;
-            const std::string &key;
+            Module &module;
             bc::VarTable &home;
             const bc::VarTable::Module before;
             bool committed = false;
 
-            ImportMark(Interpreter &i, const std::string &k, bc::VarTable &h, const bc::VarTable::Module &m) : in(i), key(k), home(h), before(m) {}
+            ImportMark(Interpreter &i, Module &l, bc::VarTable &h, const bc::VarTable::Module &m) : in(i), module(l), home(h), before(m) {}
             ImportMark(const ImportMark &) = delete;
             ImportMark &operator=(const ImportMark &) = delete;
             ~ImportMark()
@@ -6428,7 +6447,8 @@ namespace cuff
                 bc::VarTable::Module &m = *home.module(before.nameId);
                 m.vars = before.vars;
                 m.ambiguous = before.ambiguous;
-                in.importedPaths_.erase(in.importedPaths_.find(key));
+                module.vars.failed = true;
+                in.forEachClassOf(*module.program, [](Ref<ClassInfo> &cls) { cls->abandoned = true; });
             }
         };
 
@@ -6516,7 +6536,16 @@ namespace cuff
             m.vars = vars;
         }
 
-        void loadCustomModule(Frame &fr, const std::string &moduleName, const std::string &relPath, const SourceLocation &loc)
+        // A module that was loaded while another one ran that then failed may read that one, which has now been loaded again.
+        CUFF_COLD void renameModules(const bc::VarTable *from, bc::VarTable *to)
+        {
+            for (const auto &loaded : loadedModules_)
+                for (bc::VarTable::Module &m : loaded->vars.modules)
+                    if (m.vars == from)
+                        m.vars = to;
+        }
+
+        CUFF_COLD void loadCustomModule(Frame &fr, const std::string &moduleName, const std::string &relPath, const SourceLocation &loc)
         {
             namespace fs = std::filesystem;
             const std::string shown = (relPath.empty() ? std::string() : relPath + "/") + moduleName + ".cuff";
@@ -6543,9 +6572,11 @@ namespace cuff
             bc::VarTable::Module &named = *home.module(internName(moduleName));
             if (moduleVars_.empty() && !config_.scriptFile.empty())
                 importedPaths_.emplace(utf8OfPath(realPath(hostPath(config_.scriptFile)).path), &globals_);
-            if (const auto known = importedPaths_.find(key); known != importedPaths_.end())
+            const auto known = importedPaths_.find(key);
+            bc::VarTable *const earlier = known == importedPaths_.end() ? nullptr : known->second;
+            if (earlier && !earlier->failed)
             {
-                nameModule(named, known->second);
+                nameModule(named, earlier);
                 return;
             }
 
@@ -6597,7 +6628,10 @@ namespace cuff
             module.program = std::move(modProgram);
             const Program &program = *module.program;
             moduleVars_.emplace(source.get(), &module.vars);
-            ImportMark mark(*this, importedPaths_.emplace(key, &module.vars).first->first, home, named);
+            importedPaths_[key] = &module.vars;
+            if (earlier)
+                renameModules(earlier, &module.vars);
+            ImportMark mark(*this, module, home, named);
             nameModule(named, &module.vars);
 
             ImportDepthGuard depthGuard(moduleDepth_);

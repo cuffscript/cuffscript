@@ -481,7 +481,7 @@ number n = 5
 print(n.size)
 ```
 
-**E4-036.** A class was declared inside a block or a function. Move it to the top level of the file.
+**E4-036.** A class was declared inside a block or a function, or has an `or_else` behind it. Move it to the top level of the file, and leave the `or_else` out: a class is declared before the program runs, so there is nothing to catch.
 
 ```cuff error E4-036
 if true do:

@@ -139,7 +139,7 @@ namespace cuff
     private:
         // Where the text of one {...} lies in the program. An f-string's value is its text after escapes were
         // decoded, so an offset into the value is not an offset into the source; `offsets` bridges the two. With no
-        // source text (a parser built without one) everything is placed at the start of the literal, as before.
+        // source text (a parser built without one) everything is placed at the start of the literal.
         struct FragmentOrigin
         {
             const std::string *source;
@@ -557,7 +557,7 @@ namespace cuff
                t.is(TokenType::IDENTIFIER) || t.is(TokenType::PATTERN);
     }
 
-    [[noreturn]] CUFF_NOINLINE inline void throwOldTextOperation(ParserCore &p)
+    [[noreturn]] CUFF_COLD inline void throwOldTextOperation(ParserCore &p)
     {
         const Token &word = p.current();
         std::vector<const Token *> rest;

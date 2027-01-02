@@ -65,6 +65,7 @@ The npm package holds build output only. After the version is set:
 
 ```sh
 make wasm          # needs the Emscripten SDK; writes npm/dist/
+node wasm/tests/run.mjs
 cd npm && npm publish
 ```
 

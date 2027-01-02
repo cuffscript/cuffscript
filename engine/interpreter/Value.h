@@ -852,7 +852,7 @@ namespace cuff
         std::unordered_map<std::string, std::string> named;
     };
 
-    // Destroying a deeply nested list/map/object chain would recurse once per level through shared_ptr destructors,
+    // Destroying a deeply nested list/map/object chain would recurse once per level through their destructors,
     // so a container takes what it holds apart before its members are destroyed. This runs in destructors, often
     // when memory has just run out, so it allocates nothing: the way back up from a container is kept in the slot
     // its child was taken from (the last one, which is then dropped), as in the pointer-reversing tree walks.

@@ -3107,3 +3107,30 @@ that is missing in a program that uses some, and in a file that only declares.
 **Hints for older programs.** A program that reads `rate` is told that it belongs to the module `price` and how it is read, and a module that reads a variable of the program is told to take it as an argument.
 
 **How it was checked.** The second interpreter learned modules: half of its programs have one or two, with variables of the same names as the program's, loaded at the top, in blocks and in functions, in circles, and failing now and then. Two of the three module names are names of fields as well. It finds the faults of the first version.
+
+## 105. v9.0.1: modules that fail, and patterns that remember sooner
+
+**A class that stood in its own way.** A module can fail after its classes have been declared, and the error can be caught. Loading it again then ended with "class 'Box' is already declared", and so did loading another module in its place. Functions never had the problem, since a later one replaces an earlier one. The classes of a module that failed are marked now, and the next class of that name takes the place.
+The old one is kept, because instructions remember a class by its address, and because objects of it may live on. Two things that were settled when a name could only ever mean one class had to be looked at: a call of a class that had been found to need no check of its arguments, and the check before the run, which now takes such a class for unknown.
+
+Giving up the functions and classes of a failed module altogether would have been tidier. But functions have always stayed, and a program that catches the error may call them.
+
+**A name for the wrong attempt.** When `a` loads `b`, and `b` uses `a`, then `b` reads the variables of `a` while `a` is still running. If `a` failed after that and was loaded again, `b` went on reading the first attempt, while the functions it called were those of the second. Its name leads to the second now.
+
+**An `or_else` behind a declaration.** `func f() do: ... end or_else do: ... end` declares `f` when the line runs, as in a block, but the check before the run knew nothing of it and reported every call. Behind a class the whole class was lost without a word, since classes are collected from the statements themselves. The function is known to the check now, and the class is refused: it is declared before anything runs,
+so the handler could never be used, and who writes one most likely expects it to guard the methods.
+
+**How they were found.** The first came from a note, the second from reading, the third from a new tool. `tests/coverage_fuzz.cpp` changes texts at random and keeps what makes other code run. It took two minutes to find what 100,000 programs made from rules had not. It also found that a line of an HTTP response of exactly the longest length was read or refused depending on how it was cut into packets.
+Clang's libFuzzer does the same with more skill, but needs a library that is often not installed; GCC's `-fsanitize-coverage=trace-pc` needs none, and the search is a hundred lines. The second interpreter learned that modules can fail the first time and have classes; of 2,500 programs, 9.0.0 then gets 73 wrong.
+It had a mistake of its own: a task that a function returns (`return f()`) is kept by someone, even if the statement that called the function lets go of it, so its error waits for the end of the program. One program in some 25,000 showed it, and the engine was right.
+
+**Patterns.** LogSieve, a log analyser written in CuffScript, spent four fifths of its time matching one pattern with nine captures. Three things were done again and again:
+
+- `[any]+` read to the end of the line from every place where the capture before it could end. The end of a run of ASCII characters is remembered, as that of a preset was already.
+- From there every place back to the start was asked whether what follows fits. Most often that is a single byte, which is looked for eight bytes at a time.
+- The record of failures (item 90) was made after 1,024 steps. On a line of 130 characters it costs no more than a few steps, and it is made after 64 now, or once the steps are worth more than it costs on a long text. For very long ones the limit is the old one, so that no pattern reaches the step limit that did not before.
+
+A single character is a repeat of exactly one to the parser, and went through the whole code for repeats; the counters of steps, of time and of depth were three separate pieces of bookkeeping, and the depth of the stack asked a thread-local variable each time, which is a function call with MinGW. Together, analysing a log takes 2.7 times fewer instructions on Linux and less than half the time on Windows. Other patterns
+take 3% to 20% fewer, `[email]` 6% more. 162,000 random patterns gave the same answers as in 9.0.0.
+
+**Size.** Code that runs once for a class, a module or a path is compiled for size: 20 KB less in `cuffc` for Linux, 25 KB for Windows, with no program slower.

@@ -263,5 +263,5 @@ What each part of the number means for a program is in [Releasing](../contributi
 
 ## WebAssembly
 
-The Emscripten binding in `wasm/bindings.cpp` exposes `cuffRun(source, scriptDir)`, `cuffCheck(source)`, `cuffDump(source)` and `cuffBytecode(source, scriptDir)`, which return `{ success, error, exited, exitStatus }`, `cuffFormat(source)`, which returns `{ success, text, error }`, and `cuffVersion()`. See
+The Emscripten binding in `wasm/bindings.cpp` exposes `cuffRun(source, scriptDir, scriptFile?)`, `cuffCheck(source)`, `cuffDump(source)` and `cuffBytecode(source, scriptDir, scriptFile?)`, which return `{ success, error, exited, exitStatus }`, `cuffFormat(source)`, which returns `{ success, text, error }`, and `cuffVersion()`. See
 [Embedding the engine](../guide/embedding.md#webassembly-and-npm) and the [npm package](../../npm/README.md).

@@ -65,7 +65,7 @@ namespace
         const UINT cp = g_savedOutputCp.exchange(0);
         if (cp != 0)
             SetConsoleOutputCP(cp);
-        return 0; // not handled: the default handler ends the process, as it did before
+        return 0; // not handled: the default handler ends the process
     }
 
     bool isConsole(DWORD which)

@@ -100,7 +100,7 @@ checker before sending a change. `--list` also prints the first tests that cover
 | `error_snippet_test.cpp` | The error report: the line, the caret and the text it is drawn from. |
 | `phenomena_test.cpp` | What has been printed when an error ends a run. |
 | `limits_test.cpp` | The limits, how they relate, and the native stack; that text which grows as it is written (JSON, CSV, a display, a replacement) is stopped at the string limit, and that a message quotes a long value cut short. |
-| `memory_test.cpp` | Memory that runs out at any point: each allocation of a program is refused in turn, and the host gets an `Outcome` with `E6-003`, no exception, and nothing left behind. |
+| `memory_test.cpp` | Memory that runs out at any point: each allocation of a program, and of one that loads modules which fail, is refused in turn, and the host gets an `Outcome` with `E6-003`, no exception, and nothing left behind. |
 | `dlc_guards_test.cpp` | Which addresses a request may reach, how a URL is read, and the filesystem sandbox. |
 | `locale_test.cpp` | That a script means the same in every locale. |
 | `threads_test.cpp` | One `Engine` on each of several threads; build it with `-fsanitize=thread`. |
@@ -188,6 +188,16 @@ the Insert menu, the outline, where the highlighting ends a comment and that the
 takes neither from whoever uses the computer. Two checks are about the sources: no two parts of the window define the same name, and what needs no
 window can be loaded without Tkinter. Python stands in for `cuffc`, so nothing has to be built. It needs a display; on a server, run it under `xvfb-run -a`. It is not
 part of `run_all_tests`: run it when you touch `ide/`.
+
+## The WebAssembly module
+
+```sh
+make wasm && node wasm/tests/run.mjs      # needs the Emscripten SDK, and Node 20 or later
+```
+
+`wasm/tests/run.mjs` runs every program of `tests/` and `examples/` in the module of `npm/dist/` (or of the folder it is given), each in a module of its own with its files in
+the virtual file system, and compares what it prints, or the code of its error, with what the native suite expects. Programs that need an option of `cuffc` are left out, since the module has no command line.
+It also calls each function that the module exports, with and without the arguments that can be left out. It is not part of `run_all_tests` or CI, which have no Emscripten: run it when you touch `wasm/`, and before the package is published.
 
 ## Documentation checks
 
@@ -343,6 +353,30 @@ to the interpreter (`Reference`), to what writes programs down (`Writer`) and to
 
 On a build with `-DCUFF_VM_CHECK` the same programs test the [check before a run](../reference/check.md) as well: the build ends a program with `E9-001` when something works that the check would have refused. `Build and Test` runs the default number on
 Linux and macOS and a part of it on Windows, and `Sanitizers` runs it on such a build.
+
+## Texts that follow the code
+
+```sh
+g++ -std=c++17 -O1 -g1 -fsanitize=address,undefined -fno-sanitize-recover=all -fsanitize-coverage=trace-pc -DCUFF_VM_CHECK -I. tests/coverage_fuzz.cpp -o coverage_fuzz
+./coverage_fuzz program 60        # a minute of programs; the others: source, matching, data, response
+./coverage_fuzz program 600 7     # ten minutes from another seed
+```
+
+The other tools make what their rules describe. `tests/coverage_fuzz.cpp` starts from the programs of the repository, changes them at random (a word, a line, the end of another program, a byte), and keeps each change that makes code run
+which had not run before, or more often. The next changes start from those, so it works its way to places that nobody thought of. It needs GCC 12 or later, and nothing else: the compiler calls a function of the tool at every branch.
+
+Most of the texts are wrong in some way, so what is wanted of them is what holds for every text:
+
+| Target | A text is | What has to hold |
+| :--- | :--- | :--- |
+| `program` | A program, run as a whole, or in pieces in one engine with calls and changes of a host in between | No crash, no leak, nothing that the [checking build](#the-machines-other-routes) objects to |
+| `source` | A program that is only read | LF and CRLF give the same syntax tree; what parses can be formatted, and stays as it is when it is formatted again |
+| `matching` | A pattern and a text | `find`, `match`, `matches`, `count`, `find_all`, `split` and `replace_all` agree with one another |
+| `data` | Text for JSON, CSV, times, `DLC:pack` and paths | What was read is written and read again as the same |
+| `response` | The answer of an HTTP server, or an address | It is the same answer however the bytes arrive, and an address never leaves the request line |
+
+A text that fails is written to `coverage-fuzz-failures/`, and `--file` tries it again. Run the target that fits after a change to the parser, the machine, the patterns, a library or the HTTP client; an hour finds more than a minute. The `Sanitizers`
+workflow runs each for a minute and a half.
 
 ## Very deep nesting
 

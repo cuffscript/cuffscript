@@ -1,3 +1,5 @@
+// What the libraries must not do: reach a file outside what the host allows, an address that is not public, or a request
+// that the script did not ask for; and what a hostile answer or a busy system must not do to them.
 #include "engine/CuffEngine.h"
 #include "temp_folder.h"
 #include "engine/net/HttpClient.h"
@@ -369,12 +371,16 @@ int main()
     const unsigned char compatLoopback[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 1};
     const unsigned char nat64Loopback[16] = {0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 1};
     const unsigned char nat64Public[16] = {0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, 8, 8, 8, 8};
+    const unsigned char translatedLoopback[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0, 0, 127, 0, 0, 1};
+    const unsigned char translatedPublic[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0, 0, 8, 8, 8, 8};
     const unsigned char sixToFourPrivate[16] = {0x20, 0x02, 10, 0, 0, 1};
     const unsigned char sixToFourPublic[16] = {0x20, 0x02, 8, 8, 8, 8};
     check(blockedV6(multicast), "ff02::1 (multicast) is blocked");
     check(blockedV6(compatLoopback), "::127.0.0.1 is blocked");
     check(blockedV6(nat64Loopback), "64:ff9b::127.0.0.1 is blocked");
     check(!blockedV6(nat64Public), "64:ff9b::8.8.8.8 is allowed");
+    check(blockedV6(translatedLoopback), "::ffff:0:127.0.0.1 is blocked");
+    check(!blockedV6(translatedPublic), "::ffff:0:8.8.8.8 is allowed");
     check(blockedV6(sixToFourPrivate), "2002:0a00:0001:: (6to4 for 10.0.0.1) is blocked");
     check(!blockedV6(sixToFourPublic), "2002:0808:0808:: is allowed");
 

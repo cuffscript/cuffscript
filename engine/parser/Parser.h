@@ -944,6 +944,11 @@ namespace cuff
         static std::unique_ptr<Stmt> wrap(ParserCore &p, std::unique_ptr<Stmt> primaryStmt)
         {
             SourceLocation loc = p.current().location;
+            if (primaryStmt->kind == StmtKind::ClassDecl)
+                throw SyntaxError(ErrorCode::ClassNotTopLevel, "an 'or_else' cannot follow a class", loc,
+                                  "there is nothing for it to protect: a class is declared before the program runs");
+            if (primaryStmt->kind == StmtKind::FunctionDecl)
+                p.blockFunctions.push_back(primaryStmt->apart<FunctionDecl>().nameId); // it is there once this has run
             p.consume(TokenType::OR_ELSE, "Expected 'or_else'");
 
             OrElseStmt orElse;

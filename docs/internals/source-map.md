@@ -108,6 +108,7 @@ The stages that turn source text into a syntax tree, in order. They are chained 
 | `formatter/main.cpp` | `cufffmt`: the options, the files and directories, printing, `--check` and rewriting in place. |
 | `formatter/build.sh`, `build.bat` | Builds `cufffmt` on Linux and macOS, and on Windows. |
 | `wasm/bindings.cpp` | `cuffRun`, `cuffCheck`, `cuffDump`, `cuffBytecode` and `cuffFormat` for the browser. |
+| `wasm/tests/run.mjs` | Runs the programs of the suite in the built module, and calls its functions ([Testing](../contributing/testing.md#the-webassembly-module)). |
 
 ## `ide/`: the desktop IDE
 
@@ -154,6 +155,7 @@ A new part is a file with a class that `app.py` adds to the list. What it works 
 | `tests/check_fuzz.py` | Compares the check before a run with runs, on random programs; see [Testing](../contributing/testing.md#the-check-against-runs). |
 | `tests/reference_fuzz.py` | Compares `cuffc` with a second interpreter, written in Python from the language reference, on random programs; see [Testing](../contributing/testing.md#programs-against-a-second-interpreter). |
 | `tests/depth.py` | Nests values and source text very deep and wants no crash; see [Testing](../contributing/testing.md#very-deep-nesting). |
+| `tests/coverage_fuzz.cpp` | Changes programs, patterns, data and HTTP responses at random and follows the code that they reach; see [Testing](../contributing/testing.md#texts-that-follow-the-code). |
 | `tests/fuzz.py` | Runs random programs on two builds of `cuffc` and reports where they differ; see [Testing](../contributing/testing.md#the-machines-other-routes). |
 | `cli/tests/` | The shell suites: `run_tests.sh`, `run_tests.ps1`, the Python harness and tests. |
 | `formatter/tests/` | The formatter suite: `run.py` and the expected results in `cases/`; see [Testing](../contributing/testing.md#the-formatter-suite). |

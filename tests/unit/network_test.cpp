@@ -418,6 +418,22 @@ namespace
         check(read("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel") == Result::Failed, "a body shorter than its Content-Length is an error");
         check(read("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n") == Result::Complete, "an empty body is whole");
         check(read("HTTP/1.1 200 OK\r\n\r\nhel") == Result::Complete, "a body without a length ends with the connection");
+        for (const size_t spare : {0, 1})
+        {
+            const std::string longest = "HTTP/1.1 200 " + std::string(8192 - 13 + spare, 'K') + "\r\nContent-Length: 0\r\n\r\n";
+            cuff::net::detail::ResponseReader reader(65536), slow(65536);
+            Result piecewise = Result::More;
+            for (size_t k = 0; k < longest.size() && piecewise == Result::More; ++k)
+                piecewise = slow.feed(&longest[k], 1, false);
+            check(reader.feed(longest.data(), longest.size(), false) == piecewise && (piecewise == Result::Complete) == (spare == 0),
+                  "the longest line there can be is read however it arrives, and a longer one is not");
+        }
+        const std::string chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok";
+        check(read(chunked + "\r\n0\r\n\r\n") == Result::Complete, "a chunk ends with its line");
+        check(read(chunked + "ok\r\n0\r\n\r\n") == Result::Failed, "a chunk longer than its size is an error");
+        const std::string length = "Content-Length: 2\r\n";
+        check(read("HTTP/1.1 200 OK\r\n" + length + length + "\r\nok") == Result::Complete, "a length may be given twice");
+        check(read("HTTP/1.1 200 OK\r\n" + length + "Content-Length: 3\r\n\r\nok.") == Result::Failed, "two different lengths are an error");
     }
 
     // An address that never answers, with a longer time for one connection than for the whole request.

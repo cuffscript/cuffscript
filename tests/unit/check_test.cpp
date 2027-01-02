@@ -218,6 +218,8 @@ namespace
         const Texts programs = {
             // a function that a block of the top level declares, and may declare in two ways
             "if true do: func f(number a) do: return a end else do: func f(str a, str b) do: return a end end\nprint(f(1))\n",
+            // or that has an `or_else`
+            "func f() do: return 1 end or_else do: print(2) end\nfunc g() do: return f() end\nprint(f() + g())\n",
             // a name that a loop declares on its first pass and uses on the next
             "loop repeat number i = 1 ~ 3 do:\n    if i > 1 do: print(late) end\n    if i is 1 do: number late = 5 end\nend\n",
             // the same in the handler of a statement, which has names of its own
@@ -507,6 +509,11 @@ namespace
         expect(runAll({"str unit = \"a\"\nuse number_unit from .\nprint(unit + \"b\", number_unit.unit + 1)\n"}, true).success, "a module's variable leaves the program's alone");
         expect(codeOf(runAll({"use shapes from .\nprint(1 / 0) or_else do:\n    print(shapes.unit)\n    number shapes = 5\nend\n"}, true)) == "E2-011", "a name is a module or a variable in the whole of a function");
         expect(runAll({"use shapes from .\nfunc f(number shapes) do: return shapes + 1 end\nclass A do: str u = shapes.unit end\nnumber shapes = 1\nprint(f(shapes), A().u)\n"}, true).success, "but other functions, and the fields of a class, have names of their own");
+        module("half", "class Half do:\n    number n = 1\n    func init(number n) do: self.n = n end\nend\nfail \"no\"\n");
+        module("whole", "class Half do:\n    str name = \"\"\n    func init(str name) do: self.name = name end\nend\n");
+        expect(runAll({"use half from . or_else do: end\n", "func f(Half h) do: return h.name end\nfunc g() do:\n    use whole from .\n    return f(Half(\"a\"))\nend\nprint(g())\n"}, true).success,
+               "a class of a module that failed may become another class");
+        expect(codeOf(runAll({"use half from . or_else do: end\n", "use whole from .\nprint(Half(1))\n"}, true)) == "E4-030", "and is checked as that one from then on");
         expect(runAll({"func f() do:\n    use shapes from .\n    print(shapes.unit, area(2))\nend\nf()\nprint(area(3), shapes.unit)\n"}, true).success, "a function that loads a module");
         const cuff::Engine::Outcome wrong = runAll({"use wrong from .\n"}, true);
         expect(refused(wrong) && wrong.error.find("in './wrong.cuff' at line 3") != std::string::npos, "a module is checked before its code runs: " + wrong.error);

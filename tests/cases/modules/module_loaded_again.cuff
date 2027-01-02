@@ -1,0 +1,44 @@
+note: a module that failed can be loaded again, or another one in its place: its classes are then declared anew
+number tries = 0
+func number next_try() do:
+    global tries
+    tries += 1
+    return tries
+end
+
+func describe() do:
+    Shape s = Shape(3) or_else as Error e do:
+        print(e.code, e.message)
+        return
+    end
+    print(type_of(s), s.size)
+end
+func read_sides() do:
+    return [sides_read(), sides_read_again()]
+end
+
+use shapes from ./fixtures or_else as Error e do:
+    print(e.message)
+end
+any first = Shape(1)
+describe()
+
+note: one that cannot be declared changes nothing
+use two_classes from ./fixtures or_else as Error e do:
+    print(e.code, e.message)
+end
+describe()
+
+note: the module that read it while it failed reads the new one, whoever loads that
+print(read_sides(), read_sides())
+use shapes from ./fixtures
+print(shapes.sides, kind())
+describe()
+
+note: an object keeps the class that it was made of, and the name has the new one
+print(first.size, first isa Shape, Shape(2) isa Shape)
+Shape kept = Shape(5)
+kept = first or_else as Error e do:
+    print(e.code)
+end
+print(kept.size)

@@ -31,7 +31,7 @@ or_else        = "or_else" [ "as" type NAME ] "do" ":" body "end" ;
 ```
 
 An `or_else` follows the statement it protects, on the same line for a simple statement and after the closing `end` for a block. The handler is a block of its own and has its own
-`end`. A statement may be followed by only one `or_else`. `as type NAME` gives the handler the [error object](classes.md#errors-are-objects) in a variable of that name, for the errors of that type. A statement ends at the end of its line: two statements on one line are a syntax error.
+`end`. A statement may be followed by only one `or_else`, and a class by none (`E4-036`). `as type NAME` gives the handler the [error object](classes.md#errors-are-objects) in a variable of that name, for the errors of that type. A statement ends at the end of its line: two statements on one line are a syntax error.
 
 ## Statements
 

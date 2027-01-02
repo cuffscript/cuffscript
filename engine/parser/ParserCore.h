@@ -273,7 +273,7 @@ namespace cuff
 
         // A hint for a token that was once part of the language and now only stands where something else is
         // expected: the old spelling of an operation, with what to write instead. Empty when there is none.
-        std::string hintForUnexpected() const
+        CUFF_COLD std::string hintForUnexpected() const
         {
             const Token &t = current();
             if (t.is(TokenType::IDENTIFIER) && t.value == "IS")

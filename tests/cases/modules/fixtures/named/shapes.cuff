@@ -1,0 +1,11 @@
+note: in place of ../shapes.cuff when that one fails
+class Shape do:
+    str name = ""
+
+    func init(str name) do:
+        self.name = name
+    end
+end
+fail "this one fails as well" or_else as Error e do:
+    print(e.message, "- but not for long")
+end

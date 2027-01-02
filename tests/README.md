@@ -11,6 +11,8 @@ The runners also run the numbered programs in `examples/` (every one whose name 
 
 `fuzz.py` is not part of a run of the suite: it compares two builds of `cuffc` on random programs ([Testing](../docs/contributing/testing.md#the-machines-other-routes)).
 
+Nor is `coverage_fuzz.cpp`, which changes texts at random and follows the code that they reach ([Testing](../docs/contributing/testing.md#texts-that-follow-the-code)).
+
 Nor is `macos/`, which compiles everything for macOS on a machine that is not a Mac ([Testing](../docs/contributing/testing.md#macos-without-a-mac)).
 
 ## Areas

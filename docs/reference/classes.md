@@ -35,8 +35,8 @@ Hello, I am Ann
 
 - A class is declared with `class NAME do: ... end`. Its body holds field declarations and method declarations, and nothing else.
 - A class name starts with a capital letter (`E4-039` otherwise).
-- A class is declared at the top level of a file, never inside a block or a function (`E4-036`). A class declared in a module is visible to the whole program once the module is loaded with `use`.
-- Classes and functions share one namespace: a class cannot have the name of a function, of another class or of a built-in class, `Error` or `Task` (`E4-038`).
+- A class is declared at the top level of a file, never inside a block or a function (`E4-036`). No `or_else` can follow it: a class is there before the program runs, so nothing could be caught. A class declared in a module is visible to the whole program once the module is loaded with `use`.
+- Classes and functions share one namespace: a class cannot have the name of a function, of another class or of a built-in class, `Error` or `Task` (`E4-038`). A class of a [module that failed](../guide/modules.md#when-a-module-fails) gives its name to the next one.
 - Like functions, classes exist from the start of the program: a class may be used above the place where it is written, and `extends` may name a class that is declared further down.
 
 ## Fields

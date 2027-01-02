@@ -214,6 +214,8 @@ int main()
     rejects("class without end", "class A do:\n    number n = 1\n");
     rejects("class extends nothing", "class A extends do:\nend\n");
     rejects("class in a block", "if true do:\n    class A do:\n    end\nend\n", "E4-036");
+    rejects("an or_else behind a class", "class A do:\nend or_else do:\n    print(1)\nend\n", "E4-036", "there is nothing for it to protect",
+            "an 'or_else' cannot follow a class");
     rejects("class in a function", "func f() do:\n    class A do:\n    end\nend\n", "E4-036");
     rejects("self in a field default", "class A do:\n    number a = 1\n    number b = self.a\nend\n");
 

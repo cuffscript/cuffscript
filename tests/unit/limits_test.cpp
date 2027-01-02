@@ -1,3 +1,5 @@
+// The limits of the engine (engine/common/Limits.h): a program that goes past one gets its error and never a crash, one
+// that stays below it works, and the limits that depend on one another or on the native stack fit together.
 #include "engine/CuffEngine.h"
 #include "temp_folder.h"
 #if defined(__unix__) || defined(__APPLE__)

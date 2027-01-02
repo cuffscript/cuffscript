@@ -1,0 +1,6 @@
+size 3
+this one fails as well - but not for long
+E4-030 Shape(): parameter 'name' expects str, got number
+square
+E4-038 class 'Shape' is already declared
+circle

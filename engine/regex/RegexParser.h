@@ -74,6 +74,19 @@ namespace cuff::regex
                 for (int w = 0; w < 4; ++w)
                     words[w] |= o.words[w];
             }
+            // The byte that the set consists of, or -1 when it has none or more than one.
+            int only() const
+            {
+                int found = -1;
+                for (int c = 0; c < 256; ++c)
+                    if (has(static_cast<unsigned char>(c)))
+                    {
+                        if (found >= 0)
+                            return -1;
+                        found = c;
+                    }
+                return found;
+            }
         };
         ByteSet bytes[2];
         bool hasBytes = false;
@@ -96,6 +109,7 @@ namespace cuff::regex
         // with case ignored), when what follows must take at least one byte. A run is not ended where the next
         // byte is not among them, since the rest of the match would fail there at once.
         ByteSet follow[2];
+        int onlyFollow[2] = {-1, -1}; // that byte, when there is but one
         bool hasFollow = false;
         // For a Sequence that the rest of the match always follows in the same way (it is inside no repeat): the first
         // of its slots in the matcher's record of failures, one slot for each child. -1 when it is inside a repeat.

@@ -1,0 +1,8 @@
+use shapes from ./fixtures
+func number sides_read() do:
+    return shapes.sides
+end
+func number sides_read_again() do:
+    use shapes from ./fixtures
+    return shapes.sides
+end

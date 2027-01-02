@@ -62,8 +62,8 @@ namespace cuff
     }
 
     // Resolves `rawPath` and rejects anything that the script may not reach in that way.
-    inline std::filesystem::path resolveSandboxedPath(const char *fn, const std::string &rawPath, FileAccess access,
-                                                       const FilesystemDLCOptions &opts, const SourceLocation &loc)
+    CUFF_COLD inline std::filesystem::path resolveSandboxedPath(const char *fn, const std::string &rawPath, FileAccess access,
+                                                                const FilesystemDLCOptions &opts, const SourceLocation &loc)
     {
         namespace fs = std::filesystem;
         // The system would stop reading the path at a zero byte, and open another file than the one checked here.
