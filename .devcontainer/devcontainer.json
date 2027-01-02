@@ -8,9 +8,9 @@
                 "usernamehw.errorlens",
                 "oderwat.indent-rainbow",
                 "ms-ceintl.vscode-language-pack-ko",
-                "ms-vscode.cpptools",
                 "ms-vscode.cpptools-extension-pack",
-                "ritwickdey.liveserver",
+                "ms-python.python",
+                "github.vscode-github-actions",
                 "christian-kohler.path-intellisense"
             ]
         }
