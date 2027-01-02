@@ -1,0 +1,10 @@
+note: a module can use the file of the program, as it can use any other. That file is running already, so it is not run again.
+number score = 1
+func show() do:
+    global score
+    return score
+end
+use asks_the_program from ./fixtures
+score = 7
+print(show(), read_score())
+number late = 2

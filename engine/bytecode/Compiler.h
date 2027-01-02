@@ -30,8 +30,6 @@ namespace cuff::bc
     class Compiler
     {
     public:
-        explicit Compiler(VarTable &mainTable) : main_(mainTable) {}
-
         // Where the machine does each instruction, by its Op; null when it goes through a switch.
         void setMachineCode(const void *const *table) { machine_ = table; }
         const void *machineCode(Op op) const { return machine_ ? machine_[static_cast<size_t>(op)] : nullptr; }
@@ -39,9 +37,10 @@ namespace cuff::bc
         // Below this address the compiler stops following nested syntax and raises E4-017 (Interpreter::planStack).
         void setStackLimit(uintptr_t limit) { stackLimit_ = limit; }
 
-        void compileFunction(const FunctionDecl &decl, Proto &p)
+        // `home`: the variables that `global` reaches, those of the text that the function is in.
+        void compileFunction(const FunctionDecl &decl, VarTable &home, Proto &p)
         {
-            begin(Proto::Kind::Function, nullptr, decl.source);
+            begin(Proto::Kind::Function, home, decl.source);
             decl_ = &decl;
             scanFunction(decl);
             run(p, [&] { genFunction(decl); });
@@ -68,7 +67,7 @@ namespace cuff::bc
         // away) they are read and written by instructions of their own.
         void compileStatement(const Stmt &stmt, VarTable &table, const SourceRef &source, Proto &p, [[maybe_unused]] const Reg *frame)
         {
-            begin(Proto::Kind::TopLevel, &table, source);
+            begin(Proto::Kind::TopLevel, table, source);
 #if !defined(CUFF_DYNAMIC_NAMES) && !defined(CUFF_FAR_GLOBALS)
             frame_ = frame;
 #endif
@@ -82,9 +81,9 @@ namespace cuff::bc
             p.line = static_cast<uint32_t>(stmt.location().line);
         }
 
-        void compileThunk(const Expr &expr, const SourceRef &source, Proto &p)
+        void compileThunk(const Expr &expr, VarTable &home, const SourceRef &source, Proto &p)
         {
-            begin(Proto::Kind::Thunk, nullptr, source);
+            begin(Proto::Kind::Thunk, home, source);
             finishScan();
             run(p, [&]
                 {
@@ -119,7 +118,6 @@ namespace cuff::bc
             int parent = -1;
             bool isWith = false;
             int32_t withCell = kNoCell;
-            uint32_t last = 0; // the scopes inside this one are numbered up to here
             std::vector<uint32_t> vars;
         };
 
@@ -156,15 +154,13 @@ namespace cuff::bc
             std::vector<uint32_t> skips;
         };
 
-        VarTable &main_;
         const void *const *machine_ = nullptr;
         uintptr_t stackLimit_ = 0;
 
         Proto::Kind kind_ = Proto::Kind::Function;
-        VarTable *table_ = nullptr; // a top-level statement: the variables of its program
+        VarTable *table_ = nullptr; // the variables of the top level that the code is written under
         const FunctionDecl *decl_ = nullptr;
         SourceRef source_;
-        bool hasModuleUse_ = false;
 
         std::vector<Var> vars_;
         std::vector<Scope> scopes_;
@@ -228,13 +224,12 @@ namespace cuff::bc
             return frame_ && distance(slot) >= INT32_MIN && distance(slot) <= INT32_MAX;
         }
 
-        void begin(Proto::Kind kind, VarTable *table, const SourceRef &source)
+        void begin(Proto::Kind kind, VarTable &table, const SourceRef &source)
         {
             kind_ = kind;
-            table_ = table;
+            table_ = &table;
             decl_ = nullptr;
             source_ = source;
-            hasModuleUse_ = false;
             vars_.clear();
             scopes_.clear();
             bridges_.clear();
@@ -270,21 +265,17 @@ namespace cuff::bc
             }
             p.kind = kind_;
             p.source = source_;
+            p.home = table_;
             p.frame = frame_;
             p.numCells = maxCells_ + 1; // one spare register, so a call with no arguments has somewhere to return to
             p.namedBegin = kind_ == Proto::Kind::Function && decl_ ? (decl_->isMethod ? 1u : 0u) + static_cast<uint32_t>(decl_->params.size()) : 0;
             p.namedEnd = namedEnd_;
             p.usesMeta = usesMeta_;
             p.usesSnapshot = usesSnapshot_;
-            p.hasModuleUse = hasModuleUse_;
-            if (hasModuleUse_)
-                for (const Var &v : vars_)
-                    p.cellByScopeName[Proto::scopeNameKey(v.scope, v.nameId)] = off(v.cell);
             p.heldBegin = 1;
             p.heldEnd = p.numCells;
-            // Code that runs once, a statement without a loop, is not worth looking through. A module can put anything
-            // into the variables of the code that uses it.
-            if (!hasModuleUse_ && (kind_ != Proto::Kind::TopLevel || hasLoop_))
+            // Code that runs once, a statement without a loop, is not worth looking through.
+            if (kind_ != Proto::Kind::TopLevel || hasLoop_)
                 RegisterKinds(*this, p).apply();
             p.ready = true;
             p_ = nullptr;
@@ -481,7 +472,7 @@ namespace cuff::bc
                         write(ins.a + ins.b * kCellBytes, Any);
                     break;
                 }
-                case Op::GetG: case Op::GetGC: case Op::GetName: case Op::Freeze: case Op::NewList: case Op::NewMap:
+                case Op::GetG: case Op::GetGC: case Op::GetName: case Op::GetModule: case Op::Freeze: case Op::NewList: case Op::NewMap:
                 case Op::Index: case Op::IndexK: case Op::Index2: case Op::Slice: case Op::ToStr: case Op::Concat: case Op::GetField: case Op::With:
                 case Op::JoinPart: case Op::JoinEnd:
                 case Op::CallW: case Op::CallM: case Op::CallS: case Op::Await:
@@ -565,7 +556,6 @@ namespace cuff::bc
             p.fieldCaches.clear();
             p.methodCaches.clear();
             p.withCaches.clear();
-            p.cellByScopeName.clear();
             p.tickLocs.clear();
             p.provenArgs.clear();
             p.callRecs.clear();
@@ -573,7 +563,7 @@ namespace cuff::bc
             maxCells_ = namedEnd_;
             curScope_ = 0;
             restart_ = false;
-            usesMeta_ = hasModuleUse_;
+            usesMeta_ = false;
             usesSnapshot_ = false;
             undo_.clear();
             loops_.clear();
@@ -610,9 +600,14 @@ namespace cuff::bc
 
         // ---- the scan: which names each scope declares -------------------------------------------------------------
 
+        static uint64_t scopeNameKey(uint32_t scope, uint32_t nameId)
+        {
+            return (static_cast<uint64_t>(scope) << 32) | nameId;
+        }
+
         Var *findVar(uint32_t scope, uint32_t nameId)
         {
-            auto it = varIndex_.find(Proto::scopeNameKey(scope, nameId));
+            auto it = varIndex_.find(scopeNameKey(scope, nameId));
             return it == varIndex_.end() ? nullptr : &vars_[it->second];
         }
 
@@ -636,7 +631,7 @@ namespace cuff::bc
             Var *v = findVar(scope, nameId);
             if (!v)
             {
-                varIndex_[Proto::scopeNameKey(scope, nameId)] = static_cast<uint32_t>(vars_.size());
+                varIndex_[scopeNameKey(scope, nameId)] = static_cast<uint32_t>(vars_.size());
                 scopes_[scope].vars.push_back(static_cast<uint32_t>(vars_.size()));
                 vars_.emplace_back();
                 v = &vars_.back();
@@ -707,7 +702,6 @@ namespace cuff::bc
                 guard(w.loc);
                 const uint32_t inner = newScope(scope, true, &w);
                 scanBody(w.body, inner);
-                scopes_[inner].last = static_cast<uint32_t>(scopes_.size()) - 1;
                 break;
             }
             case StmtKind::OrElse:
@@ -719,7 +713,6 @@ namespace cuff::bc
                 if (!oe.errorName.empty())
                     addSite(inner, oe.errorNameId, makeMeta(typeCode(oe.errorType), false), false, false);
                 scanBody(oe.fallbackBody, inner);
-                scopes_[inner].last = static_cast<uint32_t>(scopes_.size()) - 1;
                 break;
             }
             case StmtKind::Global:
@@ -730,10 +723,6 @@ namespace cuff::bc
                             bridges_.emplace_back();
                             bridges_.back().nameId = n.nameId;
                         }
-                break;
-            case StmtKind::UseStmt:
-                if (!std::get_if<UseStmt>(&stmt.data)->isDLC)
-                    hasModuleUse_ = true;
                 break;
             default:
                 break;
@@ -752,7 +741,6 @@ namespace cuff::bc
         // then those of the blocks inside it, then one per `global` name (only its meta is used).
         void finishScan()
         {
-            scopes_[0].last = static_cast<uint32_t>(scopes_.size()) - 1;
             uint32_t next = decl_ && decl_->isMethod ? 1 : 0;
             for (uint32_t s = 0; s < scopes_.size(); ++s)
                 for (uint32_t vi : scopes_[s].vars)
@@ -761,7 +749,7 @@ namespace cuff::bc
                 b.cell = next++;
             namedEnd_ = next;
             for (Var &v : vars_)
-                v.needsMeta = v.placeholder || hasModuleUse_ || (v.loopVar && v.anyConst);
+                v.needsMeta = v.placeholder || (v.loopVar && v.anyConst);
         }
 
         // ---- emitting ----------------------------------------------------------------------------------------------
@@ -857,7 +845,7 @@ namespace cuff::bc
         {
             undo_.push_back(Undo{Undo::OfVar, static_cast<uint32_t>(&v - vars_.data()), v.definite, v.defStatic, v.defMeta});
             v.definite = true;
-            v.defStatic = attrsStatic && !hasModuleUse_;
+            v.defStatic = attrsStatic;
             v.defMeta = meta;
         }
 
@@ -947,12 +935,12 @@ namespace cuff::bc
             const auto site = topSites_.find(nameId);
             if (bridged || site == topSites_.end())
             {
-                r.attrsKnown = declared && !hasModuleUse_;
+                r.attrsKnown = declared;
                 r.meta = slot->meta();
             }
             else
             {
-                r.attrsKnown = definiteHere && site->second.same && !hasModuleUse_;
+                r.attrsKnown = definiteHere && site->second.same;
                 r.meta = site->second.meta;
             }
             if (bridged)
@@ -1010,8 +998,6 @@ namespace cuff::bc
                     needMeta(*v);
                     steps.push_back(NameStep{NameStep::Local, off(v->cell), 0});
                 }
-                if (hasModuleUse_ && !(s == 0 && kind_ == Proto::Kind::TopLevel))
-                    steps.push_back(NameStep{NameStep::Dynamic, static_cast<int32_t>(s), 0});
                 if (s != 0)
                 {
                     if (scopes_[s].isWith && !variablesOnly)
@@ -1032,8 +1018,8 @@ namespace cuff::bc
                 }
                 if (Bridge *b = findBridge(nameId))
                 {
-                    Reg *slot = main_.slotFor(nameId);
-                    if (b->definite && !hasModuleUse_)
+                    Reg *slot = table_->slotFor(nameId);
+                    if (b->definite)
                     {
                         if (steps.empty() && !forceLookup)
                             return globalHere(slot, nameId, true);
@@ -1085,8 +1071,6 @@ namespace cuff::bc
                 const Var *v = self->findVar(s, nameId);
                 if (v && !v->hidden)
                     return v->definite && v->defStatic && !v->placeholder ? kindOfMeta(v->defMeta) : TypeKind::Any;
-                if (hasModuleUse_)
-                    return TypeKind::Any;
                 if (s != 0)
                 {
                     if (scopes_[s].isWith)
@@ -1128,6 +1112,11 @@ namespace cuff::bc
                 return TypeKind::Map;
             case ExprKind::Identifier:
                 return kindOfName(std::get_if<IdentifierExpr>(&e.data)->nameId);
+            case ExprKind::Member:
+            {
+                const auto &ma = *std::get_if<MemberAccess>(&e.data);
+                return moduleOf(ma) ? kindOfSettled(settledModuleVariable(ma)) : TypeKind::Any;
+            }
             case ExprKind::UnaryOp:
                 return std::get_if<UnaryOp>(&e.data)->op == UnOp::Not ? TypeKind::Boolean : TypeKind::Number;
             case ExprKind::BinaryOp:
@@ -1472,6 +1461,64 @@ namespace cuff::bc
             }
         }
 
+        // A variable of a top level that is declared for certain, and whose value is of this type there.
+        Operand genGlobal(int32_t g, TypeKind kind, int32_t dst, uint32_t mark, const IdentifierExpr *node)
+        {
+            if (inReach(p_->gcells[static_cast<size_t>(g)]))
+            {
+                const uint32_t cell = globalCell(g, kind);
+                if (dst == kNoCell)
+                    return Operand{cell, false};
+                if (static_cast<uint32_t>(dst) != cell)
+                    emit(Op::Move, 0, off(static_cast<uint32_t>(dst)), off(cell));
+                return Operand{static_cast<uint32_t>(dst), false};
+            }
+            const uint32_t out = resultCell(dst);
+            emit(Op::GetG, 0, off(out), g, 0, node);
+            return done(out, dst, mark);
+        }
+
+        // `module.name`, where what it stands for is settled: null otherwise. Once a module has run to its end, its top level declares
+        // nothing more and its variables stay what they were declared as, and one path alone cannot give the name to a second module.
+        Reg *settledModuleVariable(const MemberAccess &ma) const
+        {
+#ifndef CUFF_DYNAMIC_NAMES
+            const IdentifierExpr &name = *moduleOf(ma);
+            if (kind_ == Proto::Kind::Thunk || pureFunction() || name.inWith)
+                return nullptr;
+            const VarTable::Module *from = table_->module(name.nameId);
+            if (!from || from->several || !from->vars || !from->vars->complete)
+                return nullptr;
+            Reg *slot = from->vars->find(ma.nameId);
+            return slot && (slot->meta() & kMetaDeclared) ? slot : nullptr;
+#else
+            return static_cast<void>(ma), nullptr;
+#endif
+        }
+
+        static TypeKind kindOfSettled(const Reg *slot)
+        {
+            return !slot || (slot->meta() & kMetaLoose) ? TypeKind::Any : kindOfMeta(slot->meta());
+        }
+
+        CUFF_COLD Operand genModuleVariable(const MemberAccess &ma, int32_t dst, uint32_t mark)
+        {
+            if (Reg *slot = settledModuleVariable(ma))
+            {
+                usesSnapshot_ = true; // a later text of the program can have another `use` of the name
+                return genGlobal(gcell(slot), kindOfSettled(slot), dst, mark, nullptr);
+            }
+            // In a `with` block a member of the object comes first, as it does for every name.
+            const IdentifierExpr &name = *moduleOf(ma);
+            std::vector<NameStep> steps;
+            for (uint32_t s = curScope_; name.inWith && s != 0; s = static_cast<uint32_t>(scopes_[s].parent))
+                if (scopes_[s].isWith)
+                    steps.push_back(NameStep{NameStep::With, off(static_cast<uint32_t>(scopes_[s].withCell)), newWithCache()});
+            const uint32_t out = resultCell(dst);
+            emit(Op::GetModule, 0, off(out), static_cast<int32_t>(makeRec(name.nameId, name.name, steps)), 0, &ma);
+            return done(out, dst, mark);
+        }
+
         static bool arithmeticOp(BinOp op) { return op <= BinOp::Pow; }
 
         // Whether `x op k` is an instruction with a constant. The one for `%` is for a divisor that is a whole number.
@@ -1592,7 +1639,7 @@ namespace cuff::bc
         // Only a call whose name some scope around it declares needs a way to look that variable up.
         void noteCallName(uint32_t at, const FunctionCall &fc)
         {
-            bool possible = hasModuleUse_ || (kind_ == Proto::Kind::Function && findBridge(fc.functionNameId));
+            bool possible = kind_ == Proto::Kind::Function && findBridge(fc.functionNameId);
             for (uint32_t s = curScope_; !possible; s = static_cast<uint32_t>(scopes_[s].parent))
             {
                 possible = findVar(s, fc.functionNameId) != nullptr;
@@ -1701,18 +1748,11 @@ namespace cuff::bc
                         emit(Op::Move, 0, off(static_cast<uint32_t>(dst)), off(r.var->cell));
                     return Operand{static_cast<uint32_t>(dst), false};
                 }
-                if (r.kind == Resolved::Global && !r.checked && inReach(p_->gcells[static_cast<size_t>(r.g)]))
-                {
-                    const uint32_t cell = globalCell(r.g, kindOfName(id.nameId));
-                    if (dst == kNoCell)
-                        return Operand{cell, false};
-                    if (static_cast<uint32_t>(dst) != cell)
-                        emit(Op::Move, 0, off(static_cast<uint32_t>(dst)), off(cell));
-                    return Operand{static_cast<uint32_t>(dst), false};
-                }
+                if (r.kind == Resolved::Global && !r.checked)
+                    return genGlobal(r.g, frame_ ? kindOfName(id.nameId) : TypeKind::Any, dst, mark, &id);
                 const uint32_t out = resultCell(dst);
                 if (r.kind == Resolved::Global)
-                    emit(r.checked ? Op::GetGC : Op::GetG, 0, off(out), r.g, 0, &id);
+                    emit(Op::GetGC, 0, off(out), r.g, 0, &id);
                 else
                     emit(Op::GetName, 0, off(out), static_cast<int32_t>(r.rec), 0, &id);
                 return done(out, dst, mark);
@@ -1753,6 +1793,8 @@ namespace cuff::bc
             {
                 // `.name`: a member of the innermost `with` object.
                 const auto &ma = *std::get_if<MemberAccess>(&e.data);
+                if (ma.target)
+                    return genModuleVariable(ma, dst, mark);
                 const uint32_t r = resultCell(dst);
                 emit(Op::GetField, 0, off(r), innermostWith(), newFieldCache(), &ma);
                 return done(r, dst, mark);
@@ -2062,7 +2104,7 @@ namespace cuff::bc
                 genAwait(*std::get_if<AwaitStmt>(&stmt.data)->expr, kNoCell);
                 break;
             case StmtKind::UseStmt:
-                emit(Op::Use, 0, static_cast<int32_t>(curScope_), 0, 0, std::get_if<UseStmt>(&stmt.data));
+                emit(Op::Use, 0, 0, 0, 0, std::get_if<UseStmt>(&stmt.data));
                 break;
             case StmtKind::ExprStmt:
             {
@@ -2229,7 +2271,7 @@ namespace cuff::bc
             // A variable of the top level is bound on the first pass, which declares it. If nothing in this statement declares
             // it as something else, the loop instruction can write it on the others.
             uint32_t topCell = 0;
-            if (top && loop.hasVariable() && !hasModuleUse_ && topSites_.at(loop.repeatVarId).same)
+            if (top && loop.hasVariable() && topSites_.at(loop.repeatVarId).same)
                 if (Reg *slot = table_->slotFor(loop.repeatVarId); inReach(slot))
                     topCell = globalCell(gcell(slot), loop.varType.kind);
             loops_.emplace_back();
@@ -2342,8 +2384,6 @@ namespace cuff::bc
                 if (any)
                     emit(Op::Undecl, 0, off(vars_[s.vars.front()].cell), static_cast<int32_t>(s.vars.size()));
             }
-            if (hasModuleUse_)
-                emit(Op::DynReset, 0, static_cast<int32_t>(scope), static_cast<int32_t>(s.last));
         }
 
         void compileWith(const WithStmt &w)

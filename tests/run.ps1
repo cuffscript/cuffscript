@@ -278,8 +278,14 @@ Invoke-CliCase 'an empty file name' 1 "Cannot open file ''" @('')
 Invoke-CliCase 'a name with Korean and a space' 0 'ok' @($script)
 [System.IO.File]::WriteAllText((Join-Path $korean 'module.cuff'), "str NAME = `"imported`"`n", $Utf8)
 $useScript = Join-Path $cliDir 'use.cuff'
-[System.IO.File]::WriteAllText($useScript, "use module from `"./$(Split-Path -Leaf $korean)`"`nprint(NAME)`n", $Utf8)
+[System.IO.File]::WriteAllText($useScript, "use module from `"./$(Split-Path -Leaf $korean)`"`nprint(module.NAME)`n", $Utf8)
 Invoke-CliCase 'a module in a folder with a Korean name and a space' 0 'imported' @($useScript)
+Invoke-CliCase 'the syntax tree of a variable of a module' 0 'Module(module)' @('--ast', $useScript)
+$mainScript = Join-Path $korean 'main.cuff'
+[System.IO.File]::WriteAllText($mainScript, "number level = 4`nuse back from .`n", $Utf8)
+[System.IO.File]::WriteAllText((Join-Path $korean 'back.cuff'), "use main from .`nprint(`"level`", main.level)`n", $Utf8)
+Invoke-CliCase 'a module that uses the program' 0 'level 4' @($mainScript)
+Invoke-CliCase 'the bytecode of a variable of a module' 0 '; main.level' @('--bytecode', $mainScript)
 Invoke-CliCase 'a file name after --' 0 'ok' @('--', $script)
 Invoke-CliCase 'the script from stdin (-)' 0 'from stdin' @('-') 'print("from stdin")'
 Invoke-CliCase 'an unknown option' 2 "unknown option '--nope'" @('--nope')

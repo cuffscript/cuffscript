@@ -49,7 +49,9 @@ class Fn:
 class Gen:
     def __init__(self, seed, old=''):
         self.old = bool(old) and int(old.split('.')[0]) < 8  # for a build of that version: what it does not have is left out
-        self.before_8_1 = bool(old)
+        self.before_8_1 = bool(old) and tuple(map(int, old.split('.')[:2])) < (8, 1)
+        self.before_9 = bool(old) and int(old.split('.')[0]) < 9
+        self.modules = [] if self.before_9 else ['moda', 'modb']  # whose variables are read, loaded or not
         self.r = random.Random(seed)
         self.out = []
         self.ind = 0
@@ -88,6 +90,8 @@ class Gen:
     # ---- expressions
     def num(self, fn, d=0):
         r = self.r
+        if self.modules and self.chance(0.02):
+            return r.choice(['moda.ma', 'moda.MK', 'modb.mb', 'moda.mlist[1]', 'mf()', 'mg()'])
         c = r.random()
         if d > 2 or c < 0.25:
             return str(r.choice([0, 1, 1, 2, 2, 3, 4, 5, 7, 10, 2.5]))
@@ -223,6 +227,8 @@ class Gen:
 
     def lst(self, fn, d=0):
         r = self.r
+        if self.modules and self.chance(0.02):
+            return 'moda.mlist'
         c = r.random()
         if d > 2 or c < 0.4:
             return '[' + ', '.join(self.any(fn, d + 2) if self.chance(0.3) else self.num(fn, d + 2) for _ in range(r.randint(0, 4))) + ']'
@@ -264,6 +270,8 @@ class Gen:
         c = self.r.random()
         if c < 0.08:
             return 'empty'
+        if self.modules and self.chance(0.01):
+            return self.pick(['moda.a', 'modb.a', 'moda.missing', 'modb.mlist'])
         if c < 0.2:
             ns = self.names_of(fn) if self.chance(0.97) else VARS
             if ns:
@@ -364,7 +372,7 @@ class Gen:
         r = self.r
         kinds = [('decl', 20), ('assign', 14), ('print', 12), ('if', 8), ('repeat', 5), ('while', 3), ('each', 4),
                  ('with', 4), ('call', 5), ('coll', 5), ('ret', 2 if fn.kind != 'top' else 0.2), ('stopskip', 3 if fn.loops else 0.15),
-                 ('global', 4 if fn.kind != 'top' else 0.1), ('fail', 1.5), ('use', 0.8), ('pass', 1)]
+                 ('global', 4 if fn.kind != 'top' else 0.1), ('fail', 1.5), ('use', 0 if self.before_9 else 0.8), ('pass', 1)]
         if depth > 3 or self.budget < 0:
             kinds = [k for k in kinds if k[0] in ('decl', 'assign', 'print', 'call', 'coll', 'stopskip', 'global')]
         kind = r.choices([k for k, _ in kinds], [w for _, w in kinds])[0]
@@ -431,8 +439,6 @@ class Gen:
             self.line('fail ' + r.choice(['"boom"', 'Error("bad")', 'Oops("oops")', self.any(fn)]))
         elif kind == 'use':
             self.line('use ' + r.choice(['moda', 'modb', 'moda']) + ' from ./lib')
-            for n, t in (('ma', 'number'), ('mlist', 'list'), ('a', 'str'), ('MK', 'number'), ('mb', 'number')):
-                fn.seen.setdefault(n, t)
             return
         elif kind == 'pass':
             self.line('note: nothing here')
@@ -627,17 +633,20 @@ list mlist = [1, 2]
 constant number MK = 4
 str a = "from module"
 func mf(number x = 1) do:
-    return x + 100
+    global ma, mlist
+    ma += 1
+    add x to mlist
+    return ma + 100
 end
 print("moda loaded")
 """,
     'modb.cuff': """use moda from ./lib
-number mb = ma + 1
+number mb = moda.ma + 1
 any a = [7]
 func mg() do:
     global mb
-    mb = mb + 1
-    return mb
+    mb = mb + moda.MK
+    return mb + moda.ma
 end
 print("modb loaded", mb)
 """,
@@ -706,8 +715,8 @@ def main():
     ap.add_argument('--max-steps', type=int, default=200000, help='the step budget of each run (default 200000)')
     ap.add_argument('--timeout', type=int, default=120, help='seconds one run may take (default 120); a sanitizer build is slow')
     ap.add_argument('--old', nargs='?', const='7.0.1', default='', metavar='VERSION',
-                    help='leave out what a build of that version (default 7.0.1) does not have or has otherwise: names in brackets and `+=` before '
-                         '8.1.0, and before 8.0.0 return types, handlers that let other errors pass, loops with `by`, and constants that hold more '
+                    help='leave out what a build of that version (default 7.0.1) does not have or has otherwise: modules before 9.0.0, names in brackets '
+                         'and `+=` before 8.1.0, and before 8.0.0 return types, handlers that let other errors pass, loops with `by`, and constants that hold more '
                          'than a number, a str or a boolean')
     ap.add_argument('--keep', default='fuzz-failures', help='where to write the programs that differ')
     args = ap.parse_args()

@@ -156,6 +156,14 @@ namespace cuff
                     step.loc = name.location;
                     step.name = name.value;
                     step.nameId = internName(step.name);
+                    // In a `with` block the name can be a member of the object.
+                    if (place.root == Place::Root::Name && place.steps.empty() && !place.inWith && !p.check(TokenType::LPAREN) && p.isModule(place.name))
+                    {
+                        p.moduleRead(place.name, place.loc);
+                        throw SyntaxError(ErrorCode::InvalidAssignmentTarget,
+                                          "only the module '" + place.name + "' itself can change its variable '" + step.name + "'", place.loc,
+                                          "change it in a function of the module, and call that");
+                    }
                     place.steps.push_back(std::move(step));
                 }
                 else if (p.check(TokenType::LPAREN))
@@ -424,6 +432,7 @@ namespace cuff
                 n.name = name.value;
                 n.nameId = internName(n.name);
                 n.loc = name.location;
+                p.variableNamed(n.name, n.loc);
                 global.names.push_back(std::move(n));
                 if (!p.match(TokenType::COMMA))
                     break;
@@ -658,6 +667,7 @@ namespace cuff
             p.ctx.inMethod = false;
             p.ctx.hasParent = false;
             p.ctx.withDepth = 0;
+            FunctionNames names(p.declared); // it sees no variables
             field.defaultValue = ExpressionParser::parse(p);
             return field;
         }
@@ -919,7 +929,9 @@ namespace cuff
             use.loc = loc;
             (p.ctx.inFunction ? p.functionsLoadModules : p.loadsModule) = true;
 
-            return std::make_unique<Stmt>(StmtKind::UseStmt, std::move(use));
+            auto stmt = std::make_unique<Stmt>(StmtKind::UseStmt, std::move(use));
+            p.uses.push_back(std::get_if<UseStmt>(&stmt->data));
+            return stmt;
         }
     };
 
@@ -1155,6 +1167,7 @@ namespace cuff
     {
         std::vector<uint32_t> variables;
         std::vector<uint32_t> functions;
+        std::vector<uint32_t> modules;
     };
 
     class Parser
@@ -1169,6 +1182,7 @@ namespace cuff
             {
                 core_.declared.list = earlier->variables;
                 core_.declared.earlier = core_.declared.list.size();
+                core_.modules = earlier->modules;
                 earlierFunctions_.insert(earlier->functions.begin(), earlier->functions.end());
             }
         }
@@ -1178,6 +1192,12 @@ namespace cuff
             ParseStackFloorScope stackGuard;
             auto program = std::make_unique<Program>();
             program->source = core_.source;
+            // A function can stand above the `use` whose module it reads.
+            for (size_t k = 0; k + 2 < core_.tokens.size(); ++k)
+                if (core_.tokens[k].is(TokenType::USE) && core_.tokens[k + 2].is(TokenType::FROM) && isNameToken(core_.tokens[k + 1]))
+                    core_.modules.push_back(internName(core_.tokens[k + 1].value));
+            core_.ctx.modules = &core_.modules;
+            core_.ctx.names = &core_.declared;
 
             while (!core_.atEnd())
             {
@@ -1203,6 +1223,7 @@ namespace cuff
             program->declaredNames.assign(names.list.begin() + static_cast<std::ptrdiff_t>(names.earlier), names.list.end());
             program->libraries = std::move(core_.libraries);
             program->blockFunctions = std::move(core_.blockFunctions);
+            program->modules = std::move(core_.uses);
             program->functionsLoadModules = core_.functionsLoadModules;
             return program;
         }

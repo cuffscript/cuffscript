@@ -463,6 +463,11 @@ namespace cuff
             {
                 p.advance();
                 const Token name = p.consumeMemberName("expected a member name after '.'");
+                if (auto *id = std::get_if<IdentifierExpr>(&base->data); id && !p.check(TokenType::LPAREN) && p.isModule(id->name))
+                {
+                    p.moduleRead(id->name, id->loc);
+                    id->isModule = true;
+                }
                 base = std::make_unique<Expr>(ExprKind::Member, MemberAccess(std::move(base), name.value, name.location));
             }
             else

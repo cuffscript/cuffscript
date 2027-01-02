@@ -1,0 +1,10 @@
+note: uses the program that loads it, which is not run a second time
+use the_program_itself from .
+print("so far:", the_program_itself.score)
+func read_score() do:
+    return the_program_itself.score
+end
+print(the_program_itself.late) or_else as Error e do:
+    print(e.message)
+    print(e.hint)
+end

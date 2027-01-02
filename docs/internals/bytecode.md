@@ -146,6 +146,7 @@ whose work is described by the node itself.
 | `Unpack r r i` | `[TYPE NAME, ...] = list`: the `i` items of the list in the second register go into the registers from the first on, where each is then declared like any other value. A list with another number of items is refused. In a `loop each` over a map it gives the key and the value of the pass (*in parts* in a listing). |
 | `Store r r t` | Assigns to a variable in a register, checking the type `t` when the compiler could not prove it. |
 | `GetName r n` | Finds a variable by name at run time (see [Names](#names)). |
+| `GetModule r n` | Finds `module.name` at run time, where the compiler could not settle what it stands for (see [Modules](#modules)). |
 | `SetMeta r m`, `Undecl r i`, `Freeze r` | Marks a register as a declared variable; marks a block's registers as not declared when the block is entered; makes a value part of a constant, with all that is in it (see [Constants](#constants)). |
 | `PlaceholdG g m`, `PlaceholdL r m` | After a declaration failed, before its `or_else` runs: declares the name `empty`, whatever it held. |
 | `BindG g r m`, `BindL r r m`, `Bridge r` | Gives a loop variable its value; records that `global name` has run in this call. |
@@ -197,13 +198,13 @@ A jump that goes back to the start of a loop carries a flag that counts one pass
 | `ArgJmp i j`, `DefChk r i m` | The start of a function with default values: skips the code of a default whose argument was given; checks a default's value against the parameter's type. |
 | `ForPrep r r j`, `ForNext r r j` | `loop repeat`: works out both ends and the step once, and jumps past the loop when a step leaves nothing to count; then steps. |
 | `EachPrep r r`, `EachNext r r j`, `EachLoop r r j` | `loop each`: takes what the loop walks, then hands out one element each pass. `EachNext` stands before the body and jumps past it when there is none; `EachLoop` stands after it and jumps back while there is one. With names in brackets (*in parts*) `EachPrep` takes the values of a map too, and an `Unpack` begins the body. |
-| `GlobalChk`, `DefFunc`, `Use i`, `Fail r`, `RetChk`, `ErrChk r`, `Raise`, `DynReset i i` | `global` outside a function, a nested `func`, `use`, `fail`, `return value` outside a function, a class after `or_else as` that does not exist, an error the compiler could already see, and the bookkeeping of a `use` inside a block. |
+| `GlobalChk`, `DefFunc`, `Use`, `Fail r`, `RetChk`, `ErrChk r`, `Raise` | `global` outside a function, a nested `func`, `use`, `fail`, `return value` outside a function, a class after `or_else as` that does not exist, and an error the compiler could already see. |
 
 ## Names
 
 What a name stands for is the compiler's main decision, and it makes it once, when the code is compiled. For every use
 of a name it knows the function's whole text: which scopes there are, which variables each declares and where, and where
-`global` and `use` are written. It also follows, statement by statement, which variables are **certainly declared** at
+`global` is written. It also follows, statement by statement, which variables are **certainly declared** at
 the point it has reached: a declaration counts from the next statement on, a declaration inside an `if` counts inside
 that branch but not after it, and what was certain before a loop is what is certain after it.
 
@@ -240,19 +241,22 @@ The same pass finds the registers that can hold something counted at all. Only t
 relies on a call beginning with none in its registers, except for the arguments. An expression can leave one behind in the
 temporaries above, which are the callee's registers from then on, so a call instruction that this can happen to carries a flag and lets them go first.
 
-Code that runs once, a statement without a loop, is left as it is, and so is code that `use name from path` can bring variables into.
+Code that runs once, a statement without a loop, is left as it is.
 
-### What a module adds
+### Modules
 
-`use name from path` copies the variables that a module's top level declared into the scope the statement is in, and
-the compiler cannot know their names. A piece of code that contains such a statement is therefore compiled with every
-variable's meta kept and every name looked up, and a name the code itself never declares is kept in a list beside the
-frame (`dynVars_`). Only that piece of code pays for it.
+Every module has a `VarTable` of its own, and code knows the table of its text (`Proto::home`): `global name` is a slot of that table, so a function of a module needs nothing at run time to reach the right variable.
+
+`module.name` is known to the parser, which looks for the `use` statements of a text before it reads the rest: it marks the name of the module (`IdentifierExpr::isModule`), so the two words are not taken for a field of a variable (`moduleOf`). Which module that is, is known when the `use` has run
+(`VarTable::modules`).
+
+Once a module has run to its end its top level declares nothing more, so its variables have their final types and places. From then on `module.name` is compiled as a variable of the code's own top level is: an operand in a statement of the top level, a `GetG` in a function. `GetModule` is left for the cases
+where that could change: the module is still running or not loaded, the text has a `use` of the name with another path, or the code is in a `with` block, where a member of the object comes first. Functions of pure code get it too, since it raises their error.
 
 ### Functions that use the program's variables
 
 A function is compiled once, but the variable that `global count` links to may be declared again with another type
-later: by a module, or in a block beside the one that declared it (a name a block declares is forgotten when the block
+later, in a block beside the one that declared it (a name a block declares is forgotten when the block
 ends). So when a function is compiled against a top-level variable, the
 variable's slot is marked as watched, and declaring it differently marks every such function's code as out of date. The
 next call compiles the function again. If the function is running at that moment its old code is kept until it returns.

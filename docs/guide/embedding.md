@@ -130,6 +130,7 @@ wait while it runs) and it cannot use the engine that called it. The full list i
 | Field | Meaning | Default |
 | :--- | :--- | :--- |
 | `rootDir` | Where `use ... from` and `DLC:filesystem` may reach. | The script's folder |
+| `scriptFile` | The file that the program was read from. A [module that uses it](modules.md#the-program-itself) reads the program's variables; without it, the file would be run again as a module. | None |
 | `maxSteps` | Loop iterations plus function calls before `E6-001`; `0` is unlimited. | `0` |
 | `timeoutMs` | Milliseconds before `E6-002`; `0` is unlimited. | `0` |
 | `stackBudgetBytes` | Native stack the engine may use for work that nests inside it (a program's own calls use none); `0` derives it from the real stack. A larger value than the thread has is reduced to what exists. | `0` |

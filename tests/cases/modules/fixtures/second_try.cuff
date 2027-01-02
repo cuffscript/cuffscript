@@ -1,0 +1,6 @@
+note: fails the first time, after the program has read a variable of it
+number value = next_try()
+print("while it loads:", read_it())
+if value < 2 do:
+    fail "not yet"
+end

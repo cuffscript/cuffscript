@@ -335,7 +335,7 @@ python3 tests/reference_fuzz.py ./cuffc --count 20000 --seed 5000 # more of them
 ```
 
 Two builds of the engine that agree can be wrong together. `tests/reference_fuzz.py` has an interpreter of its own, in Python: it was written from the [language reference](../reference/language.md), shares no code with the engine and works
-in the plainest way there is. It makes random programs with classes, handlers for one class of errors or for all, tasks, constants, `with`, `global` and places of any depth, runs each with both, and wants the same output and the same end: the
+in the plainest way there is. It makes random programs with classes, handlers for one class of errors or for all, tasks, constants, `with`, `global`, places of any depth and, in half of them, modules that load each other, runs each with both, and wants the same output and the same end: the
 code and the line of the error that nothing caught. So it finds a rule that the engine has wrong, and a sentence of the reference that says something else than the engine does.
 
 A program on which the two differ is written to `reference-failures/seed_<n>.cuff`. The engine is not always at fault: the interpreter may have a rule wrong too, and then it is corrected against the reference. With a change to the language, add the new form

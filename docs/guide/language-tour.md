@@ -438,7 +438,7 @@ count is 2
 
 ## Splitting a program into files
 
-`use name from ./folder` loads `./folder/name.cuff`. See [Modules](modules.md).
+`use name from ./folder` loads `./folder/name.cuff`. Its functions are called by their names, and its variables are read as `name.variable`. See [Modules](modules.md).
 
 ## What is not here
 

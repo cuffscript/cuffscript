@@ -3,7 +3,7 @@ use DLC:string
 use helpers from ./fixtures
 use helpers from ./fixtures
 
-print(GREETING)
+print(helpers.GREETING)
 print(shout("modules"))
 print(inner_value())
 

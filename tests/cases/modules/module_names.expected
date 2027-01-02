@@ -1,0 +1,25 @@
+while it loads: 1
+not yet
+the module 'second_try' has not been loaded
+while it loads: 2
+2
+while it runs: 15 1
+15
+never
+15 15
+6 6
+3 6
+3 15
+cannot assign to undefined variable 'counter'
+it is a module: its variables are read as `counter.variable`, and its functions are called by their names alone
+6 15
+115
+55
+50
+steps: 5
+inner loaded
+helpers loaded
+true
+hellohello
+20
+'counter' is the name of two modules that this file uses

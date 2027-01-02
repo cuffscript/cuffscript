@@ -271,6 +271,9 @@ namespace cuff
                 return;
             switch (static_cast<bc::Op>(ins.op))
             {
+            case bc::Op::GetModule:
+                os << "  ; " << moduleVariableName(*static_cast<const MemberAccess *>(node));
+                break;
             case bc::Op::GetG:
             case bc::Op::GetGC:
                 os << "  ; " << static_cast<const IdentifierExpr *>(node)->name;

@@ -71,17 +71,17 @@ Nothing of the program has run at that point, so no `or_else` can catch a mistak
 
 What is certain depends on what else can still be declared:
 
-- **A program that loads modules** at its top level is checked when the last of them has been loaded, because only then is it known which names they brought. What stands above that `use` has run by then.
-- **A module** is checked on its own when it is loaded, before its code runs. A mistake in it is an error of the `use` statement, which an `or_else` there can catch. Names that a function of the
-  module uses are not reported as missing, since the program or a later module may declare them.
-- **A program one of whose functions loads a module** is checked without the names of functions, classes and variables that nothing declares.
+- **A program that loads modules** at its top level is checked when the last of them has been loaded, because only then is it known which functions and classes they brought, and what type their variables have. What stands above that `use` has run by then.
+- **A module** is checked on its own when it is loaded, before its code runs. A mistake in it is an error of the `use` statement, which an `or_else` there can catch. A function or a class that a function of the
+  module uses is not reported as missing, since the program or a later module may declare it. A variable is, because a module sees only its own.
+- **A program one of whose functions loads a module** is checked without the names of functions and classes that nothing declares.
 - **In [`cuffsh`](cuffsh.md), and for a host that [runs a program in pieces](../guide/embedding.md#one-class-engine),** every entry is checked before it runs, against what the earlier ones declared. A function may use names
   that a later entry declares, so there such names are not reported; the same goes for a file that `:load` brings in.
 
 ## Without running the program
 
-`cuffc --check script.cuff` does the check and nothing else: the program does not run, and the exit status is 1 when something was found. It loads no modules, so in a program that uses some, a name
-that nothing declares is not reported. The same goes for a file that does nothing but declare (`use`, functions, classes and variables): it is taken for a module, and what it uses without declaring it can come from the program that loads it. The [IDE](../guide/ide.md#the-side-bar) shows the same reports while you type, a host calls [`Engine::check`](cpp-api.md#cuffengine), and a web page
+`cuffc --check script.cuff` does the check and nothing else: the program does not run, and the exit status is 1 when something was found. It loads no modules, so in a program that uses some, a function or a class
+that nothing declares is not reported, and neither is a variable that a module may lack. A file that does nothing but declare (`use`, functions, classes and variables) is taken for a module: the functions and classes that it uses without declaring them can come from the program that loads it. A variable cannot, so one that nothing declares is reported in either case. The [IDE](../guide/ide.md#the-side-bar) shows the same reports while you type, a host calls [`Engine::check`](cpp-api.md#cuffengine), and a web page
 [`cuffCheck`](../../npm/README.md#api).
 
 ## Switching it off

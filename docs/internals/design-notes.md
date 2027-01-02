@@ -28,6 +28,11 @@ measurements and the alternatives that were tried.
 - **A name is declared once in a function, checked in the text.** A second declaration is most likely a typo. Block scopes would prevent it too, at
   the price of a second set of scope rules. [64]
 - **A function sees a global only after `global NAME`.** Reading one without it would make the line pointless for writing. [40]
+- **A module has the variables of its top level to itself.** `global` means the file that the function is written in, whoever calls it, so a module does the same whether it is run or used, and no name of it can meet one of the program. [104]
+- **A variable of a module is read as `module.name`, and a function is called without a prefix.** Functions and classes belong to the whole program, so a prefix would be a second way to write a call. [104]
+- **From outside, a variable of a module can only be read.** What may be changed from everywhere cannot be relied on inside, and a function of the module can allow as much as it wants. [104]
+- **In one function a name is a module that is read or a variable, never both.** `price.rate` could be either, and a choice would be made in silence and wrong for somebody. In a `with` block the member comes first, as it does for every name. [104]
+- **The program's own file is a module like any other, and is not run twice.** A module that uses it would otherwise make a second copy of its variables and hand the program's functions over to that. [104]
 
 - **The type a function returns stands before its name,** as every type stands before the name it is about. An arrow or a second colon would be a new
   frame for the same thing. It can be left out, as `any` can be written, because most small functions gain nothing by it. [100]

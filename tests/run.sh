@@ -267,8 +267,13 @@ cli_case "a file that is not there" 1 "Cannot open file '$CLI_DIR/none.cuff'" "$
 cli_case "an empty file name" 1 "Cannot open file ''" ""
 cli_case "a name with Korean and a space" 0 "ok" "$CLI_DIR/한글 폴더/스크립트.cuff"
 printf 'str NAME = "imported"\n' >"$CLI_DIR/한글 폴더/module.cuff"
-printf 'use module from "./한글 폴더"\nprint(NAME)\n' >"$CLI_DIR/use.cuff"
+printf 'use module from "./한글 폴더"\nprint(module.NAME)\n' >"$CLI_DIR/use.cuff"
 cli_case "a module in a folder with a Korean name and a space" 0 "imported" "$CLI_DIR/use.cuff"
+cli_case "the syntax tree of a variable of a module" 0 "Module(module)" --ast "$CLI_DIR/use.cuff"
+printf 'number level = 4\nuse back from .\n' >"$CLI_DIR/한글 폴더/main.cuff"
+printf 'use main from .\nprint("level", main.level)\n' >"$CLI_DIR/한글 폴더/back.cuff"
+cli_case "a module that uses the program" 0 "level 4" "$CLI_DIR/한글 폴더/main.cuff"
+cli_case "the bytecode of a variable of a module" 0 "; main.level" --bytecode "$CLI_DIR/한글 폴더/main.cuff"
 cli_case "a file name after --" 0 "ok" -- "$CLI_DIR/한글 폴더/스크립트.cuff"
 CLI_STDIN='print("from stdin")' cli_case "the script from stdin (-)" 0 "from stdin" -
 cli_case "an unknown option" 2 "unknown option '--nope'" --nope

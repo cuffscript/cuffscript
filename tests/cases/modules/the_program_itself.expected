@@ -1,0 +1,4 @@
+so far: 1
+the module 'the_program_itself' has no variable 'late'
+it is still running: what it declares further down is not there yet
+7 7

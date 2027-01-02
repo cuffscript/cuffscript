@@ -5,7 +5,7 @@ end
 use helpers from ./fixtures or_else do:
     print("not reached")
 end
-print(GREETING)
+print(helpers.GREETING)
 
 func load(boolean broken) do:
     if broken do: use missing from ./fixtures/end else do: use inner from ./fixtures end or_else do: print("no such module") end
@@ -24,7 +24,7 @@ end
 
 note: a path in quotes may hold any name, and an or_else follows it as well
 use spaced from "./fixtures/two words"
-print(NOTE)
+print(spaced.NOTE)
 use helpers from "./fixtures" or_else do:
     print("not reached")
 end

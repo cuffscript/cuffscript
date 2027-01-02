@@ -1,5 +1,5 @@
-note: use <name> from <folder> loads <folder>/<name>.cuff. Its functions and constants become available.
+note: use <name> from <folder> loads <folder>/<name>.cuff. Its functions become available, and its variables as <name>.VARIABLE.
 use greetings from ./lib
 
 print(greet("CuffScript"))
-print(DEFAULT_GREETING)
+print(greetings.DEFAULT_GREETING)

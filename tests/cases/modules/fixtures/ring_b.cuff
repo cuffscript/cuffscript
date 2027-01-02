@@ -1,0 +1,10 @@
+note: loaded while ring_a is still being loaded, so ring_a has no variables yet
+use ring_a from ./fixtures
+number value = 2
+func ring_b() do:
+    global value
+    return value * 10 + ring_a.value
+end
+print(ring_b()) or_else as Error e do:
+    print(e.code, e.message)
+end

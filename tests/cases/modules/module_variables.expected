@@ -1,0 +1,25 @@
+E4-001 the module 'counter' has not been loaded
+while it runs: 15 1
+15 5 [15]
+1 ["mine"]
+20 30 500
+30 30 6
+36 35
+42 40
+48 45
+45 20
+from outside only mine
+inner loaded
+E4-001 the module 'ring_a' has no variable 'value'
+[7, 1, 3, 21]
+1 65
+2
+5 10 65
+65
+1000
+E4-001 'counter' is the name of two modules that this file uses
+65
+failing starts
+the module 'failing' has not been loaded
+failing starts
+the module 'failing' has not been loaded

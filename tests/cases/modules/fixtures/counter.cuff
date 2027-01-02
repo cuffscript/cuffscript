@@ -1,0 +1,26 @@
+note: a module keeps its variables to itself: its functions reach them with `global`, also while it still runs
+number count = 10
+list seen = []
+constant number STEP = 5
+
+func advance(number times = 1) do:
+    global count, seen, STEP
+    count += STEP * times
+    add count to seen
+    return count
+end
+
+class Gauge do:
+    number start = counter_start()
+    func read() do:
+        global count
+        return count - self.start
+    end
+end
+
+func number counter_start() do:
+    global count
+    return count
+end
+
+print("while it runs:", advance(), length(seen))

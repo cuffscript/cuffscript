@@ -53,6 +53,7 @@ _This table is generated from `engine/common/ErrorCodes.h` by `tools/docs.py`. C
 | <a id="e2-008"></a>`E2-008` | Code nested deeper than the nesting limit, or a single expression longer than the expression limit. | no |
 | <a id="e2-009"></a>`E2-009` | A program or shell entry larger than the source size limit. | no |
 | <a id="e2-010"></a>`E2-010` | A name declared again where the same function or program already declares it. | no |
+| <a id="e2-011"></a>`E2-011` | `name.member` where `name` is both a module that the file uses and a variable. | no |
 
 ### Regex Syntax Errors
 
@@ -183,6 +184,15 @@ number total = 1
 number total = 2
 ```
 
+**E2-011.** `values.size` reads the variable `size` of the module `values`, and it reads the field `size` of a variable `values`. Where a function, or the top level of a file, reads such a module and also has such a variable, it could be either, so a name can only be one of the two. Give the variable another name.
+
+```cuff error E2-011
+use values from ./lib
+func show(any values) do:
+    print(values.size)
+end
+```
+
 ### Patterns
 
 **E3-001.** A pattern has a `(` that is never closed, or a `<` that does not start a named capture such as `<year:[num]4>`. Close the group, or escape the character you meant literally: `\(` or `\<`.
@@ -248,7 +258,7 @@ print(s matches p"([any]*)*x")
 
 ### Running the program
 
-**E4-001.** A name that was never declared, was declared later in the program, or lives in another scope. Check the spelling. Inside a function, a variable of the main program is only visible after `global name`.
+**E4-001.** A name that was never declared, was declared later in the program, or lives in another scope. Check the spelling. Inside a function, a variable of the main program is only visible after `global name`. A variable of a module is read as `module.name`, and a module sees only its own variables.
 
 ```cuff error E4-001
 print(missing)

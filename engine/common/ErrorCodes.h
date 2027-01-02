@@ -30,6 +30,7 @@ namespace cuff
         NestingTooDeep = 2008, // Code nested deeper than the nesting limit, or a single expression longer than the expression limit.
         SourceTooLarge = 2009, // A program or shell entry larger than the source size limit.
         DuplicateDeclaration = 2010, // A name declared again where the same function or program already declares it.
+        AmbiguousName = 2011, // `name.member` where `name` is both a module that the file uses and a variable.
         RegexUnclosedGroup = 3001, // A `(` or named capture that is never closed, or a `<` that does not begin a `<name:...>` capture.
         RegexUnclosedBracket = 3002, // A `[` that is never closed.
         RegexInvalidColonSpacing = 3003, // Wrong spacing around the colon of a token such as `[one:a|b]`.

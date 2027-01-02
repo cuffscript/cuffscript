@@ -23,9 +23,9 @@ namespace cuff
     class Checker
     {
     public:
-        Checker(Interpreter &in, const Program &program, bc::VarTable &vars, bool inFunction, bool missingModules)
-            : in_(in), program_(program), topVars_(vars), module_(&vars != &in.globals_), inFunction_(inFunction),
-              topKnown_(!missingModules && !in.functionsLoadModules_), bodiesKnown_(topKnown_ && in.last_ && !module_)
+        Checker(Interpreter &in, const Program &program, bc::VarTable &vars, bool missingModules)
+            : in_(in), program_(program), topVars_(vars), varsKnown_(missingModules || in.last_ || &vars != &in.globals_),
+              topKnown_(!missingModules && !in.functionsLoadModules_), bodiesKnown_(topKnown_ && in.last_ && &vars == &in.globals_)
         {
         }
 
@@ -85,7 +85,7 @@ namespace cuff
             enum State : uint8_t
             {
                 Certain,
-                Unknown, // a member of a `with` object, or something a module declares
+                Unknown, // a member of a `with` object, or something that a later text declares
                 Missing
             } state = Unknown;
             bool uniform = false;
@@ -105,9 +105,8 @@ namespace cuff
         Interpreter &in_;
         const Program &program_;
         bc::VarTable &topVars_;
-        const bool module_;
-        const bool inFunction_;  // the text is a module that a function loads
-        const bool topKnown_;    // every name that the statements of the top level can use is there
+        const bool varsKnown_;   // every variable of the top level that a function can reach is in the text, or there
+        const bool topKnown_;    // every function and class that the statements of the top level can use is there
         const bool bodiesKnown_; // the same for the functions, which may run later
 
         std::vector<Var> vars_;
@@ -127,7 +126,6 @@ namespace cuff
         const FunctionDecl *decl_ = nullptr;
         const ClassInfo *owner_ = nullptr;
         bool fieldDefault_ = false;
-        bool dynamic_ = false;      // it loads a module, which can declare any name in it
         bool returnsValue_ = false; // it has a `return` with a value
         bool mayNotEnd_ = false;    // it has something that may keep it from reaching its end
         int loopDepth_ = 0;
@@ -360,7 +358,7 @@ namespace cuff
             if (mayBeEmpty)
                 type.kinds |= kEmptyKind;
             const Found there = !decl_ && scopes_.size() == 1 ? inTable(topVars_, nameId) : Found();
-            if (there.state == Found::Certain) // from an earlier text, a host or a module
+            if (there.state == Found::Certain) // from an earlier text or a host
                 declare(nameId, there.code, there.type, there.uniform, there.constant, true);
             declare(nameId, code, type, true, constant, false);
         }
@@ -429,9 +427,6 @@ namespace cuff
                     else if (const Found g = whole ? globalNamed(n.nameId) : Found(); whole && g.state != Found::Missing)
                         declare(n.nameId, g.code, g.type, g.uniform, g.constant, names == Names::Bridged);
                 break;
-            case StmtKind::UseStmt:
-                dynamic_ = dynamic_ || (decl_ && !std::get_if<UseStmt>(&s.data)->isDLC);
-                break;
             default:
                 break;
             }
@@ -492,18 +487,14 @@ namespace cuff
         // The variable of the top level that `global` names in a function.
         Found globalNamed(uint32_t nameId) const
         {
-            if (module_)
-                return Found();
             if (nameId < topSlots_.size() && topSlots_[nameId] != 0)
                 return found(vars_[topSlots_[nameId] - 1]);
             const Found f = inTable(topVars_, nameId);
-            return f.state == Found::Missing && !bodiesKnown_ ? Found() : f;
+            return f.state == Found::Missing && !varsKnown_ ? Found() : f;
         }
 
         Found resolve(uint32_t nameId)
         {
-            if (dynamic_)
-                return Found();
             const uint32_t with = scopes_.back().with, at = slot(nameId);
             if (at != 0)
             {
@@ -522,18 +513,19 @@ namespace cuff
                     return f;
             }
             Found f;
-            f.state = with != 0 || (!decl_ && !fieldDefault_ && !topKnown_) ? Found::Unknown : Found::Missing;
+            f.state = with != 0 ? Found::Unknown : Found::Missing;
             return f;
         }
 
         Interpreter::NameContext context(uint32_t nameId) const
         {
             Interpreter::NameContext c;
-            c.isGlobal = decl_ && !module_ && globalNamed(nameId).state == Found::Certain;
+            c.isGlobal = decl_ && globalNamed(nameId).state == Found::Certain;
             c.isFunction = in_.findUser(nameId) != nullptr;
             c.isPure = decl_ && decl_->isPure;
             c.fieldDefault = fieldDefault_;
             c.method = decl_ ? owner_ : nullptr;
+            in_.modulesOf(c, topVars_, nameId);
             return c;
         }
 
@@ -555,7 +547,7 @@ namespace cuff
             decl_ = decl;
             owner_ = owner;
             fieldDefault_ = !decl;
-            dynamic_ = returnsValue_ = mayNotEnd_ = false;
+            returnsValue_ = mayNotEnd_ = false;
             loopDepth_ = 0;
             toldNames_.clear();
             openScope(false);
@@ -646,7 +638,7 @@ namespace cuff
             case StmtKind::Global:
             {
                 const auto &g = *std::get_if<GlobalStmt>(&s.data);
-                const bool inFunction = decl_ || inFunction_, isPure = decl_ && decl_->isPure;
+                const bool inFunction = decl_, isPure = decl_ && decl_->isPure;
                 if (!inFunction || isPure)
                     report(&g, [&] { Interpreter::globalCheck(inFunction, isPure, g); });
                 for (const auto &n : g.names)
@@ -850,7 +842,7 @@ namespace cuff
             const Type value = r.value ? expression(*r.value) : of(kEmptyKind);
             if (!decl_)
             {
-                if (r.value && !inFunction_)
+                if (r.value)
                     report(&r, [&] { Interpreter::throwReturnValueOutsideFunction(r.loc); });
                 else
                     report(nullptr, [&] { Interpreter::throwOutsideOf(ErrorCode::ReturnOutsideFunction, Interpreter::kReturnOutsideFunction, r.loc); }, nullptr, true);
@@ -874,7 +866,7 @@ namespace cuff
             if (pl.root != Place::Root::Name)
                 return pl.root == Place::Root::With;
             const uint32_t with = scopes_.back().with, at = slot(pl.nameId);
-            if (with == 0 || dynamic_ || (at != 0 && vars_[at - 1].scope >= with))
+            if (with == 0 || (at != 0 && vars_[at - 1].scope >= with))
                 return false;
             const Type &object = withTypes_.back();
             const ClassInfo::Field *f = object.kinds == kObjectKind && object.cls ? object.cls->findField(pl.nameId) : nullptr;
@@ -1096,6 +1088,8 @@ namespace cuff
             case ExprKind::Member: // `.name`
             {
                 const auto &m = *std::get_if<MemberAccess>(&e.data);
+                if (m.target)
+                    return moduleVariable(m);
                 return member(&m, withTypes_.empty() ? Type() : withTypes_.back(), m.nameId, m.name, m.loc);
             }
             case ExprKind::MethodCall:
@@ -1230,6 +1224,21 @@ namespace cuff
             if (cls.findMethod(nameId) || closed(object))
                 report(node, [&] { Interpreter::throwNoField(cls, name, nameId, loc); });
             return Type();
+        }
+
+        // `module.name`. What a module has is certain once it has run to its end.
+        CUFF_COLD Type moduleVariable(const MemberAccess &m)
+        {
+            const IdentifierExpr &name = *moduleOf(m);
+            if (name.inWith) // it can be a member of the object
+                return Type();
+            const bool isPure = decl_ && decl_->isPure;
+            const bc::VarTable::Module *from = topVars_.module(name.nameId);
+            const bool settled = from && !from->ambiguous && from->vars && from->vars->complete;
+            const Found f = settled ? inTable(*from->vars, m.nameId) : Found();
+            if (isPure || (from && from->ambiguous) || f.state == Found::Missing)
+                report(&m, [&] { in_.throwNoModuleVariable(from, isPure, m); });
+            return f.type;
         }
 
         // ---- calls -----------------------------------------------------------------------------------------------------
@@ -1528,9 +1537,9 @@ namespace cuff
         }
     };
 
-    inline void Interpreter::check(const Program &program, bc::VarTable &vars, size_t from, bool inFunction, bool missingModules)
+    inline void Interpreter::check(const Program &program, bc::VarTable &vars, size_t from, bool missingModules)
     {
-        Checker(*this, program, vars, inFunction, missingModules).run(from);
+        Checker(*this, program, vars, missingModules).run(from);
     }
 
 }

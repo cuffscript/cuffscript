@@ -424,6 +424,7 @@ static int runCli(int argc, char *argv[])
         // UTF-8, as the engine reads every path it is given (utf8OfPath: string() throws on Windows for a name
         // outside the ANSI code page).
         scriptDir = p.has_parent_path() ? cuff::utf8OfPath(p.parent_path()) : std::string(".");
+        options.scriptFile = path;
     }
     else
     {

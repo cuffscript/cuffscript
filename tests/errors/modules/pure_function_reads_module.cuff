@@ -1,0 +1,6 @@
+note: a pure function reads no variable of a module, as it reads no other of a top level
+use values from ./fixtures
+pure func f() do:
+    return values.size
+end
+print(f())

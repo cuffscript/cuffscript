@@ -1,0 +1,4 @@
+note: the order does not matter: in one function, or at the top level, a name is a module or a variable
+use values from ./fixtures
+print(values.size)
+map values = {}

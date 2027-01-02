@@ -121,6 +121,7 @@ int main(int argc, char **argv)
         {
             // Every argument after the script is the script's own (args()), even one that looks like an option.
             options.startupFile = arg;
+            options.engineConfig.scriptFile = cuff::cli::platform::enginePath(arg);
             options.engineConfig.arguments.assign(args.begin() + static_cast<std::ptrdiff_t>(i) + 1, args.end());
             break;
         }

@@ -198,7 +198,7 @@ call", like `async` and `pure`.
 3. Put the actual restriction or behavior at the places that check the flag. What the text of the function already
    shows is settled by the compiler: a pure method may not assign to a field, so `Compiler.h` emits the instruction that
    raises the error (`Raise`) in place of the store. What depends on the run is checked by the machine, against the frame's
-   flag: `global` (`Interpreter::globalCheck`; a module's top level runs with the flag of the function that loaded it, so
+   flag: `global` (`Interpreter::globalCheck`; the top level of a module that a pure function loads runs as pure, so
    the text alone does not settle it), and a name that fails to resolve. A function scope sees only its own locals plus the
    names it bridged with `global x`, so a pure function that names a program variable fails at the lookup, and
    `Interpreter::throwUnresolved()` raises the pure-specific error when the missing name exists as a global. If your new

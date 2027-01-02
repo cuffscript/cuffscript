@@ -38,9 +38,11 @@ A function is walked in the order of its text, with the names of each scope coll
 - no `with` block is in between, since the object may have a member of that name;
 - it has certainly been declared where it is used, if a handler or a `with` block declares it. Those have names of their own, so before the declaration, or behind a branch or a loop that may not have run, the same name can stand for a variable outside.
   `Var::sure` says so: a declaration sets it, and the end of the branch or the loop around it takes it back;
-- and nothing that comes later can declare it: another text of the engine, a module, a host.
+- and nothing that comes later can declare it: another text of the engine, a host, and for a function or a class also a module.
 
-The last point is why `run` has `last`, why a program with modules is checked after the last `use`, and why a text that is only checked and does nothing but declare is taken for a module (`Interpreter::checkOnly`). `global x` makes a variable of the function out of one of the top level, with the type that all declarations there have in common.
+A variable of the top level never comes from a module, so those are known even when modules are missing, and in a file that only declares (`varsKnown_`). `module.name` is looked at when the module has run to its end (`VarTable::complete`).
+
+That nothing comes later is why `run` has `last`, why a program with modules is checked after the last `use`, and why a text that is only checked and does nothing but declare is taken for a module (`Interpreter::checkOnly`). `global x` makes a variable of the function out of one of the top level, with the type that all declarations there have in common.
 
 ## Reports
 

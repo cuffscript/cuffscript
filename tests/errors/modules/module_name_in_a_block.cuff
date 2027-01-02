@@ -1,0 +1,9 @@
+note: a variable that a block declares is there after the block too
+use values from ./fixtures
+class Box do:
+    number size = 9
+end
+if true do:
+    Box values = Box()
+end
+print(values.size)

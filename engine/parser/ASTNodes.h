@@ -55,6 +55,7 @@ namespace cuff
         uint32_t nameId;
         SourceLocation loc;
         bool inWith = false; // written inside a `with` block of the same function: the object's members are looked at first
+        bool isModule = false; // the name of a module that the file uses, before `.name`: see moduleOf
         IdentifierExpr(std::string n, SourceLocation l) : name(std::move(n)), nameId(internName(name)), loc(l) {}
     };
 
@@ -901,6 +902,7 @@ namespace cuff
         // For the check before the run (check/Checker.h):
         std::vector<std::string> libraries;    // every library that a `use` of the text names
         std::vector<uint32_t> blockFunctions;  // the functions declared in a block of the top level
+        std::vector<const UseStmt *> modules;  // every `use` of the text that loads a module
         size_t afterModules = 0;               // how many statements there are up to the last that loads a module
         bool functionsLoadModules = false;
     };
@@ -936,6 +938,16 @@ namespace cuff
     inline AwaitExpr::AwaitExpr(std::unique_ptr<Expr> c, SourceLocation l)
         : call(std::move(c)), loc(l) {}
 
+    // `module.name`, a variable of a module that the file uses, is a MemberAccess whose target is the name of the module. The two
+    // are one thing, as a name is: the target has no value of its own. Null for every other member.
+    inline const IdentifierExpr *moduleOf(const MemberAccess &m)
+    {
+        const IdentifierExpr *id = m.target ? std::get_if<IdentifierExpr>(&m.target->data) : nullptr;
+        return id && id->isModule ? id : nullptr;
+    }
+
+    inline std::string moduleVariableName(const MemberAccess &m) { return std::get_if<IdentifierExpr>(&m.target->data)->name + "." + m.name; }
+
     // The expression that `e` begins with, for one that has others after it or an operator (a + b, items[1], obj.name,
     // x isa C); null for one that begins with a token of its own.
     inline const Expr *leftOperand(const Expr &e)
@@ -949,7 +961,10 @@ namespace cuff
         case ExprKind::SliceAccess:
             return std::get_if<SliceAccess>(&e.data)->target.get();
         case ExprKind::Member:
-            return std::get_if<MemberAccess>(&e.data)->target.get();
+        {
+            const auto &m = *std::get_if<MemberAccess>(&e.data);
+            return moduleOf(m) ? nullptr : m.target.get();
+        }
         case ExprKind::MethodCall:
             return std::get_if<MethodCall>(&e.data)->target.get();
         case ExprKind::Isa:
@@ -966,7 +981,8 @@ namespace cuff
         const Expr *x = &e;
         while (const Expr *left = leftOperand(*x))
             x = left;
-        return x->location();
+        const auto *member = std::get_if<MemberAccess>(&x->data);
+        return member && member->target ? member->target->location() : x->location();
     }
 
 }

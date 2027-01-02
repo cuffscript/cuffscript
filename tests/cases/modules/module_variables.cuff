@@ -1,0 +1,82 @@
+note: the variables of a module's top level are its own. The file that uses it reads them by the name of the module.
+number count = 1
+list seen = ["mine"]
+
+func above_the_use() do:
+    return counter.count
+end
+print(above_the_use()) or_else as Error e do:
+    print(e.code, e.message)
+end
+
+use counter from ./fixtures
+print(counter.count, counter.STEP, counter.seen)
+print(count, seen)
+
+note: what the module's functions change is what is read, and the program's own variables stay as they are
+count = 500
+print(advance(), advance(2), count)
+print(counter.count, above_the_use(), f"{counter.count / 5}")
+loop repeat number i = 1 ~ 3 do:
+    advance()
+    print(counter.count + i, counter.seen[length(counter.seen)])
+end
+
+note: a class of the module reaches the same variables, also from the default of a field
+Gauge gauge = Gauge()
+advance(4)
+print(gauge.start, gauge.read())
+
+note: a list is the module's own list, so a change through another name is seen there; a copy is not
+list same = counter.seen
+list own = copy(counter.seen)
+add "from outside" to same
+add "only mine" to own
+print(counter.seen[length(counter.seen)], own[length(own)])
+
+note: `use` in a function and in a block. The name belongs to the whole file from then on.
+func later() do:
+    use inner from ./fixtures
+    use ring_a from ./fixtures
+    number value = 7
+    return [value, ring_a.value, ring_a(), ring_b()]
+end
+print(later())
+print(ring_a.value, above_the_use())
+if true do:
+    use ring_b from ./fixtures
+end
+print(ring_b.value)
+
+note: a default of a field and a parameter may read it too, and so may a task
+class Limits do:
+    number step = counter.STEP
+end
+func scaled(number by = counter.STEP) do:
+    return by * 2
+end
+async func read_later() do:
+    return counter.count
+end
+print(Limits().step, scaled(), await read_later())
+
+note: two modules with one name can be used for their functions, but the name says nothing any more
+func read_count() do:
+    return counter.count
+end
+print(read_count())
+use counter from ./fixtures/other
+print(other_count())
+print(read_count()) or_else as Error e do:
+    print(e.code, e.message)
+end
+print(advance(0))
+
+note: a module that failed has no name; loading it again starts anew
+loop repeat number i = 1 ~ 2 do:
+    use failing from ./fixtures or_else do:
+        print(failing.x) or_else as Error e do:
+            print(e.message)
+        end
+    end
+end

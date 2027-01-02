@@ -3072,3 +3072,38 @@ more helped. The IDE asks for the keyboard when it is clicked in this state, and
 
 **How it was checked.** The second interpreter and the generators of random programs learned both statements; three rules broken on purpose in the engine were noticed. At first one was not, the index that is worked out once, because the generated indexes had no effects; they call functions now. 36,000 random changes of places deep in lists, maps and objects were compared with the same change written out by hand
 with a variable for every step.
+
+## 104. v9.0.0: modules with variables of their own
+
+**What was wrong.** When a module had run, its variables were copied into the scope that wrote `use`, and `global` in its functions found the copies among the variables of the program. That was simple to build, and had four consequences:
+
+- A module that called its own function while it was still running got "undefined variable": there was no copy yet. The same file worked when it was run by itself.
+- The program could change what the module relied on without meaning to, by using a name of its own that the module had too.
+- Loading a module replaced a variable of the program, type and all, without a word.
+- `use` in a function copied into the function, where `global` does not look, so functions of the module failed.
+
+The limitation was documented, and put off since running programs would change. Splitting a program of some 1,200 lines in two showed that everybody who does that meets the first one.
+
+**One table for each module.** The function knows the text that it stands in, and the text knows its table. `global` is a slot of that table, found when the function is compiled, so a call costs nothing more than before. This is how Python does it. It needs no closures: which table a function has is settled by where it is written, not by what was running when it was made.
+
+**Reading from outside.** The other half of the change is a way to name a variable of a module. `price.rate` says where the value comes from and cannot meet another name. Functions stayed as they were: writing `price.with_tax(...)` would have changed nearly every program with modules, and this changes those that read a variable of one.
+
+**One meaning in a function.** The names after `use` are known before anything runs, so the parser can tell that `price` is a module, and refuse a function that also has a variable of that name (`E2-011`). The first version asked only whether the variable had been declared above, in a block that was still open. But a variable that an `if` declares is there after the `if`, and one that a
+loop declares is there in its next round, so `price.rate` was the module's in places where a reader, and every other use of the name, meant the variable. The rule for the whole function is shorter and has no such holes. It is only about `price.something`: a parameter `price` in a file that uses a module `price` is no mistake by itself, and refusing it would have broken programs for nothing.
+
+**`with`.** A member of the object is found before any other name there, and the first version made an exception for modules, since the parser cannot know the members. A program for 8.1.0 that read a field of a field in a `with` block would have read a module instead, without a word. The machine asks the object now, in `with` blocks only.
+
+**What a name stands for can change** in few ways, and each was wrong at first. A module that fails has to leave its name as it was. A second module of the same name makes it ambiguous, also in a function that is running at that moment. Functions that had been compiled before went on reading what they had found. So a name is only settled, and compiled as an ordinary variable, when nothing
+can change it any more: the module has run to its end, and the text has no `use` of its name with another path. Everything else asks at run time.
+
+**Speed.** That a module's variables are final once it has run is also what makes them fast. At the top level of a file, `s = s + sound.RATE * i` is the same two instructions as with a variable of its own, types included; a function has one load more, as it has for `global`. Programs that compute take as many instructions as with 8.1.0, and reading a large program takes 1% more.
+
+**The program's own file.** A module could always `use` the file of the program, and then that file ran a second time. Since functions are found by their names alone, those of the second copy took the place of the first. That went unnoticed as long as all variables were in one place. With tables of their own the program's functions would have worked on the variables of the copy. The engine is told
+which file the program came from (`Config::scriptFile`), and its name stands for the program's own table. It is also the one way for a module to read a variable of the program, and says so where it happens.
+
+**Less in the machine.** A name in code with a `use` could be anything the module brought along, so such code was compiled with every name looked up, its frame had a list of extra variables beside it, and the check gave up on functions that load a module. All of that is gone. The check knows more as well: no variable of a top level can come from elsewhere, so `cuffc --check`, which loads no modules, reports one
+that is missing in a program that uses some, and in a file that only declares.
+
+**Hints for older programs.** A program that reads `rate` is told that it belongs to the module `price` and how it is read, and a module that reads a variable of the program is told to take it as an argument.
+
+**How it was checked.** The second interpreter learned modules: half of its programs have one or two, with variables of the same names as the program's, loaded at the top, in blocks and in functions, in circles, and failing now and then. Two of the three module names are names of fields as well. It finds the faults of the first version.

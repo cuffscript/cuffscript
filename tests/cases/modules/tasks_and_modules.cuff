@@ -8,7 +8,7 @@ use plain_tasks from ./fixtures
 print("after the plain module")
 
 use waiting_tasks from ./fixtures
-print("after the waiting module", ANSWER)
+print("after the waiting module", waiting_tasks.ANSWER)
 
 Task t = from_module("called by the program")
 print(await t)

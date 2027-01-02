@@ -74,7 +74,7 @@ The words this documentation uses in a particular way, in alphabetical order. Ea
 
 **method.** A function that belongs to a class and works on one object, called with a dot: `player.sayhello()`. Built-in values have methods too: `"abc".upper()`. See [methods](classes.md#methods) and [method calls](language.md#104-method-calls-on-built-in-values).
 
-**module.** A `.cuff` file loaded with `use name from folder`. See [Modules](../guide/modules.md).
+**module.** A `.cuff` file loaded with `use name from folder`. Its variables are its own; the file that loads it reads them as `name.variable`. See [Modules](../guide/modules.md).
 
 **native function.** A function implemented in C++ rather than in CuffScript: the builtins and the library functions.
 

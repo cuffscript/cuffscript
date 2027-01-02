@@ -294,6 +294,7 @@ namespace cuff
             for (uint32_t id : topVariables_)
                 if (interp_->declaresVariable(id))
                     names.variables.push_back(id);
+            names.modules = interp_->moduleNames();
             return names;
         }
 

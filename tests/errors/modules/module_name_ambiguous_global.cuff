@@ -1,0 +1,8 @@
+note: the same for a variable that `global` names
+use values from ./fixtures
+number values = 1
+func f() do:
+    global values
+    return values.size
+end
+print(f())

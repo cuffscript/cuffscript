@@ -16,7 +16,7 @@ The numbered programs teach the language in order, one subject at a time; the la
 | `10_classes.cuff` | Fields, a constructor (`init`), methods, `private`, `to_str`, and objects that are shared rather than copied |
 | `11_inheritance.cuff` | `extends`, replacing a method, `super`, `init` in a child class, `isa` |
 | `12_with_block.cuff` | `with`: members by their plain names, `.name`, the lookup order, nested blocks |
-| `13_modules.cuff`, `lib/greetings.cuff` | Loading another `.cuff` file with `use <name> from <path>` |
+| `13_modules.cuff`, `lib/greetings.cuff` | Loading another `.cuff` file with `use <name> from <path>`, and reading its variables |
 | `14_libraries.cuff` | `DLC:math`, `string`, `random`, `list`, `map`, `convert` and `json`; library functions are named `library_verb` |
 | `15_files.cuff` | `DLC:filesystem`, only inside the script's folder; the temporary file removes itself |
 | `16_word_frequency.cuff` | A text split into words with a pattern, counted in a map, and the most common words picked out |

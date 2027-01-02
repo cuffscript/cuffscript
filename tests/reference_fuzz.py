@@ -9,8 +9,9 @@ the plainest way there is, without a thought for speed. So where the two disagre
 
 A program declares classes that extend each other, functions with default values, return types, `pure` and `async`, variables of
 every type and constants, and uses them in every kind of statement: places of any depth, `with`, the three loops, `global`,
-tasks that are awaited or not, errors of three classes and handlers for one of them, for all or for none. Many of its
-statements fail, and most are protected by an `or_else`. What it prints has to be the same line for line, and so has the
+tasks that are awaited or not, errors of three classes and handlers for one of them, for all or for none. Half of the programs have
+one or two modules with functions and variables of their own, whose names are those of the program, and the files load each other
+at the top, in blocks and in functions, also in circles. Many of the statements fail, and most are protected by an `or_else`. What it prints has to be the same line for line, and so has the
 way it ends: the error code and the line of an error that nothing caught.
 
 The check before the run would refuse most of these programs, so they run without it (tests/check_fuzz.py is about the check).
@@ -20,6 +21,7 @@ makes it again. Exit status 0 when nothing differs, 1 otherwise. Only the Python
 
 import argparse
 import concurrent.futures
+import copy
 import math
 import os
 import random
@@ -255,7 +257,16 @@ class ClassInfo:
         return any(c.name == n for c in self.chain())
 
 
+class File:
+    """A file of the program while it runs: the variables of its top level, and the modules that it can read by name."""
+
+    def __init__(self):
+        self.scope = Scope()
+        self.modules = {}
+
+
 class Function:
+    file = None  # a method: the program's
 
     def __init__(self, name, params, body, line, private=False, is_async=False, pure=False, returns=None):
         self.returns = returns
@@ -282,8 +293,9 @@ class Scope:
 
 class Frame:
 
-    def __init__(self, scope, self_=None, owner=None):
+    def __init__(self, scope, self_=None, owner=None, file=None):
         self.scope = scope
+        self.file = file
         self.self = self_
         self.owner = owner
         self.pure = False
@@ -296,7 +308,9 @@ class Reference:
     def __init__(self, prog):
         self.prog = prog
         self.out = []
-        self.globals = Scope()
+        self.file = File()
+        self.functions = dict(prog.files[''].funcs)
+        self.loaded = {}
         self.line = 0
         self.depth = 0
         self.steps = 0
@@ -366,7 +380,7 @@ class Reference:
         return None
 
     def undefined(self, frame, name):
-        self.fail('E4-027' if frame.pure and name in self.globals.names else 'E4-001')
+        self.fail('E4-027' if frame.pure and name in (frame.file or self.file).scope.names else 'E4-001')
 
     def read_field(self, frame, o, name, code='E4-033'):
         f = o.cls.field(name)
@@ -490,7 +504,7 @@ class Reference:
         if self.depth > 60:
             self.fail('DEEP')
         line = self.line
-        frame = Frame(Scope(), self_, owner)
+        frame = Frame(Scope(), self_, owner, fn.file)
         frame.pure = fn.pure
         frame.returns = fn.returns
         self.depth += 1
@@ -559,8 +573,10 @@ class Reference:
                         self.fail('E4-034')
                     return self.enter(m[1], args, sc.holder, m[0], aw, frame)
             sc = sc.up
-        if name in self.prog.funcs:
-            return self.enter(self.prog.funcs[name], args, None, None, aw, frame)
+        if name in self.functions:
+            return self.enter(self.functions[name], args, None, None, aw, frame)
+        if re.fullmatch('f[0-9]', name):  # of a module that has not been loaded
+            self.fail('E4-002')
         if name in self.prog.classes:
             return self.make(self.prog.classes[name], args, frame)
         return self.builtin(name, args)
@@ -687,7 +703,42 @@ class Reference:
                 if m:
                     return m[1].is_async
             sc = sc.up
-        return name in self.prog.funcs and self.prog.funcs[name].is_async
+        if name not in self.functions and re.fullmatch('f[0-9]', name):
+            self.fail('E4-002')
+        return name in self.functions and self.functions[name].is_async
+
+    def module_variable(self, frame, module, name):
+        sc = frame.scope
+        while sc:  # a member of the object comes first
+            if sc.holder is not None and sc.holder.cls.field(module):
+                o = self.read_field(frame, sc.holder, module)
+                if not isinstance(o, ObjectValue):
+                    self.fail('E4-033' if isinstance(o, (ErrorValue, TaskValue)) else 'E4-035')
+                return self.read_field(frame, o, name)
+            sc = sc.up
+        if frame.pure:
+            self.fail('E4-027')
+        file = (frame.file or self.file).modules.get(module)
+        if file is None or name not in file.scope.names:
+            self.fail('E4-001')
+        return file.scope.names[name].value
+
+    def use(self, frame, module):
+        by = (frame.file or self.file).modules
+        before = by.get(module)
+        if module in self.loaded:
+            by[module] = self.loaded[module]
+            return
+        file = by[module] = self.loaded[module] = File()
+        for name, fn in self.prog.files[module].funcs.items():
+            self.functions[name] = copy.copy(fn)
+            self.functions[name].file = file
+        try:
+            self.block(self.prog.files[module].main, Frame(file.scope, file=file))
+        except Raised:
+            del self.loaded[module]
+            by[module] = before
+            raise
 
     def evaluate(self, e, frame, aw=False):
         self.steps += 1
@@ -703,6 +754,8 @@ class Reference:
             return r[1].value if r[0] == 'var' else self.read_field(frame, r[1], e[1])
         if k == 'known':
             return e[1]
+        if k == 'of':
+            return self.module_variable(frame, e[1], e[2])
         if k == 'self':
             return frame.self
         if k == 'dot':
@@ -754,7 +807,7 @@ class Reference:
             if i[0] in ('call', 'mcall', 'super'):
                 if i[0] == 'call' and (not self.names_async(frame, i[1])):
                     self.fail('E4-019')
-                if i[0] == 'call' and frame.pure and (i[1] in self.prog.funcs) and (not self.prog.funcs[i[1]].pure):
+                if i[0] == 'call' and frame.pure and (i[1] in self.functions) and (not self.functions[i[1]].pure):
                     self.fail('E4-029')
                 if i[0] == 'mcall' and i[2] == 'done':
                     self.fail('E4-019')
@@ -1099,9 +1152,12 @@ class Reference:
         elif k == 'global':
             if frame.pure:
                 self.fail('E4-027')
+            there = (frame.file or self.file).scope.names
             for n in t[2]:
-                if n in self.globals.names and n not in frame.scope.names:
-                    frame.scope.names.setdefault(n, self.globals.names[n])
+                if n in there and n not in frame.scope.names:
+                    frame.scope.names.setdefault(n, there[n])
+        elif k == 'use':
+            self.use(frame, t[2])
         else:
             raise Exception(k)
 
@@ -1148,8 +1204,8 @@ class Reference:
 
     def run(self):
         try:
-            frame = Frame(self.globals)
-            self.block(self.prog.main, frame)
+            frame = Frame(self.file.scope)
+            self.block(self.prog.files[''].main, frame)
             while self.ready or any(t.state == 'waiting' for t in self.tasks):
                 self.main.waiters = []
                 self.ready.append(self.main) if not self.ready else None
@@ -1233,6 +1289,8 @@ def expression_text(e, q):
         return literal_text(e[1]) if q == '"' or not isinstance(e[1], str) else "'" + e[1] + "'"
     if k == 'var':
         return e[1]
+    if k == 'of':
+        return e[1] + '.' + e[2]
     if k == 'self':
         return 'self'
     if k == 'newerr':
@@ -1333,6 +1391,8 @@ class Writer:
             n = one('return' + ('' if t[2] is None else ' ' + written(t[2])))
         elif k == 'global':
             n = one('global ' + ', '.join(t[2]))
+        elif k == 'use':
+            n = one(f'use {t[2]} from .')
         elif k == 'if':
             arms = []
             for i, (_, c, b) in enumerate(t[2]):
@@ -1370,13 +1430,24 @@ class Writer:
 
 
 class RandomProgram:
-    pass
+    """`files` has the program itself by the name '', and its modules by theirs."""
+
+
+class RandomFile:
+
+    def __init__(self):
+        self.main = []
+        self.funcs = {}
+        self.src = ''
+
+
 # ---- making a program ------------------------------------------------------------------------------------------------------
 
 
 CONSTS = ['KA', 'KB', 'KC']
 NAMES = ['a', 'b', 'c', 'd', 'e', 'g', 'h', 'k', 'by']
 FIELDS = ['a', 'b', 'c', 'p', 'q', 'r']
+MODULES = ['p', 'q', 'lib']  # two of them are names of fields too
 
 
 class Context:
@@ -1391,6 +1462,8 @@ class Context:
         self.cls = None
         self.consts = set()
         self.bridged = {}
+        self.modules = []  # those that the file uses somewhere
+        self.pure = False
 
 
 class Generator:
@@ -1402,7 +1475,8 @@ class Generator:
         self.classes = {}
         self.signatures = {}
         self.n = 0
-        self.global_types = {}
+        self.types = {'': {}}  # of the variables that each file begins with
+        self.uses = {'': []}
 
     def pick(self, *a):
         return a[self.r.randrange(len(a))]
@@ -1473,6 +1547,10 @@ class Generator:
             t = self.pick(*self.classes) if self.classes else 'number'
         if self.chance(0.012) and d < 3:
             t = self.pick('number', 'str', 'boolean', 'list', 'map', 'empty')
+        if c.modules and self.chance(0.12):
+            o = [('of', m, n) for m in c.modules for n, ty in self.types[m].items() if ty == t or self.chance(0.02)]
+            if o:
+                return self.pick(*o)
         if d > 0:
             for _ in range(3):
                 w = r.randrange(9)
@@ -1669,6 +1747,9 @@ class Generator:
     def random_statement(self, c, d):
         r = self.r
         self.budget = 2
+        if c.modules and not c.pure and self.chance(0.06):
+            st = ('use', 0, self.pick(*c.modules))
+            return self.guard(c, st, d) if self.chance(0.6) else st
         w = r.randrange(100)
         if w < 24 and self.chance(0.15):
             const = self.chance(0.15)
@@ -1902,21 +1983,24 @@ class Generator:
             o.append((n, t, e))
         return o
 
-    def func(self, c, params, ret, allowed, cls=None):
+    def func(self, c, params, ret, allowed, cls=None, file='', pure=False):
         k = Context('func')
+        k.pure = pure
+        k.modules = self.uses[file]
+        types = self.types[file]
         k.allowed = allowed
         k.ret = ret
         k.cls = cls
         for p in params:
             self.hold(k, p[0], p[1])
         body = []
-        g = [n for n, t in self.global_types.items() if n not in k.held[0]]
-        if g and self.chance(0.4):
+        g = [n for n, t in types.items() if n not in k.held[0]]
+        if g and self.chance(0.7 if file else 0.4):
             b = self.r.sample(g, 1)
             body.append(('global', 0, b))
             for n in b:
-                k.seen[n] = self.global_types[n]
-                k.held[0][n] = self.global_types[n]
+                k.seen[n] = types[n]
+                k.held[0][n] = types[n]
         for t in self.statements(k, self.r.randint(1, 5), 2):
             body += t[1] if t[0] == 'seq' else [t]
         if body[-1][0] != 'return':
@@ -1928,7 +2012,7 @@ class Generator:
     def make(self):
         r = self.r
         for n, t in zip(r.sample(NAMES, 3), ['number', 'list', 'str']):
-            self.global_types[n] = t
+            self.types[''][n] = t
         cn = r.sample(['Box', 'Cat', 'Dog'], r.randrange(4))
         for i, n in enumerate(cn):
             self.classes[n] = {'name': n, 'parent': self.pick(None, *cn[:i]), 'fields': [], 'methods': {}}
@@ -1937,6 +2021,12 @@ class Generator:
             self.any_async = self.any_async or isa
             self.signatures[f'f{i}'] = {'async': isa, 'pure': self.chance(0.25), 'params': self.params(None), 'ret': self.pick('number', 'str',
                     'list', 'any', 'boolean', *cn)}
+        modules = r.sample(MODULES, self.pick(1, 1, 2)) if self.chance(0.5) else []
+        for m in modules:
+            self.types[m] = {n: self.pick('number', 'number', 'str', 'list', 'map', 'any') for n in r.sample(NAMES, 2) + [self.pick(*CONSTS)]}
+        for file in ['', *modules]:
+            self.uses[file] = [m for m in modules if m != file and (file == '' or self.chance(0.7))]
+        home = {n: self.pick('', *modules) for n in self.signatures}
         mn = ['m1', 'm2', 'm3']
         for n in cn:
             k = self.classes[n]
@@ -1969,10 +2059,10 @@ class Generator:
                     'number', 'object')
         W = Writer()
         P = RandomProgram()
+        P.files = {file: RandomFile() for file in self.types}
         W.put(0, 'class Oops extends Error do: end')
         W.put(0, 'class Worse extends Oops do: end')
         P.classes = {}
-        P.funcs = {}
         P.field_lines = {}
         order = list(self.signatures)
         for n in cn:
@@ -1985,7 +2075,7 @@ class Generator:
                 new = {'new' + q for q in cn}
                 allow = {'init': set(), 'to_str': set(), 'm1': new, 'm2': {'m1'} | new, 'm3': {'m1', 'm2'} | new}[m]
                 self.withs = []
-                body = self.func(None, z['params'], z['ret'], allow, n)
+                body = self.func(None, z['params'], z['ret'], allow, n, pure=z['pure'])
                 if k['parent'] and m not in ('to_str',) and self.chance(0.4):
                     q = [w for a, w in self.methods_of(k['parent'], 'any', 'zz') if a == m]
                     if m == 'init':
@@ -2002,28 +2092,48 @@ class Generator:
                 ms[m] = Function(m, z['params'], b, l, z['private'], False, z['pure'], z.get('returns'))
             W.put(0, 'end')
             P.classes[n] = ClassInfo(n, P.classes.get(k['parent']), k['fields'], ms)
+        for file, writer in [('', W)] + [(m, Writer()) for m in modules]:
+            self.file(P.files[file], file, writer, order, home, set(mn) | {'new' + q for q in cn})
+        P.src = '\n'.join(f'note: {m}.cuff\n{f.src}' if m else f.src for m, f in P.files.items())
+        return P
+
+    def file(self, made, name, W, order, home, classes):
+        """The top level of a file, and its functions. Nothing waits at the top level of a module: the tasks that run meanwhile are
+        another matter (docs/internals/how-it-works.md)."""
+        r = self.r
         main = []
         c = Context('main')
-        c.allowed = set(order) | set(mn) | {'new' + q for q in cn}
-        for n, t in self.global_types.items():
+        c.allowed = {n for n in order if name == '' or not self.any_async} | classes
+        c.modules = self.uses[name]
+        for n, t in self.types[name].items():
+            self.hold(c, n, t)
+            if n in CONSTS:
+                c.consts.add(n)
+        for m in c.modules:
+            use = ('use', 0, m)
+            main.append(self.guard(c, use, 1) if self.chance(0.4) else use)
+        for n, t in self.types[name].items():
             k = Context('func')
             k.allowed = set()
             self.budget = 0
-            main.append(('decl', 0, t, n, self.expression(k, t, 1), False))
-            self.hold(c, n, t)
-        for t in self.statements(c, r.randint(5, 16), 3):
+            main.insert(r.randint(0, len(main)), ('decl', 0, t, n, self.expression(k, t, 1), n in CONSTS))
+        waits, self.any_async = self.any_async, self.any_async and name == ''
+        for t in self.statements(c, r.randint(5, 16) if name == '' else r.randint(1, 6), 3):
             main += t[1] if t[0] == 'seq' else [t]
-        main = flattened(main)
-        P.main = W.body(main, 0)
+        self.any_async = waits
+        if name and self.chance(0.1):
+            main.append(('fail', 0, ('lit', 'boom')))
+        made.main = W.body(flattened(main), 0)
         for i, n in enumerate(order):
+            if home[n] != name:
+                continue
             z = self.signatures[n]
-            body = self.func(None, z['params'], z['ret'], set(order[:i]) | set(mn) | {'new' + q for q in cn})
+            body = self.func(None, z['params'], z['ret'], set(order[:i]) | classes, file=name, pure=z['pure'])
             l = W.put(0, header(n, z))
             b = W.body(flattened(body), 1)
             W.put(0, 'end')
-            P.funcs[n] = Function(n, z['params'], b, l, False, z['async'], z['pure'], z.get('returns'))
-        P.src = '\n'.join(W.lines) + '\n'
-        return P
+            made.funcs[n] = Function(n, z['params'], b, l, False, z['async'], z['pure'], z.get('returns'))
+        made.src = '\n'.join(W.lines) + '\n'
 
 
 def header(name, z):
@@ -2091,10 +2201,10 @@ def compare(cuffc, seed):
     if end.split()[0] in ('STEPS', 'DEEP', 'NOMETHOD', 'CRASH', 'DEADLOCK'):
         return seed, 'left out', end, program.src  # too long, too deep, or something that the reference does not know
     with tempfile.TemporaryDirectory(prefix='cuff_reference_') as folder:
-        path = os.path.join(folder, 'program.cuff')
-        with open(path, 'w', encoding='utf-8', newline='\n') as file:
-            file.write(program.src)
-        result = subprocess.run([cuffc, '--no-check', path], capture_output=True, timeout=60)
+        for name, part in program.files.items():
+            with open(os.path.join(folder, (name or 'program') + '.cuff'), 'w', encoding='utf-8', newline='\n') as file:
+                file.write(part.src)
+        result = subprocess.run([cuffc, '--no-check', os.path.join(folder, 'program.cuff')], capture_output=True, timeout=60)
     printed = result.stdout.decode('utf-8', 'replace').replace('\r\n', '\n')
     report = result.stderr.decode('utf-8', 'replace')
     where = re.search(r'\[(E\d-\d+)\].*?line (\d+)', report)
@@ -2113,6 +2223,7 @@ def compare(cuffc, seed):
 
 
 def main():
+    sys.stdout.reconfigure(errors='replace')  # a console that cannot show a letter of a report
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('cuffc', nargs='?', default='./cuffc.exe' if os.name == 'nt' else './cuffc')
     parser.add_argument('--count', type=int, default=3000)

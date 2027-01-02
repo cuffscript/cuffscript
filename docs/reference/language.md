@@ -1003,11 +1003,10 @@ print(visits)                   note: 5
 
 ### 7.2 Modules
 
-A module's top-level variables are copied into the program that loads it, and its functions are
-registered globally (section 9.2). A function from a module follows the same rule as any other: to read
-a variable its module defined at the top level, it bridges the name first. The variables are copied when the module's code has
-finished, so a function that bridges one works once `use` has completed; called by the module's own top-level code, it finds the
-name undefined (`E4-001`). Pass the value as an argument there.
+Every module has a top level of its own. In a function of a module, `global` names a variable of that module, whoever calls the function and also
+while the module is still being loaded; it never reaches the variables of the program or of another module.
+
+The file that uses a module reads a variable of it as `module.name`, in a function without `global` (section 9.2).
 
 ---
 
@@ -1152,8 +1151,15 @@ Either way the separator is `/` on every system, and a backslash is `E2-001`. An
   (`E5-006`). A missing file is `E5-001`, and a file that fails to parse is `E5-002`.
 - The module's code runs once, at the first `use`. Later `use` statements for it, including circular
   ones, do nothing.
-- Its functions and classes become available to the whole program. Its top-level variables are copied into the
-  scope that wrote `use`, after the module has run (section 7.2).
+- Its functions and classes become available to the whole program. Its top-level variables stay its own (section 7.2).
+- `greetings.NAME` reads a top-level variable of the module, anywhere in the file that has the `use`. Before the `use` has run, and for a name that the module does not have,
+  it is `E4-001`; in a `pure` function it is `E4-027`.
+- It can only be read: as the start of a place that is assigned to, or that `add` or `remove` changes, it is `E2-007`.
+- In a `with` block it is the field `NAME` of the member `greetings` when an object around it has such a member, for reading and for writing.
+- It is `E2-011` when the same function, or the same top level, has a variable with the name of the module anywhere, one that `global` names included. Two modules of one name in one file: reading
+  a variable by that name is `E4-001`.
+- The file of the program can be used from a module too. It is not run again, and its variables are read in the same way.
+- A call has no prefix. `greetings.greet()` calls a method of a variable `greetings`.
 - Modules may load modules; the nesting is limited (see [limits](limits.md); `E5-007`).
 
 ---

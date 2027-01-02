@@ -142,7 +142,7 @@ def fixes_for(problem, word, source, line):
         return [_fix(f"Add 'use DLC:{library.group(1)}'", library=library.group(1))]
     if hint.startswith("did you mean"):
         return [_with_library(name, source) for name in re.findall(r"`(\w+)`", hint)]
-    member = re.search(r"written `(self\.\w+)`|called as `(self\.\w+)\(", hint)
+    member = re.search(r"(?:written|read it as) `(\w+\.\w+)`|called as `(self\.\w+)\(", hint)
     if member:
         name = member.group(1) or member.group(2)
         return [_fix(f"Change to '{name}'", replace=name)]

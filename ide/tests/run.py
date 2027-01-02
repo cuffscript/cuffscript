@@ -682,6 +682,8 @@ def problems(folder):
          "a name is looked for where the function can see it"),
         ("print(max(1, 2))\n", 1, "max", "E4-002", "did you mean `math_max` of DLC:math?", [None], "a function of a library"),
         ("print(zzz)\n", 1, "zzz", "E4-001", "", [], "nothing that is like it"),
+        ("use price from ./lib\nprint(rate)\n", 2, "rate", "E4-001", "it belongs to the module 'price': read it as `price.rate`", [None],
+         "a variable of a module"),
     ):
         found = fixes.fixes_for({"code": code, "hint": hint}, word, source, line)
         check([item["insert"] for item in found] == wanted, f"quick fixes: {what} {[item['label'] for item in found]}")

@@ -1,0 +1,3 @@
+note: a variable of a module is read with the name of the module before it
+use values from ./fixtures
+print(size)

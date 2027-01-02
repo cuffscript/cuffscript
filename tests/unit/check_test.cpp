@@ -496,23 +496,71 @@ namespace
         module("shapes", "class Shape do: number sides = 3 end\nfunc number area(number a, number b = 1) do: return a * b end\nstr unit = \"cm\"\n");
         module("wrong", "print(\"loaded\")\nfunc f() do:\n    number n = \"a\"\nend\n");
         module("calls_back", "func ask() do: return answer(1) end\nfunc other() do: return not_yet() end\n");
-        module("chain", "use shapes from .\nfunc twice(number a) do: return area(a, 2) end\nprint(twice(2), unit)\n");
+        module("chain", "use shapes from .\nfunc twice(number a) do: return area(a, 2) end\nprint(twice(2), shapes.unit)\n");
         module("number_unit", "number unit = 5\n");
-        expect(runAll({"use shapes from .\nShape s = Shape()\nprint(area(s.sides), unit + \"!\")\n"}, true).success, "what a module declares is there after its `use`");
+        expect(runAll({"use shapes from .\nShape s = Shape()\nprint(area(s.sides), shapes.unit + \"!\")\n"}, true).success, "what a module declares is there after its `use`");
         expect(runAll({"use chain from .\nprint(twice(4))\n"}, true).success, "a module that loads another");
         expect(codeOf(runAll({"use shapes from .\nprint(area())\n"}, true)) == "E4-010", "a call of a module's function is checked");
-        expect(codeOf(runAll({"use shapes from .\nprint(unit + 1)\n"}, true)) == "E4-005", "and what is done with its variables");
+        expect(codeOf(runAll({"use shapes from .\nprint(shapes.unit + 1)\n"}, true)) == "E4-005", "and what is done with its variables");
         expect(codeOf(runAll({"use shapes from .\nprint(nowhere())\n"}, true)) == "E4-002", "a name that no module declared");
         expect(runAll({"func answer(number n) do: return n end\nuse calls_back from .\nprint(ask())\n"}, true).success, "a module's functions may use names that come later");
-        expect(runAll({"str unit = \"a\"\nuse number_unit from .\nprint(unit + 1)\n"}, true).success, "a module's variable takes the place of the program's");
-        expect(runAll({"use shapes from .\nprint(1 / 0) or_else do:\n    print(unit)\n    number unit = 5\nend\n"}, true).success, "a handler can use it before it declares one of that name");
-        expect(runAll({"func f() do:\n    use shapes from .\n    print(unit, area(2))\nend\nf()\nprint(area(3))\n"}, true).success, "a function that loads a module");
+        expect(runAll({"str unit = \"a\"\nuse number_unit from .\nprint(unit + \"b\", number_unit.unit + 1)\n"}, true).success, "a module's variable leaves the program's alone");
+        expect(codeOf(runAll({"use shapes from .\nprint(1 / 0) or_else do:\n    print(shapes.unit)\n    number shapes = 5\nend\n"}, true)) == "E2-011", "a name is a module or a variable in the whole of a function");
+        expect(runAll({"use shapes from .\nfunc f(number shapes) do: return shapes + 1 end\nclass A do: str u = shapes.unit end\nnumber shapes = 1\nprint(f(shapes), A().u)\n"}, true).success, "but other functions, and the fields of a class, have names of their own");
+        expect(runAll({"func f() do:\n    use shapes from .\n    print(shapes.unit, area(2))\nend\nf()\nprint(area(3), shapes.unit)\n"}, true).success, "a function that loads a module");
         const cuff::Engine::Outcome wrong = runAll({"use wrong from .\n"}, true);
         expect(refused(wrong) && wrong.error.find("in './wrong.cuff' at line 3") != std::string::npos, "a module is checked before its code runs: " + wrong.error);
         expect(runAll({"use wrong from . or_else as Error e do: print(e.code) end\n"}, true).success, "and what is wrong in it can be caught where it is loaded");
-        const cuff::Engine::Outcome unloaded = cuff::Engine::check("use shapes from .\nprint(area(1), unit)\nShape s = Shape()\n");
-        expect(unloaded.success, "check() loads no module, and says nothing about names that one can declare: " + unloaded.error);
+        const cuff::Engine::Outcome unloaded = cuff::Engine::check("use shapes from .\nprint(area(1), shapes.unit)\nShape s = Shape()\n");
+        expect(unloaded.success, "check() loads no module, and says nothing about what one can declare: " + unloaded.error);
         expect(codeOf(cuff::Engine::check("use shapes from .\nprint(\"a\" + 1)\n")) == "E4-005", "and reports the rest");
+        // The variables of a module, and those that it does not have.
+        const auto refusedWith = [](const Texts &texts, const std::string &code, const std::string &hint)
+        {
+            const cuff::Engine::Outcome o = runAll(texts, true);
+            return refused(o) && codeOf(o) == code && o.error.find(hint) != std::string::npos;
+        };
+        module("total", "number total = 0\nfunc more() do:\n    global total\n    total += 1\n    return total\nend\nmore()\n");
+        module("outer", "func read() do:\n    global count\n    return count\nend\n");
+        expect(refusedWith({"use shapes from .\nprint(unit)\n"}, "E4-001", "read it as `shapes.unit`"), "a variable of a module without the name of the module");
+        expect(refusedWith({"use shapes from .\nunit = \"mm\"\n"}, "E4-001", "only the module can change it"), "nor can it be assigned to");
+        expect(refusedWith({"use shapes from .\nfunc f() do:\n    global unit\n    return unit\nend\n"}, "E4-001", "read it as `shapes.unit`"), "nor reached with `global`");
+        expect(refusedWith({"use shapes from .\nprint(shapes.size)\n"}, "E4-001", "the module 'shapes' has no variable 'size'"), "a variable that the module does not have");
+        expect(refusedWith({"use shapes from .\nprint(shapes.area)\n"}, "E4-001", "called by its name alone: `area(...)`"), "a function is none");
+        expect(refusedWith({"use shapes from .\nprint(shapes.area(1))\n"}, "E4-001", "it is a module"), "nor is it called through the module");
+        expect(refusedWith({"use shapes from .\npure func f() do: return shapes.unit end\n"}, "E4-027", "'shapes.unit'"), "a pure function reads no variable of a module");
+        expect(runAll({"use shapes from .\nclass Form do: number size = 2 end\nclass Box do: Form shapes = Form() end\nfunc f(Box b) do:\n    with b do: return shapes.size end\nend\nassert(f(Box()) is 2)\n"}, true).success,
+               "in a `with` block the member of the object comes first");
+        expect(refusedWith({"number count = 1\nuse outer from .\n"}, "E4-001", "a module sees only its own variables"), "a module does not see the variables of the program");
+        expect(codeOf(cuff::Engine::check("use shapes from .\nprint(unit)\n")) == "E4-001", "which is known before the module is loaded");
+        expect(codeOf(cuff::Engine::check("func read() do:\n    global count\n    return count\nend\n")) == "E4-001", "also in a file that only declares: a variable cannot come from elsewhere");
+        expect(cuff::Engine::check("use shapes from .\nfunc read() do: return shapes.anything + area(1) end\n").success, "what a module has is not known yet then");
+        expect(cuff::Engine::check("use shapes from .\nprint(unit)\n").error.find("`module.unit`") != std::string::npos, "and the hint says how it is written");
+        expect(runAll({"use total from .\n", "print(total.total)\nfunc f() do: return total.total + more() end\n", "print(f())\n"}, true).success, "a later text reads the module that an earlier one uses");
+        expect(codeOf(runAll({"number total = 1\n", "use total from .\nprint(total.total)\n"}, true)) == "E2-011", "a variable of an earlier text with the name of the module");
+        {
+            // A name goes on meaning a variable when the module could not be loaded.
+            cuff::Engine pieces;
+            expect(codeOf(pieces.run("use not_there from .\n", folder)) == "E5-001", "a module that is not there");
+            expect(pieces.run("class Box do: number size = 1 end\nBox not_there = Box()\nprint(not_there.size)\n", folder).success, "leaves its name to a variable");
+            // Functions of an earlier text, when a later one uses another module of the name.
+            std::filesystem::create_directories(std::filesystem::path(folder) / "other");
+            std::ofstream(std::filesystem::path(folder) / "other" / "total.cuff", std::ios::binary) << "number total = 100\n";
+            pieces.run("use total from .\nfunc f() do: return total.total end\n", folder);
+            expect(pieces.run("number before = f()\n", folder).success && pieces.get("before")->asNumber() == 1, "a later text calls a function that reads a module");
+            expect(!pieces.get("total"), "the variables of a module are none of the program's");
+            const cuff::Engine::Outcome two = pieces.run("use total from ./other\nprint(f())\n", folder);
+            expect(codeOf(two) == "E4-001" && two.error.find("the name of two modules") != std::string::npos, "and the function is not left with the first: " + two.error);
+            expect(pieces.run("print(more())\n", folder).success, "whose functions go on working");
+        }
+        // The program's own file.
+        {
+            module("main_file", "");
+            module("asks_back", "use main_file from .\nfunc number ask_back() do: return main_file.level end\n");
+            cuff::Engine::Options fromFile;
+            fromFile.scriptFile = (std::filesystem::path(folder) / "main_file.cuff").string();
+            expect(runAll({"number level = 1\nuse asks_back from .\nlevel = 2\nassert(ask_back() is 2, \"the program's variable\")\n"}, true, fromFile).success, "a module that uses the program reads its variables");
+        }
         // A text that only declares is taken for a module.
         const std::string part = "use DLC:list\nuse shapes from . or_else do: end\nnumber limit = most()\nfunc f(list xs) do: return pick(xs, Shape()) end\n";
         expect(cuff::Engine::check(part).success, "the names of a module can come from elsewhere: " + cuff::Engine::check(part).error);

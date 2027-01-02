@@ -43,7 +43,7 @@ Hello, I am Ann
 
 A field is declared with the same words as a variable: `[constant] TYPE NAME = value`, with `private` in front for a private field.
 
-- The default value is worked out **again for every object**, so each object gets its own list or map. It can call functions and make objects, and can use neither `self` nor any variable: give a field that depends on one its value in `init`.
+- The default value is worked out **again for every object**, so each object gets its own list or map. It can call functions, make objects and read [variables of modules](../guide/modules.md#the-variables-of-a-module), and can use neither `self` nor a variable of its own file: give a field that depends on one its value in `init`.
 - The set of fields is fixed. Reading or writing a field the class does not have is an error that names the fields it does have (`E4-033`), which catches a misspelt name.
 - A field keeps its declared type. The default value is checked as the object is made, and every later assignment is checked against the type (`E4-020`), whether it is written in `init`, in another method or outside the class. A field that holds values of different types is declared `any`, and so is a field that is `empty` until it is set, such as the `next` of a linked list (`any next = empty`).
 - A `constant` field is written in capitals like any constant (`E4-004` otherwise). While `init` runs, it can be assigned and what it holds can be built up like that of any field (`add 1 to self.PARTS`). When `init` has returned, or when the object is made if the class has none, the field cannot be assigned any more, and its value becomes read-only as a whole, as that of any [constant](language.md#33-constants) (`E4-003`).

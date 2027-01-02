@@ -1,0 +1,97 @@
+note: what the name of a module stands for, when that changes and when something else has the name too
+number tries = 0
+func number next_try() do:
+    global tries
+    tries += 1
+    return tries
+end
+func read_it() do:
+    return second_try.value
+end
+loop repeat number i = 1 ~ 2 do:
+    use second_try from ./fixtures or_else as Error e do:
+        print(e.message)
+    end
+    print(read_it()) or_else as Error e do:
+        print(e.message)
+    end
+end
+
+note: another module of the same name that fails changes nothing
+use counter from ./fixtures
+func read_count() do:
+    return counter.count
+end
+print(read_count())
+use counter from ./fixtures/broken or_else as Error e do:
+    print(e.message)
+end
+print(read_count(), counter.count)
+
+note: in a `with` block a member of the object comes first, for reading and for writing. Only then is the name the module's.
+class Wheel do:
+    number count = 4
+end
+class Car do:
+    Wheel counter = Wheel()
+end
+class Boat do:
+    number speed = 3
+end
+Car car = Car()
+Boat boat = Boat()
+with car do:
+    counter.count = 5
+    counter.count += 1
+    print(counter.count, .counter.count)
+    with boat do:
+        print(speed, counter.count)
+    end
+end
+with boat do:
+    print(speed, counter.count)
+    counter.count = 1 or_else as Error e do:
+        print(e.message)
+        print(e.hint)
+    end
+end
+print(car.counter.count, counter.count)
+
+note: a function may have a variable with the name of a module, as long as it does not read the module
+func longer(number counter) do:
+    return counter + read_count()
+end
+print(longer(100))
+
+note: each value is taken when its turn comes
+number sum = counter.count + advance() + counter.count
+print(sum)
+number steps = 0
+loop repeat number i = 1 ~ 4 do:
+    steps += counter.STEP * i
+end
+print(steps)
+str text = "steps: " + counter.STEP or_else do:
+    text = "steps: " + to_str(counter.STEP)
+end
+print(text)
+
+note: a pure function can load a module, whose top level may read another one. The function itself may not.
+pure func load_it() do:
+    use twice_as_much from ./fixtures
+    return true
+end
+print(load_it())
+use twice_as_much from ./fixtures
+print(twice_as_much.twice)
+
+note: a name that comes to stand for two modules in the middle of a function
+func load_another() do:
+    number before = counter.count
+    use counter from ./fixtures/other
+    print(before)
+    return counter.count
+end
+print(load_another()) or_else as Error e do:
+    print(e.message)
+end

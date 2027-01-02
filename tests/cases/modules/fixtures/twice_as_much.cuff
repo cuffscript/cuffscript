@@ -1,0 +1,3 @@
+note: a module that reads another module at its top level
+use helpers from ./fixtures
+str twice = helpers.GREETING + helpers.GREETING

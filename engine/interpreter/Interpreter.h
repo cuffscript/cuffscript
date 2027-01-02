@@ -72,6 +72,9 @@ namespace cuff
         struct Config
         {
             std::string rootDir; // modules must resolve inside this directory (default: the script's directory)
+            // The file the program was read from, if it was: a module that uses it reads the program's variables, where it would
+            // otherwise run the file again as a module.
+            std::string scriptFile;
             uint64_t maxSteps = 0;
             uint32_t timeoutMs = 0;
             size_t stackBudgetBytes = 0; // native stack the engine may use; 0 = derive from the real stack size
@@ -153,7 +156,7 @@ namespace cuff
             initModuleRoot();
             entered([&]
                     {
-                        execProgram(program, globals_, false, false, nullptr);
+                        execProgram(program, globals_, false);
                         finishTasks();
                     });
         }
@@ -170,8 +173,9 @@ namespace cuff
             last_ = !isModule;
             entered([&]
                     {
-                        declare(program, nullptr, false);
-                        check(program, globals_, 0, false, isModule || program.afterModules != 0);
+                        addModules(program, globals_);
+                        declare(program, nullptr);
+                        check(program, globals_, 0, isModule || program.afterModules != 0);
                     });
         }
 
@@ -304,15 +308,6 @@ namespace cuff
             bool replaced = false;
         };
 
-        // A variable a module's `use` put into a scope whose text does not declare it.
-        struct DynVar
-        {
-            uint32_t nameId;
-            int32_t scope;
-            Reg cell;
-            uint32_t frame; // Frame::number
-        };
-
         struct Segment
         {
             std::unique_ptr<Reg[]> cells;
@@ -329,7 +324,6 @@ namespace cuff
             std::vector<Segment> segments;
             uint32_t curSeg = 0;
             Reg *segEnd = nullptr;
-            std::vector<DynVar> dynVars;
             size_t uncatchable = static_cast<size_t>(-1);
             uint32_t firstCells = kTaskSegmentCells;
             uint32_t frameShift = kTaskFrameShift;
@@ -434,7 +428,7 @@ namespace cuff
         }
         NativeTable hostNatives_;
         bc::VarTable globals_;
-        bc::Compiler compiler_{globals_};
+        bc::Compiler compiler_;
         NativeTable natives_;
         std::vector<UserFn> userById_;
         std::vector<uint32_t> programFunctions_; // see programFunctions()
@@ -461,15 +455,22 @@ namespace cuff
         std::vector<Segment> segments_;
         uint32_t curSeg_ = 0;
         Reg *segEnd_ = nullptr;
-        std::vector<DynVar> dynVars_;
         size_t uncatchable_ = kNoFrame; // the frame whose own `or_else` must not catch the error in flight
         size_t loopStop_ = 0;           // the stopCount of the innermost runLoop that is running
         uint32_t firstCells_ = kFirstSegmentCells;
 
         std::vector<const NativeFn *> nativeById_;
         std::vector<const NativeFn *> freeNatives_; // those that a call by the name reaches: see callOther
-        std::vector<std::unique_ptr<Program>> loadedModules_;
-        std::unordered_set<std::string> importedPaths_;
+        // A module has the variables of its top level to itself: its functions reach them with `global`, and the file that
+        // uses it by its name.
+        struct Module
+        {
+            std::unique_ptr<Program> program;
+            bc::VarTable vars;
+        };
+        std::vector<std::unique_ptr<Module>> loadedModules_;
+        std::unordered_map<std::string, bc::VarTable *> importedPaths_;
+        std::unordered_map<const SourceText *, bc::VarTable *> moduleVars_; // by the text of the module
         std::string scriptDir_ = ".";
         std::filesystem::path moduleRoot_;
         std::vector<FilesystemGrant> fileGrants_;
@@ -1006,12 +1007,12 @@ namespace cuff
 
         // Throws the mistakes found in the statements of `program` from `from` on and in all its functions
         // (check/Checker.h). `missingModules`: it uses modules that have not been loaded.
-        void check(const Program &program, bc::VarTable &vars, size_t from, bool inFunction, bool missingModules = false);
+        void check(const Program &program, bc::VarTable &vars, size_t from, bool missingModules = false);
 
         // The functions and classes of a text, before any of its statements runs, and the check of the text against
         // `vars`, the variables it runs with (null: later, or not at all). When one of them cannot be declared or the
         // check finds something, none is declared: the program is as it was, and the corrected text can be run.
-        void declare(const Program &program, bc::VarTable *vars, bool inFunction)
+        void declare(const Program &program, bc::VarTable *vars)
         {
             usedLibraries_.insert(program.libraries.begin(), program.libraries.end());
             blockFunctions_.insert(program.blockFunctions.begin(), program.blockFunctions.end());
@@ -1029,7 +1030,7 @@ namespace cuff
                     }
                 registerClasses(program);
                 if (vars)
-                    check(program, *vars, 0, inFunction);
+                    check(program, *vars, 0);
             }
             catch (...)
             {
@@ -1082,7 +1083,24 @@ namespace cuff
         const std::vector<uint32_t> &programFunctions() const { return programFunctions_; }
         bool declaresVariable(uint32_t id) const { return globals_.isDeclared(id); }
 
+        // The names of the modules that those texts have loaded.
+        std::vector<uint32_t> moduleNames() const
+        {
+            std::vector<uint32_t> names;
+            for (const bc::VarTable::Module &m : globals_.modules)
+                if (m.vars)
+                    names.push_back(m.nameId);
+            return names;
+        }
+
     private:
+
+        // The variables of the top level that a text is written under.
+        bc::VarTable &homeOf(const SourceRef &source)
+        {
+            const auto it = moduleVars_.find(source.get());
+            return it == moduleVars_.end() ? globals_ : *it->second;
+        }
 
         // The compiled form of a function or method, made the first time it is called.
         CUFF_NOINLINE Proto *protoOf(const FunctionDecl &decl)
@@ -1092,7 +1110,7 @@ namespace cuff
                 slot = std::make_unique<Proto>();
             if (!slot->ready)
             {
-                compiler_.compileFunction(decl, *slot);
+                compiler_.compileFunction(decl, homeOf(decl.source), *slot);
                 if (CUFF_UNLIKELY(config_.onCompiled != nullptr))
                     config_.onCompiled(*slot);
                 if (slot->usesSnapshot)
@@ -2143,14 +2161,6 @@ namespace cuff
                     }
                     break;
                 }
-                case bc::NameStep::Dynamic:
-                    for (size_t d = dynVarsFrom(fr); d < dynVars_.size(); ++d)
-                        if (dynVars_[d].nameId == rec.nameId && dynVars_[d].scope == step->a)
-                        {
-                            found.var = &dynVars_[d].cell;
-                            return found;
-                        }
-                    break;
                 case bc::NameStep::Bridge:
                     if (!cellAt(fr, step->a).meta())
                         break;
@@ -2179,12 +2189,69 @@ namespace cuff
             bool isPure = false;
             bool fieldDefault = false;
             const ClassInfo *method = nullptr; // the class of the method
+            const std::string *module = nullptr; // a module that the file uses and that has such a variable
+            bool isModule = false;             // it is the name of such a module
+            bool ofProgram = false;            // in a module, and a variable of the program has it
+            bool notLoaded = false;            // the file uses modules that have not been loaded
         };
 
         CUFF_COLD NameContext contextOf(const Frame &fr, uint32_t nameId) const
         {
-            return {fr.flags.inFunction && globals_.isDeclared(nameId), findUser(nameId) != nullptr, fr.flags.isPure, fr.proto->kind == Proto::Kind::Thunk,
-                    classOfMethod(fr)};
+            NameContext c;
+            c.isGlobal = fr.flags.inFunction && fr.proto->home->isDeclared(nameId);
+            c.isFunction = findUser(nameId) != nullptr;
+            c.isPure = fr.flags.isPure;
+            c.fieldDefault = fr.proto->kind == Proto::Kind::Thunk;
+            c.method = classOfMethod(fr);
+            modulesOf(c, *fr.proto->home, nameId);
+            return c;
+        }
+
+        CUFF_COLD void modulesOf(NameContext &c, const bc::VarTable &home, uint32_t nameId) const
+        {
+            for (const bc::VarTable::Module &m : home.modules)
+            {
+                c.isModule = c.isModule || m.nameId == nameId;
+                c.notLoaded = c.notLoaded || !m.vars;
+                if (m.vars && !m.ambiguous && m.vars->isDeclared(nameId))
+                    c.module = &m.use->name;
+            }
+            c.ofProgram = &home != &globals_ && globals_.isDeclared(nameId);
+        }
+
+        // `module.name`, or in a `with` block the member of a member that it can also be.
+        CUFF_NOINLINE void getModuleVariable(Frame &fr, const bc::NameRec &rec, Value &out, const MemberAccess &ma)
+        {
+            if (const Located l = locate(fr, rec); l.holder)
+            {
+                const Value member = readField(*l.holder->asObject(), l.fieldIndex, fr.owner, ma.target->location());
+                bc::FieldCache unused;
+                getFieldSlow(out, member, ma, fr.owner, unused);
+                return;
+            }
+            // The top level of a module that a pure function loads is no part of that function.
+            const bool isPure = fr.flags.isPure && fr.flags.kind != bc::FrameKind::TopLevel;
+            const bc::VarTable::Module *from = fr.proto->home->module(rec.nameId);
+            const Reg *slot = from && from->vars && !from->ambiguous && !isPure ? from->vars->find(ma.nameId) : nullptr;
+            if (!slot || !(slot->meta() & bc::kMetaDeclared))
+                throwNoModuleVariable(from, isPure, ma);
+            out = slot->v;
+        }
+
+        [[noreturn]] CUFF_COLD void throwNoModuleVariable(const bc::VarTable::Module *from, bool isPure, const MemberAccess &ma) const
+        {
+            const IdentifierExpr &module = *moduleOf(ma);
+            if (isPure)
+                throwPureGlobalAccess(moduleVariableName(ma), module.loc);
+            if (!from || !from->vars)
+                throw UndefinedVariableError("the module '" + module.name + "' has not been loaded", module.loc, "its `use` has to run first");
+            if (from->ambiguous)
+                throw UndefinedVariableError("'" + module.name + "' is the name of two modules that this file uses", module.loc,
+                                             "rename the file of one of them");
+            throw UndefinedVariableError("the module '" + module.name + "' has no variable '" + ma.name + "'", ma.loc,
+                                         findUser(ma.nameId)     ? "a function is called by its name alone: `" + ma.name + "(...)`"
+                                         : from->vars->complete ? std::string()
+                                                                : "it is still running: what it declares further down is not there yet");
         }
 
         // A global that isn't bridged into the running function resolves to nothing; say why instead of "undefined".
@@ -2200,10 +2267,19 @@ namespace cuff
             }
             if (where.fieldDefault)
                 throw UndefinedVariableError(message, loc, "the default value of a field can use no variables; give the field its value in `init`");
+            if (where.module)
+                throw UndefinedVariableError(message, loc, "it belongs to the module '" + *where.module +
+                                                               (hint.empty() ? "': read it as `" + *where.module + "." + name + "`" : "', and only the module can change it"));
+            if (where.isModule)
+                throw UndefinedVariableError(message, loc, "it is a module: its variables are read as `" + name + ".variable`, and its functions are called by their names alone");
             if (where.method && where.method->fieldIndex.count(nameId))
                 throw UndefinedVariableError(message, loc, "inside a method a field is written `self." + name + "`");
             if (where.isFunction)
                 throw UndefinedVariableError(message, loc, "a function is not a value; call it: `" + name + "(...)`");
+            if (where.ofProgram)
+                throw UndefinedVariableError(message, loc, "a module sees only its own variables: give the function the value as an argument");
+            if (where.notLoaded)
+                throw UndefinedVariableError(message, loc, "a variable of a module is read with the name of the module before it: `module." + name + "`");
             const char *word = hintForWord(name, true);
             throw UndefinedVariableError(message, loc, word ? word : hint);
         }
@@ -2841,10 +2917,10 @@ namespace cuff
 
         size_t frameCount() const { return top_ ? top_->number : 0; }
 
-        // A new frame on top of `below`, the running one, with its place filled in and nothing else.
+        // A new frame on top of `below`, the running one or null, with its place filled in and nothing else.
         CUFF_ALWAYS_INLINE Frame *pushFrame(Frame *below)
         {
-            const uint32_t n = below->number;
+            const uint32_t n = below ? below->number : 0;
             Frame *f = CUFF_LIKELY((n & frameMask_) != 0) ? below + 1 : frameBlock(n >> frameShift_);
             f->number = n + 1;
             f->segment = static_cast<uint16_t>(curSeg_);
@@ -2859,15 +2935,6 @@ namespace cuff
             Frame *below = CUFF_LIKELY((n & frameMask_) != 0) ? f - 1 : n ? frameAt(n - 1) : nullptr;
             top_ = below;
             return below;
-        }
-
-        // Where the variables that modules brought into this frame, the running one, begin: they are the last ones.
-        size_t dynVarsFrom(const Frame &f) const
-        {
-            size_t from = dynVars_.size();
-            while (from != 0 && dynVars_[from - 1].frame == f.number)
-                --from;
-            return from;
         }
 
         Reg *segmentFor(uint32_t index, uint32_t cells)
@@ -2908,10 +2975,9 @@ namespace cuff
         // A frame with everything filled in. What it is for is a default value, until the caller says something else.
         Frame *openFrame(Proto *p, Reg *regs, Value *ret)
         {
-            Frame none{};
-            Frame *below = top_ ? top_ : &none;
-            Frame *f = pushFrame(below);
-            f->depth = below->depth;
+            const Frame *below = top_;
+            Frame *f = pushFrame(top_);
+            f->depth = below ? below->depth : 0;
             f->ip = p->code.data();
             f->regs = regs;
             f->proto = p;
@@ -2967,8 +3033,6 @@ namespace cuff
                 }
             }
             releaseCells(f.regs, f.proto->numCells);
-            if (f.proto->hasModuleUse)
-                dynVars_.resize(dynVarsFrom(f));
             popFrame(&f);
             const uint32_t seg = top_ ? top_->segment : 0;
             if (seg != curSeg_)
@@ -3770,7 +3834,7 @@ namespace cuff
                     thunk = std::make_unique<Proto>();
                 if (!thunk->ready)
                 {
-                    compiler_.compileThunk(e, f.declaredIn->source, *thunk);
+                    compiler_.compileThunk(e, homeOf(f.declaredIn->source), f.declaredIn->source, *thunk);
                     if (config_.onCompiled)
                         config_.onCompiled(*thunk);
                 }
@@ -4009,7 +4073,6 @@ namespace cuff
             s.segments = std::move(segments_);
             s.curSeg = curSeg_;
             s.segEnd = segEnd_;
-            s.dynVars = std::move(dynVars_);
             s.uncatchable = uncatchable_;
             s.firstCells = firstCells_;
             s.frameShift = frameShift_;
@@ -4022,7 +4085,6 @@ namespace cuff
             segments_ = std::move(s.segments);
             curSeg_ = s.curSeg;
             segEnd_ = s.segEnd;
-            dynVars_ = std::move(s.dynVars);
             uncatchable_ = s.uncatchable;
             firstCells_ = s.firstCells;
             frameShift_ = s.frameShift;
@@ -4275,7 +4337,6 @@ namespace cuff
         {
             if (spareStacks_.size() < 8 && !task.stack.top && !task.stack.segments.empty())
             {
-                task.stack.dynVars.clear();
                 task.stack.uncatchable = kNoFrame;
                 task.stack.curSeg = 0;
                 task.stack.segEnd = task.stack.segments[0].cells.get() + task.stack.segments[0].size;
@@ -5497,6 +5558,11 @@ namespace cuff
                         getName(*fr, P->names[static_cast<size_t>(i->b)], CUFF_RA.v, *CUFF_NODE(IdentifierExpr));
                         CUFF_VM_NEXT();
                     }
+                    CUFF_VM_CASE(GetModule)
+                    {
+                        getModuleVariable(*fr, P->names[static_cast<size_t>(i->b)], CUFF_RA.v, *CUFF_NODE(MemberAccess));
+                        CUFF_VM_NEXT();
+                    }
 
                     // ---- variables of a function ----
                     CUFF_VM_CASE(Store)
@@ -6130,7 +6196,7 @@ namespace cuff
                     }
                     CUFF_VM_CASE(Use)
                     {
-                        useStatement(*fr, *CUFF_NODE(UseStmt), i->a);
+                        useStatement(*fr, *CUFF_NODE(UseStmt));
                         CUFF_VM_NEXT();
                     }
                     CUFF_VM_CASE(Fail)
@@ -6220,13 +6286,6 @@ namespace cuff
                         unpack(&CUFF_RA, &CUFF_RB, *i, P->nodes[static_cast<size_t>(i - P->code.data())]);
                         CUFF_VM_NEXT();
                     }
-                    CUFF_VM_CASE(DynReset)
-                    {
-                        for (size_t d = dynVars_.size(), from = dynVarsFrom(*fr); d > from; --d)
-                            if (dynVars_[d - 1].scope >= i->a && dynVars_[d - 1].scope <= i->b)
-                                dynVars_.erase(dynVars_.begin() + static_cast<std::ptrdiff_t>(d - 1));
-                        CUFF_VM_NEXT();
-                    }
 #if !CUFF_VM_LABELS
                     case Op::Count:
                         break;
@@ -6248,8 +6307,6 @@ namespace cuff
 #endif
                     for (Reg *cell = regs + P->heldBegin, *end = regs + P->heldEnd; cell < end; ++cell)
                         cell->v.release();
-                    if (CUFF_UNLIKELY(P->hasModuleUse))
-                        dynVars_.resize(dynVarsFrom(*fr));
                     Value *ret = fr->ret;
                     const uint32_t segment = fr->segment;
                     const uint32_t left = fr->number - 1;
@@ -6349,15 +6406,29 @@ namespace cuff
                 }
         }
 
+        // A module that is being loaded. When that fails, it can be loaded again, and its name stands for what it did before.
         struct ImportMark
         {
-            std::unordered_set<std::string> &set;
-            std::string key;
+            Interpreter &in;
+            const std::string &key;
+            bc::VarTable &home;
+            const bc::VarTable::Module before;
             bool committed = false;
+
+            ImportMark(Interpreter &i, const std::string &k, bc::VarTable &h, const bc::VarTable::Module &m) : in(i), key(k), home(h), before(m) {}
+            ImportMark(const ImportMark &) = delete;
+            ImportMark &operator=(const ImportMark &) = delete;
             ~ImportMark()
             {
                 if (!committed)
-                    set.erase(key);
+                    takeBack();
+            }
+            CUFF_COLD void takeBack()
+            {
+                bc::VarTable::Module &m = *home.module(before.nameId);
+                m.vars = before.vars;
+                m.ambiguous = before.ambiguous;
+                in.importedPaths_.erase(in.importedPaths_.find(key));
             }
         };
 
@@ -6373,20 +6444,20 @@ namespace cuff
         // Runs the top level of a program against `vars`: the main program against the interpreter's own variables, a
         // module against a table of its own. Each statement is compiled just before it runs, so the compiler knows
         // which variables the statements before it have declared, and a statement that is never reached costs
-        // nothing. `inFunction`, `pure` and `owner` describe the code that asked for the program: nothing for the main
-        // program, the function that wrote `use` for a module.
-        void execProgram(const Program &program, bc::VarTable &vars, bool inFunction, bool pure, const ClassInfo *owner)
+        // nothing. `pure`: a pure function asked for the module.
+        void execProgram(const Program &program, bc::VarTable &vars, bool pure)
         {
             // A program that loads modules is checked once the last of them is there, when it is known what they declare.
             const bool checks = config_.check || kHoldsCheck;
-            declare(program, checks && program.afterModules == 0 ? &vars : nullptr, inFunction);
+            addModules(program, vars);
+            declare(program, checks && program.afterModules == 0 ? &vars : nullptr);
 
             Proto proto;
             size_t done = 0;
             for (const auto &s : program.statements)
             {
                 if (CUFF_UNLIKELY(done == program.afterModules) && done != 0 && checks)
-                    check(program, vars, done, inFunction);
+                    check(program, vars, done);
                 ++done;
                 if (s->kind == StmtKind::FunctionDecl || s->kind == StmtKind::ClassDecl)
                     continue;
@@ -6400,16 +6471,14 @@ namespace cuff
                 Frame *f = enterPlain(&proto, &ignored);
                 f->extra = &vars;
                 f->flags.kind = bc::FrameKind::TopLevel;
-                f->flags.inFunction = inFunction;
                 f->flags.isPure = pure;
-                f->owner = owner;
                 runToEnd(top_->number - 1);
             }
         }
 
-        // `use DLC:name` adds a library's functions; `use name from "path"` runs a module once and brings what its top
-        // level declared into the scope that wrote the statement.
-        CUFF_NOINLINE void useStatement(Frame &fr, const UseStmt &use, int32_t scope)
+        // `use DLC:name` adds a library's functions; `use name from path` runs a module once and lets the file that the
+        // statement is in read its variables as `name.variable`.
+        CUFF_NOINLINE void useStatement(Frame &fr, const UseStmt &use)
         {
             if (use.isDLC)
             {
@@ -6426,42 +6495,28 @@ namespace cuff
                     natives_[host.first] = host.second;
                 return;
             }
-            loadCustomModule(fr, use.name, use.path, use.loc, scope);
+            loadCustomModule(fr, use.name, use.path, use.loc);
         }
 
-        // One variable of a module's top level, declared in scope `scope` of the code that `fr` is running. The
-        // compiler gave every variable that code declares a register; a name it never declares is kept beside the frame.
-        void importVariable(Frame &fr, int32_t scope, uint32_t nameId, const Value &v, uint32_t meta)
+        // The names that the text of `home` can read modules by. One that may stand for two modules from now on is one that the
+        // functions compiled so far did not have to ask about.
+        CUFF_COLD void addModules(const Program &program, bc::VarTable &home)
         {
-            meta &= ~bc::kMetaWatched;
-            Proto &p = *fr.proto;
-            if (scope == 0 && p.kind == Proto::Kind::TopLevel)
-            {
-                Reg *slot = fr.vars()->slotFor(nameId);
-                slot->v = v;
-                setSlotMeta(*slot, meta);
-                return;
-            }
-            auto it = p.cellByScopeName.find(Proto::scopeNameKey(static_cast<uint32_t>(scope), nameId));
-            if (it != p.cellByScopeName.end())
-            {
-                Reg &cell = cellAt(fr, it->second);
-                cell.v = v;
-                cell.meta() = meta;
-                return;
-            }
-            for (size_t d = dynVarsFrom(fr); d < dynVars_.size(); ++d)
-                if (dynVars_[d].nameId == nameId && dynVars_[d].scope == scope)
-                {
-                    dynVars_[d].cell.v = v;
-                    dynVars_[d].cell.meta() = meta;
-                    return;
-                }
-            dynVars_.push_back(DynVar{nameId, scope, Reg{v, meta}, fr.number});
+            bool changed = false;
+            for (const UseStmt *use : program.modules)
+                changed = home.addModule(*use) || changed;
+            if (changed)
+                snapshotsChanged();
         }
 
-        void loadCustomModule(Frame &fr, const std::string &moduleName, const std::string &relPath, const SourceLocation &loc,
-                              int32_t scope)
+        // From now on the text of `home` reads the variables of a module by this name.
+        static void nameModule(bc::VarTable::Module &m, bc::VarTable *vars)
+        {
+            m.ambiguous = m.ambiguous || (m.vars && m.vars != vars);
+            m.vars = vars;
+        }
+
+        void loadCustomModule(Frame &fr, const std::string &moduleName, const std::string &relPath, const SourceLocation &loc)
         {
             namespace fs = std::filesystem;
             const std::string shown = (relPath.empty() ? std::string() : relPath + "/") + moduleName + ".cuff";
@@ -6484,8 +6539,15 @@ namespace cuff
 
             const std::string key = utf8OfPath(canon);  // string() throws on Windows for a name outside the ANSI code page
 
-            if (importedPaths_.count(key))
+            bc::VarTable &home = *fr.proto->home;
+            bc::VarTable::Module &named = *home.module(internName(moduleName));
+            if (moduleVars_.empty() && !config_.scriptFile.empty())
+                importedPaths_.emplace(utf8OfPath(realPath(hostPath(config_.scriptFile)).path), &globals_);
+            if (const auto known = importedPaths_.find(key); known != importedPaths_.end())
+            {
+                nameModule(named, known->second);
                 return;
+            }
 
             if (moduleDepth_ >= limits::kMaxImportDepth)
                 throw ModuleError(ErrorCode::ModuleLimitExceeded,
@@ -6511,9 +6573,6 @@ namespace cuff
             text.resize(static_cast<size_t>(file.gcount()));
             const SourceRef source = makeSourceRef(std::move(text), shown);
 
-            importedPaths_.insert(key);
-            ImportMark mark{importedPaths_, key};
-
             std::unique_ptr<Program> modProgram;
             try
             {
@@ -6533,30 +6592,26 @@ namespace cuff
             }
 
             // The module's AST must outlive its functions, which stay registered even if the module body fails.
-            loadedModules_.push_back(std::move(modProgram));
-            const Program &program = *loadedModules_.back();
+            loadedModules_.push_back(std::make_unique<Module>());
+            Module &module = *loadedModules_.back();
+            module.program = std::move(modProgram);
+            const Program &program = *module.program;
+            moduleVars_.emplace(source.get(), &module.vars);
+            ImportMark mark(*this, importedPaths_.emplace(key, &module.vars).first->first, home, named);
+            nameModule(named, &module.vars);
 
             ImportDepthGuard depthGuard(moduleDepth_);
             guardNative(loc);
-            // Only the module's top level runs against these variables. Its functions are ordinary functions of the
-            // interpreter, so they reach these names through `global x` once the copy below has put them into the
-            // main program.
-            bc::VarTable moduleVars;
             try
             {
-                execProgram(program, moduleVars, fr.flags.inFunction, fr.flags.isPure, fr.owner);
+                execProgram(program, module.vars, fr.flags.isPure);
             }
             catch (CuffError &e)
             {
                 e.attachSource(program.source);
                 throw;
             }
-            for (size_t k = 0; k < moduleVars.size(); ++k)
-            {
-                const Reg &slot = *moduleVars.at(k);
-                if (slot.meta() & bc::kMetaDeclared)
-                    importVariable(fr, scope, moduleVars.nameAt(k), slot.v, slot.meta());
-            }
+            module.vars.complete = true;
             mark.committed = true;
         }
 

@@ -1,0 +1,6 @@
+use ring_b from ./fixtures
+number value = 1
+func ring_a() do:
+    global value
+    return value + ring_b.value
+end

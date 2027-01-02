@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../common/NameInterner.h"
 #include "../common/SourceText.h"
 #include "../interpreter/Value.h"
 #include <cstddef>
@@ -69,7 +70,7 @@ namespace cuff::bc
 #define CUFF_OPCODES(X)                                                                                                \
     X(LoadK, "rk-") X(LoadNil, "r--") X(LoadBool, "r--") X(Move, "rr-") X(Take, "rr-") X(GetG, "rg-")                  \
     X(GetGC, "rg-") X(SetG, "gr-") X(SetGU, "gr-") X(CheckG, "g--") X(DeclG, "grm") X(PlaceholdG, "g-m")               \
-    X(GetName, "rn-") X(Store, "rrt") X(Decl, "rrm") X(SetMeta, "r-m") X(Undecl, "ri-") X(ChkDecl, "rr-")              \
+    X(GetName, "rn-") X(GetModule, "rn-") X(Store, "rrt") X(Decl, "rrm") X(SetMeta, "r-m") X(Undecl, "ri-") X(ChkDecl, "rr-")              \
     X(Freeze, "r--") X(PlaceholdL, "r-m") X(BindL, "rrm") X(BindG, "grm") X(ChkLoop, "r--") X(Add, "rrr")              \
     X(Sub, "rrr") X(Mul, "rrr") X(Div, "rrr") X(Mod, "rrr") X(Pow, "rrr") X(AddK, "rrk") X(SubK, "rrk")                \
     X(MulK, "rrk") X(DivK, "rrk") X(ModK, "rrk") X(PowK, "rrk") X(KSub, "rrk") X(KDiv, "rrk") X(Neg, "rr-") X(Not, "rr-") X(ToBool, "rr-") \
@@ -91,8 +92,8 @@ namespace cuff::bc
     X(Call, "rif") X(CallF, "rif") X(CallN, "rif") X(CallC, "rif") X(CallW, "rii") X(CallM, "ric") X(CallS, "ri-") X(AwaitF, "--i") X(AwaitM, "r--")                   \
     X(AwaitS, "---") X(Await, "r--") X(Ret, "r--") X(RetNil, "---") X(ArgJmp, "i-j") X(DefChk, "rim") X(ForPrep, "rrj")                \
     X(ForNext, "rrj") X(EachPrep, "rr-") X(EachNext, "rrj") X(EachLoop, "rrj") X(GlobalChk, "---") X(Bridge, "r--") X(DefFunc, "---")     \
-    X(Use, "i--") X(Fail, "r--") X(PlaceChk, "--o") X(PlaceSet, "rro") X(CollOp, "rro") X(ListPush, "rr-")             \
-    X(SetIndex, "rrr") X(ErrChk, "r--") X(ChkRet, "r--") X(RetChk, "---") X(Raise, "---") X(DynReset, "ii-") X(Unpack, "rri")
+    X(Use, "---") X(Fail, "r--") X(PlaceChk, "--o") X(PlaceSet, "rro") X(CollOp, "rro") X(ListPush, "rr-")             \
+    X(SetIndex, "rrr") X(ErrChk, "r--") X(ChkRet, "r--") X(RetChk, "---") X(Raise, "---") X(Unpack, "rri")
 
     enum class Op : uint16_t
     {
@@ -203,7 +204,6 @@ namespace cuff::bc
             Local,      // a: register. The variable if its declaration has run
             LocalSure,  // a: register. Its declaration has run
             With,       // a: register of a `with` object, b: cache. A field of that object
-            Dynamic,    // a: scope. A variable a module brought into that scope
             Bridge,     // a: register whose meta says `global name` has run, b: g
             BridgeSure, // b: g. `global name` has run
             Global,     // b: g. A variable of the top level this code belongs to
@@ -232,6 +232,7 @@ namespace cuff::bc
     };
 
     struct Proto;
+    class VarTable;
 
     // The same for a method call: the method, which the code may call, and its compiled form.
     struct MethodCache
@@ -284,6 +285,7 @@ namespace cuff::bc
         std::vector<const void *> nodes; // the syntax tree node each instruction came from: names and locations for errors
         std::vector<Value> consts;
         std::vector<Reg *> gcells;
+        VarTable *home = nullptr;   // the variables of the top level that the code is written under
         const Reg *frame = nullptr; // a top-level statement that takes the program's variables as operands: its registers
         std::vector<Handler> handlers;
         std::vector<NameRec> names;
@@ -293,7 +295,6 @@ namespace cuff::bc
         std::vector<MethodCache> methodCaches;
         std::vector<WithCache> withCaches;
         std::vector<uint32_t> paramMeta;
-        std::unordered_map<uint64_t, int32_t> cellByScopeName; // only where a module can add variables to a scope
         std::unordered_map<uint32_t, const SourceLocation *> tickLocs; // the loop a pass-counting jump belongs to
         std::vector<std::pair<uint32_t, uint32_t>> provenArgs; // the calls with a type to tell (kProvenArgs), in order
         std::unordered_map<uint32_t, uint32_t> callRecs; // a call by a name that a variable in scope also has: its NameRec
@@ -307,7 +308,6 @@ namespace cuff::bc
         bool typedParams = false;
         bool usesMeta = false;       // some variable's meta is read: clear the named registers' meta on entry
         bool usesSnapshot = false;   // compiled against what the program's variables were declared as at the time
-        bool hasModuleUse = false;
         uint32_t numCells = 0;
         uint32_t heldBegin = 1; // the registers, after the first, that can hold something counted when a call returns:
         uint32_t heldEnd = 0;   // all others need not be looked at (Compiler::RegisterKinds)
@@ -327,11 +327,6 @@ namespace cuff::bc
             const bool receiver = op == Op::CallM || op == Op::CallW || op == Op::CallS; // in front of the arguments
             return static_cast<uint32_t>(call.a / kCellBytes + call.b) + (receiver ? 1 : 0);
         }
-
-        static uint64_t scopeNameKey(uint32_t scope, uint32_t nameId)
-        {
-            return (static_cast<uint64_t>(scope) << 32) | nameId;
-        }
     };
 
     // The variables of a program's top level (or of a module's). The compiler gives each name a slot when it first
@@ -348,11 +343,11 @@ namespace cuff::bc
             auto it = index_.find(nameId);
             if (it != index_.end())
                 return at(it->second);
-            const uint32_t idx = static_cast<uint32_t>(names_.size());
+            const uint32_t idx = size_;
             if ((idx & (kChunk - 1)) == 0)
                 chunks_.push_back(std::make_unique<Reg[]>(kChunk));
-            names_.push_back(nameId);
             index_.emplace(nameId, idx);
+            ++size_;
             return at(idx);
         }
 
@@ -368,14 +363,46 @@ namespace cuff::bc
             return it != index_.end() && (chunks_[it->second / kChunk][it->second % kChunk].meta() & kMetaDeclared);
         }
 
-        size_t size() const { return names_.size(); }
-        uint32_t nameAt(size_t i) const { return names_[i]; }
-        Reg *at(size_t i) { return &chunks_[i / kChunk][i % kChunk]; }
+        // The modules that the text of this table names in a `use`, in any part of it.
+        struct Module
+        {
+            uint32_t nameId;
+            const UseStmt *use;
+            bool several = false;     // another `use` has the name and another path, so it may come to stand for two modules
+            bool ambiguous = false;   // it does
+            VarTable *vars = nullptr; // what it stands for, from the time its `use` runs
+        };
+        std::vector<Module> modules;
+        bool complete = false; // the table of a module that has run to its end: nothing in it is declared any more
+
+        // True when a name that stood for one module may stand for two from now on.
+        CUFF_COLD bool addModule(const UseStmt &use)
+        {
+            const uint32_t nameId = internName(use.name);
+            if (Module *known = module(nameId))
+            {
+                const bool before = known->several;
+                known->several = before || known->use->path != use.path;
+                return known->several != before;
+            }
+            modules.push_back({nameId, &use});
+            return false;
+        }
+
+        CUFF_NOINLINE Module *module(uint32_t nameId)
+        {
+            for (Module &m : modules)
+                if (m.nameId == nameId)
+                    return &m;
+            return nullptr;
+        }
 
     private:
+        Reg *at(size_t i) { return &chunks_[i / kChunk][i % kChunk]; }
+
         static constexpr size_t kChunk = 64;
         std::vector<std::unique_ptr<Reg[]>> chunks_;
-        std::vector<uint32_t> names_;
+        uint32_t size_ = 0;
         std::unordered_map<uint32_t, uint32_t> index_;
     };
 

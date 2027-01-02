@@ -411,7 +411,7 @@ namespace cuff
             case ExprKind::Identifier:
             {
                 const auto &id = std::get<IdentifierExpr>(expr.data);
-                os << "Identifier(" << id.name << ")\n";
+                os << (id.isModule ? "Module(" : "Identifier(") << id.name << ")\n";
                 break;
             }
             case ExprKind::List:

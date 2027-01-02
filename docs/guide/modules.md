@@ -1,7 +1,7 @@
 # Modules
 
-A program can be split into files. `use name from ./folder` loads `./folder/name.cuff` and runs it once; what it
-declares becomes available to the file that loaded it.
+A program can be split into files. `use name from ./folder` loads `./folder/name.cuff` and runs it once. Its functions and classes
+can then be used by their names, and its variables as `name.variable`.
 
 ```text
 project/
@@ -35,7 +35,7 @@ use DLC:filesystem
 file_write("greeter.cuff", "func greet(str name) do:\n    return \"Hello, \" + name + \"!\"\nend\nnumber visits = 0\n")
 
 use greeter from .
-print(greet("Ann"), visits)
+print(greet("Ann"), greeter.visits)
 ```
 
 ```output
@@ -63,7 +63,7 @@ Hello, Ann! 0
   file_write("counter.cuff", "print(\"loading counter\")\nnumber start = 10\n")
   use counter from .
   use counter from .
-  print(start)
+  print(counter.start)
   ```
 
   ```output
@@ -100,10 +100,70 @@ Hello, Ann! 0
   9
   ```
 
-- A module's top-level variables are copied into the scope that wrote `use`, after the module has run, so `number secret_a = 1` in a module is visible as `secret_a` in the file that
-  loaded it. A function of the module that wants to read such a variable has to bridge it first, like any function (`global secret_a`); the bridge finds the copy in the file that loaded the module.
 - Modules may load modules; the nesting is limited (see [limits](../reference/limits.md)).
 - The libraries a module loads with `use DLC:...` stay available to the whole program, because a library is loaded into the program, not into one file.
+
+## The variables of a module
+
+The variables that a module declares at its top level are its own. Its functions reach them with `global`, as the functions of any program do, and it makes no
+difference when or from where they are called. The file that uses the module reads them by the name of the module, a dot and their own name:
+
+```cuff
+use DLC:filesystem
+file_write("price.cuff", "number rate = 10\n\nfunc with_tax(number price) do:\n    global rate\n    return price + price * rate / 100\nend\n\nfunc set_rate(number percent) do:\n    global rate\n    rate = percent\nend\n")
+
+use price from .
+number rate = 3
+print(with_tax(1000), price.rate, rate)
+set_rate(20)
+print(with_tax(1000), price.rate, rate)
+```
+
+```output
+1100 10 3
+1200 20 3
+```
+
+`price.cuff` reads, written out:
+
+```cuff
+number rate = 10
+
+func with_tax(number price) do:
+    global rate
+    return price + price * rate / 100
+end
+
+func set_rate(number percent) do:
+    global rate
+    rate = percent
+end
+```
+
+- **The names do not mix.** The program's own `rate` above is another variable, and two modules may each have a `rate`.
+- **Only the module changes its variables.** `price.rate = 20` is an error ([`E2-007`](../reference/errors.md#e2-007)), and so is `add ... to` or `remove ... from` at a place that starts like this. A module that wants a variable to be changed has a
+  function for it, as `set_rate` above. A list, a map or an object is shared as it is [everywhere else](phenomena.md#lists-maps-and-objects-are-shared-numbers-and-text-are-copied): a variable that was given `price.items` holds the list of the module itself.
+- **The name of the module belongs to the file that wrote `use`,** to all of it, its functions included, and no `global` is needed for it. Another file that wants to read the same module has a `use` of its own, which does not run the module again.
+- **A `pure` function cannot read a variable of a module,** as it cannot read any other variable of a top level ([`E4-027`](../reference/errors.md#e4-027)).
+- **Functions and classes have no prefix.** They belong to the whole program and are called by their names alone: `with_tax(1000)`, not `price.with_tax(1000)`.
+- **A module does not see the variables of the program that loads it.** Give its functions what they need as arguments.
+
+A module that reads another one while that is still running, which happens when two modules load each other, finds the variables that have been declared up to then. The others are an error that says so ([`E4-001`](../reference/errors.md#e4-001)).
+
+### The program itself
+
+The file of the program can be used like any other. It is running already, so it is not run again: `use main from .` in a module lets that module read the variables of `main.cuff` as `main.score`. That works for a program that `cuffc` or `cuffsh` has been given as a file. A text from standard
+input has no file, and a [host](embedding.md#options) says which file its program came from.
+
+### When the name means two things
+
+`price.rate` is also how a field of an object is read. So in one function, or at the top level of a file, a name is either a module that is read like this or a variable, wherever in the function the two are written. Both together are refused with [`E2-011`](../reference/errors.md#e2-011): give the
+variable another name. A function that has a parameter `price` and reads nothing of the module is not affected.
+
+In a [`with` block](../reference/classes.md#the-with-block) a member of the object comes before every other name, and so it does here: when the object has a field `price`, `price.rate` is a field of that field. Only when it has none is it the variable of the module.
+
+Two modules from different folders can have one name, and the functions of both can be called. The name says nothing then, and reading a variable by it is an error ([`E4-001`](../reference/errors.md#e4-001)): rename the file of one of them. The variables of a module whose name is a
+[reserved word](../reference/language.md) cannot be read from outside.
 
 ## The sandbox
 

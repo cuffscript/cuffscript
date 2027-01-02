@@ -1,0 +1,2 @@
+number count = -1
+fail "never"

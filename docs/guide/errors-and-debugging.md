@@ -207,6 +207,7 @@ An error can also be *prevented*: check `length` before indexing, `map_has_key` 
 | :--- | :--- | :--- |
 | [`E2-001`](../reference/errors.md#e2-001) | The program does not parse. | Read the message and the caret. Check for a missing `end`, a missing `do:`, a body that is not indented, a declaration without its `=` and value, or a string with no closing quote. |
 | [`E2-010`](../reference/errors.md#e2-010) | A name declared a second time in the same function. | Assign to the first variable (`total = 2`) or choose another name. |
+| [`E2-011`](../reference/errors.md#e2-011) | A variable with the name of a module, where `name.member` is read. | Give the variable another name. |
 | [`E4-001`](../reference/errors.md#e4-001) | A variable that does not exist (yet). | Check the spelling, and that it was declared before this line, in a scope that can see it. |
 | [`E4-002`](../reference/errors.md#e4-002) | A function that does not exist. | A library function needs its `use DLC:...` line first. |
 | [`E4-005`](../reference/errors.md#e4-005) | A value of the wrong type, such as `"a" + 1`. | Convert explicitly with `to_str` or `to_number`. |

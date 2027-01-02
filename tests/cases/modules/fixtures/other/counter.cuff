@@ -1,0 +1,5 @@
+number count = 1000
+func other_count() do:
+    global count
+    return count
+end

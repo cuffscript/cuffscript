@@ -42,6 +42,8 @@ namespace cuff
         return "'" + word.value + "' is a reserved word, so it cannot be used as a name";
     }
 
+    struct DeclaredNames;
+
     // Where the parser is in the program, as far as the rules of `self`, `super`, `.name` and `class` are concerned.
     // An f-string's expression is parsed by a parser of its own that starts from a copy of the outer context.
     struct ParseContext
@@ -51,6 +53,8 @@ namespace cuff
         bool inMethod = false;  // `self` is available
         bool hasParent = false; // `super` is available
         int withDepth = 0;      // `with` blocks enclosing the statement within the same function
+        const std::vector<uint32_t> *modules = nullptr; // the names of the modules that the program uses
+        DeclaredNames *names = nullptr;                 // those of the function around the statement
     };
 
     // How a token reads in an error message: "end of line" rather than a raw '\n'.
@@ -136,6 +140,9 @@ namespace cuff
     {
         std::vector<uint32_t> list;
         size_t earlier = 0; // how many of them, at the start, earlier texts of the program declared
+        // The names of modules that stand for a variable somewhere in the function, and those read as `module.name`: one name
+        // cannot do both, wherever in the function that is (ParserCore::useModuleName).
+        std::vector<uint32_t> moduleVariables, modulesRead;
 
         CUFF_NOINLINE bool has(uint32_t id) const
         {
@@ -165,6 +172,8 @@ namespace cuff
         {
             list.swap(other.list);
             bits.swap(other.bits);
+            moduleVariables.swap(other.moduleVariables);
+            modulesRead.swap(other.modulesRead);
             std::swap(earlier, other.earlier);
         }
 
@@ -218,6 +227,8 @@ namespace cuff
         // What the program is told about what was read (Program).
         std::vector<std::string> libraries;
         std::vector<uint32_t> blockFunctions;
+        std::vector<const UseStmt *> uses;
+        std::vector<uint32_t> modules; // the names that `name.member` can be a variable of
         bool loadsModule = false; // since the last statement of the top level
         bool functionsLoadModules = false;
 
@@ -493,6 +504,38 @@ namespace cuff
                                   name.location, "give it a new value with `" + name.value + " = ...`, or choose another name");
             }
             declared.add(id);
+            variableNamed(name.value, name.location);
+        }
+
+        // Whether `name` is the name of a module that the program uses. Most programs use none.
+        bool isModule(const std::string &name) const
+        {
+            return ctx.modules && !ctx.modules->empty() &&
+                   std::find(ctx.modules->begin(), ctx.modules->end(), internName(name)) != ctx.modules->end();
+        }
+
+        // A variable of the function being read has this name.
+        void variableNamed(const std::string &name, const SourceLocation &loc)
+        {
+            if (isModule(name))
+                useModuleName(name, loc, ctx.names->moduleVariables, ctx.names->modulesRead, false);
+        }
+
+        // `name.member` is read, where `name` is a module. An earlier text of the program can have a variable of the name.
+        void moduleRead(const std::string &name, const SourceLocation &loc)
+        {
+            useModuleName(name, loc, ctx.names->modulesRead, ctx.names->moduleVariables, ctx.names->has(internName(name)));
+        }
+
+        CUFF_COLD static void useModuleName(const std::string &name, const SourceLocation &loc, std::vector<uint32_t> &names,
+                                            const std::vector<uint32_t> &others, bool ambiguous)
+        {
+            const uint32_t id = internName(name);
+            if (ambiguous || std::find(others.begin(), others.end(), id) != others.end())
+                throw SyntaxError(ErrorCode::AmbiguousName, "'" + name + "' is a variable here and also a module that this file uses", loc,
+                                  "give the variable another name");
+            if (std::find(names.begin(), names.end(), id) == names.end())
+                names.push_back(id);
         }
 
         // The name after a '.': any word, even one that is a keyword elsewhere (`text.repeat(3)`), because a dot leaves

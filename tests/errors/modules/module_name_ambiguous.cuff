@@ -1,0 +1,6 @@
+note: a variable with the name of a module that the file uses
+use values from ./fixtures
+func f(map values) do:
+    return values.size
+end
+print(f({}))
