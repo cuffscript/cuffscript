@@ -1,3 +1,51 @@
+## v9.0.1 - 2027-01-02
+
+## Description
+
+This version repairs modules that fail while they are loaded, makes patterns faster and the programs smaller, and is stricter about answers from the network. No program that works with 9.0.0 has to be changed, apart from the two cases marked as a behavior change.
+
+- **Fixed: a module with a class can be loaded again after it failed.** Trying again, or loading another module in its place, ended with "class 'Box' is already declared" (`E4-038`):
+
+    ```cuff
+    use shapes from ./lib or_else do:
+        use shapes from ./spare
+    end
+    ```
+
+    - The class that is declared next takes the name. Objects that were made of the earlier one keep it.
+- **Fixed: a module that reads a module which failed and was loaded again** went on reading the variables of the first attempt. It reads those of the second.
+- **Fixed: a function with an `or_else` behind it was unknown to the check before the run,** which then refused every call of it.
+- **Behavior change: an `or_else` behind a class is an error (`E4-036`).** The class used to disappear without a word. A class is declared before the program runs, so there is nothing for the handler to protect.
+- **New in the WebAssembly package: `cuffRun` and `cuffBytecode` take the program's own file,** as `cuffc` and `cuffsh` do:
+
+    ```js
+    mod.cuffRun(source, "/project", "/project/main.cuff");
+    ```
+
+    - A module that uses that file (`use main from .`) then reads the variables of the running program. Without the argument, which can be left out, the file is run again as a module, as before.
+- **Network**
+    - Behavior change: a response with two different `Content-Length` headers, or with a chunk longer than it says, is refused (`E4-028`).
+    - A line of a response that has exactly the longest length allowed was read or refused depending on how it was cut into packets. It is read.
+    - IPv6 addresses of the form `::ffff:0:a.b.c.d` are judged by the IPv4 address in them, so a private one is refused like any other.
+    - Many requests that end one right after the other no longer use more of the stack each time.
+- **Faster patterns**
+    - LogSieve, which reads log files with long patterns, needs less than half the time. Most other patterns take 3% to 20% fewer instructions, and `[email]` takes 6% more.
+    - Programs without patterns run as fast as in 9.0.0.
+- **Smaller programs:** `cuffc` is 25 KB smaller on Windows and 20 KB on Linux, `cuffsh.exe` 25 KB.
+- **For those who build it themselves:** `-O2` without link-time optimization gave a false warning about `free` with GCC 15, which stopped a build with `-Werror`.
+- **Comments in the source code** were gone through: wrong and outdated ones corrected, needless ones removed, and reasons added where the code does not show them.
+- **Tests**
+    - New: `tests/coverage_fuzz.cpp` changes programs, patterns, data and responses at random, and keeps the changes that make other code run. It runs in the sanitizer workflow.
+    - New: `wasm/tests/run.mjs` runs the programs of the suite in the WebAssembly module and calls each of its functions.
+    - The second interpreter of `tests/reference_fuzz.py` knows modules that fail the first time and modules with classes.
+- **Checked**
+    - The whole suite (777 tests on Windows, 779 on Linux) on Windows and Linux with GCC, on Linux with Clang as C++20, with GCC as C++23 for processors with fused multiply-add, without optimization, under AddressSanitizer and UndefinedBehaviorSanitizer with `CUFF_VM_CHECK`, looking for cycles at nearly every step, and on the machine's other routes. A build without any optional library. The thread and task tests under ThreadSanitizer.
+    - All 445 programs of the suite with Visual C++ as C++17 and C++20 and on 32-bit Windows. Everything compiles for macOS, for ARM and with musl. The WebAssembly module with 438 programs. The shell, the formatter and the IDE with their own tests.
+    - 27,000 random programs against the second interpreter, 13,000 between builds and against 9.0.0, 8,000 against the check, 162,000 random patterns against the matcher of 9.0.0, and 1.8 million texts changed at random under the sanitizers: no difference and no crash.
+    - song and LogSieve run unchanged: the same songs byte for byte, and all 153 tests.
+
+---
+
 ## v9.0.0 - 2027-01-02
 
 ## Description
