@@ -3134,3 +3134,8 @@ A single character is a repeat of exactly one to the parser, and went through th
 take 3% to 20% fewer, `[email]` 6% more. 162,000 random patterns gave the same answers as in 9.0.0.
 
 **Size.** Code that runs once for a class, a module or a path is compiled for size: 20 KB less in `cuffc` for Linux, 25 KB for Windows, with no program slower.
+
+## 106. v9.0.2: a range that ends with `count`
+
+`loop repeat number i = 1 ~ count by 1 do:` was a syntax error, with the advice to write `count(text, by)`. `find`, `match`, `replace`, `split` and `count` had a syntax of their own once, and one of them with an operand right behind it is still met with what to write instead. `by` came later, is an ordinary name to the lexer, and so looked like that operand.
+It is none, and neither is a `step` written in its place, which has an advice of its own. The five words were tried as variables in the other places where a name has a word behind it (`to`, `from`, `is`, `matches`, `or_else`), and none of those is refused. The mistake came to light in the program that composes songs, which counts notes.

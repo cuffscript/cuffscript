@@ -32,3 +32,4 @@ by 3
 index 1 is out of range (length 0) | there is nothing to count, and `1 ~ 0` counts down: a loop over the positions ends with `by 1`, as in `1 ~ length(xs) by 1`
 index 1 is out of range (length 0) | there is nothing to count, and `1 ~ 0` counts down: a loop over the positions ends with `by 1`, as in `1 ~ length(xs) by 1`
 5
+[3, 6, 9, 6, 3]

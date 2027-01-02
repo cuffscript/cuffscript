@@ -87,3 +87,11 @@ loop each any xs in [[], "", [5]] do:
     end
     print(got)
 end
+
+note: the words that are functions of texts can be variables in a range, too
+number count = 6
+number split = 3
+list reached = []
+loop repeat number i = split ~ split + count by split do: add i to reached end
+loop repeat number i = count ~ 1 by -split do: add i to reached end
+print(reached)

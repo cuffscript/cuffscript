@@ -115,6 +115,12 @@ int main()
     accepts("loop repeat by a step", "loop repeat number i = 1 ~ 9 by 2 do: print(i) end\nloop repeat number k = 9 ~ 1 by -(1 + 1) do: print(k) end\n");
     accepts("a variable called by", "number by = 2\nloop repeat number i = by ~ by * 3 by by do: print(by) end\nprint(by - 1)\n");
     accepts("a function and a field called by", "class B do: number by = 1 end\nfunc by(number by) do: return by end\nprint(by(2), B().by)\n");
+    for (const std::string word : {"find", "match", "replace", "split", "count"})
+    {
+        accepts("a range that ends with a variable called " + word, "number " + word + " = 9\nloop repeat number i = 1 ~ " + word + " by 2 do: print(i) end\n");
+        rejects("a step written as step behind " + word, "number " + word + " = 9\nloop repeat number i = 1 ~ " + word + " step 2 do: end\n", "E2-001",
+                "the step of a loop is written with `by`", "expected 'do' for repeat loop");
+    }
     for (const char *written : {"~ 2", "step 2"})
         rejects(std::string("a step written as ") + written, "loop repeat number i = 1 ~ 9 " + std::string(written) + " do: end\n", "E2-001",
                 "the step of a loop is written with `by`", "expected 'do' for repeat loop");

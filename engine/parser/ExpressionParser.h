@@ -551,8 +551,11 @@ namespace cuff
         return w == "find" || w == "match" || w == "replace" || w == "split" || w == "count";
     }
 
+    // The `by` behind the range of a loop is no operand of the name before it (`1 ~ count by 2`), nor is a `step` in its place.
     inline bool startsOldTextOperand(const Token &t)
     {
+        if (t.is(TokenType::IDENTIFIER) && (t.value == "by" || t.value == "step"))
+            return false;
         return t.is(TokenType::STRING) || t.is(TokenType::FSTRING) || t.is(TokenType::NUMBER) ||
                t.is(TokenType::IDENTIFIER) || t.is(TokenType::PATTERN);
     }
