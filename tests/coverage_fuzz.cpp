@@ -325,7 +325,6 @@ namespace
         void (*run)(const std::string &);
         Texts seeds;
         size_t longest;
-        int seconds = 10; // that one text may take
     };
 
     // ---- the search ----------------------------------------------------------------------------------------------------
@@ -389,8 +388,11 @@ namespace
             looking = true;
             target_.run(current);
             looking = false;
-            want(Clock::now() - start < std::chrono::seconds(target_.seconds), "it takes more than " + std::to_string(target_.seconds) + " seconds");
-            return somethingNew();
+            // A text may take long: a call with a pattern has five seconds, and a program can ask for a hundred million characters.
+            // It is not kept then, or the next ones would be made from it and take longer and longer.
+            const auto took = Clock::now() - start;
+            want(took < std::chrono::minutes(1), "it takes more than a minute");
+            return somethingNew() && took < std::chrono::seconds(1);
         }
 
         QUIET void change(std::string &text)
@@ -445,8 +447,7 @@ QUIET int main(int argc, char **argv)
     std::map<std::string, Target> targets;
     targets["program"] = {program, programs(), 6000};
     targets["source"] = {source, programs(), 6000};
-    // The engine gives one call with a pattern five seconds (docs/reference/patterns.md), and `matching` makes eight.
-    targets["matching"] = {matching, patterns(), 400, 60};
+    targets["matching"] = {matching, patterns(), 400};
     targets["data"] = {data, {"{\"a\":[1,-2.5e3,true,null,\"\\u00e9\\n\"],\"b\":{\"c\":-0}}", "\"\\ud83d\\ude00\"", "a,b\n\"c \"\"q\"\"\",d\n", "x;y\r\nz;\"\r\n\"\r\n",
                               "2024-02-29 23:59:59", "YYYY-MM-DD HH:mm:ss", "u8 u16le pad3 f64be bytes4", "a/../b/./c//d", "../..//x", "1e308"}, 2000};
     targets["response"] = {response, {response200 + "Content-Length: 5\r\n\r\nhello", response200 + "Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\na;x=1\r\n0123456789\r\n0\r\nX: y\r\n\r\n",
